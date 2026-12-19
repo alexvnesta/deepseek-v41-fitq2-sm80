@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sweep overlay: vllm-dsv41-fitq:0.35.0-sm80-vo1 + the 2026-12-19 optimization patches.
+#
+# One thin layer (Python files only; no compilation, no network, no GPU). Every patch is
+# sha256-pinned to the file it edits, so a base-image change fails the build instead of
+# producing a silently mispatched image. Runtime switches (all read from the environment):
+#
+#   patch_fitq_fastpack          zero-copy FITQ packer; ON by default,
+#                                VLLM_DSV41_FITQ_FASTPACK=0 selects the shipped packer
+#   patch_kv_reserve_scale       inert unless VLLM_EXTENSIBLE_KV_CACHE_TORCH_RESERVE_SCALE < 1
+#   patch_dspark_causal_prefix   inert unless VLLM_DSPARK_CAUSAL_PREFIX >= 1
+#   patch_jit_warmup             warmup coverage for six Triton kernels (optional, see PATCHES)
+#
+# Build (on ubuntuserver, from the serve/ directory; CPU-only, about a minute):
+#   docker build -f Dockerfile.sweep -t vllm-dsv41-fitq:0.35.0-sm80-vo1-sw1 .
+#   docker build -f Dockerfile.sweep --build-arg PATCHES="fitq_fastpack kv_reserve_scale" -t <tag> .
+#
+# Never build onto the production tag; the launcher picks the image by tag.
+ARG BASE_IMAGE=vllm-dsv41-fitq:0.35.0-sm80-vo1
+FROM ${BASE_IMAGE}
+
+ARG PATCHES="fitq_fastpack kv_reserve_scale dspark_causal_prefix jit_warmup"
+
+USER root
+COPY fitq_fastpack.py patch_fitq_fastpack.py patch_kv_reserve_scale.py \
+     patch_dspark_causal_prefix.py patch_jit_warmup.py /opt/fitq-serve/
+
+RUN set -eux; \
+    cd /opt/fitq-serve; \
+    for p in ${PATCHES}; do \
+        python3 "patch_${p}.py" --apply; \
+        python3 "patch_${p}.py" --check; \
+    done; \
+    python3 patch_vision_offload.py --check; \
+    python3 -m compileall -q \
+        "$(python3 -c 'import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec("vllm").origin).parent)')"; \
+    echo "${PATCHES}" > /opt/fitq-serve/SWEEP_PATCHES
+
+ARG PATCHES
+LABEL org.opencontainers.image.title="vllm-dsv41-fitq + vision offload + 2026-12-19 sweep patches" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      bio.orchestrated.fitq.sweep-patches="${PATCHES}"

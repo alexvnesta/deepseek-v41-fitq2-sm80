@@ -411,21 +411,43 @@ def pack_fitq_layer_for_tp_fast(
     )
     packed_here = {i for p, i in _STATE.done if p == str(manifest_path)}
     if packed_here >= _fitq_layer_ids(manifest):
+        del st, staging_np  # the last references besides _STATE.staging
+        held = release_staging()
         logger.info(
             "FITQ fastpack: rank %d/%d packed %d layers, %.2f GiB in %.1fs wall "
-            "(read %.1fs, h2d %.1fs, %d threads, %s staging)",
+            "(read %.1fs, h2d %.1fs, %d threads, %s staging; %.2f GiB of pinned "
+            "host memory still held by torch after release)",
             tp_rank, tp_size, len(packed_here), _STATE.bytes / 2**30,
             t2 - _STATE.t_first, _STATE.t_read, _STATE.t_h2d, threads,
-            "pinned" if _STATE.pinned else "pageable",
+            "pinned" if _STATE.pinned else "pageable", held / 2**30,
         )
-        release_staging()
     return out
 
 
-def release_staging() -> None:
-    """Drop the staging buffer. Called automatically after the last FITQ layer
-    of a manifest; a later call to the packer simply allocates a new one."""
+def release_staging() -> int:
+    """Drop the staging buffer and hand its pinned pages back to the OS.
+
+    Called automatically after the last FITQ layer of a manifest; a later call
+    to the packer simply allocates a new buffer. torch's pinned-memory allocator
+    caches freed blocks, so without emptying that cache each TP rank would keep
+    the ~2 GiB buffer page-locked for the life of the server. Returns the bytes
+    of pinned host memory torch still owns afterwards (0 if unknown).
+    """
+    import torch
+
+    was_pinned = _STATE.pinned and _STATE.staging is not None
     _STATE.staging = None
+    if not was_pinned:
+        return 0
+    try:
+        empty = getattr(getattr(torch, "accelerator", None), "empty_host_cache", None)
+        empty = empty or getattr(torch._C, "_host_emptyCache", None)
+        if empty is not None:
+            empty()
+        return int(torch.cuda.host_memory_stats().get("allocated_bytes.current", 0))
+    except Exception as exc:  # accounting only; never fail a model load over it
+        logger.warning("FITQ fastpack: could not empty the pinned host cache: %s", exc)
+        return 0
 
 
 # ---------------------------------------------------------------------------
