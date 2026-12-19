@@ -29,6 +29,9 @@ EDITS = {
          "        if not self.qwen_key:raise RuntimeError('Qwen key file is empty')\n",
          "        try:self.qwen_key=Path(os.environ.get('SWITCHER_QWEN_KEY_FILE','/home/alex/.qwen-api-key')).read_text().strip()\n"
          "        except OSError:self.qwen_key=''\n"),
+        # CANONICAL no longer has 'qwen'; keep the attribute defined without a KeyError.
+        ("        self.qwen_model=CANONICAL['qwen'];self.records={}",
+         "        self.qwen_model=\"qwen-removed\";self.records={}"),
     ],
 }
 
