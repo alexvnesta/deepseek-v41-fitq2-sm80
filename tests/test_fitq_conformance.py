@@ -34,7 +34,7 @@ from fitq_ref import CODE_NAMES, CODES, check_pad_bits, decode_ring, decode_tile
 
 UNITS = {"t2": 0x3C99E99B, "t2p5": 0x3CA84241, "t3": 0x3CAB35F1, "t3p5": 0x3E14F4B8, "t4": 0x3DF62ACF,
          "t5": 0x3D073D59, "t6": 0x3D16A4F8}  # §6.7 default units (fp32 bits)
-KNOB_FORCE_GENERAL, KNOB_LAST_PATH = 7, 8
+KNOB_FORCE_GENERAL, KNOB_LAST_PATH, KNOB_PASS_KIB = 7, 8, 9
 REL_MAX, COS_MIN = 3e-3, 0.99999
 # Batches below this size get the small-batch bar: a single A8 rounding flip against an oracle whose Hadamard
 # rounds differently (allowed, §9.4) is amplified by the second quantization to ~5e-3 for that token.
@@ -359,6 +359,27 @@ def test_fused(ops, dev):
     one(layers["t2p5"], base_rot, 300, "t2p5 prefill", expect_fast=True)
     one(layers["t6"], base_rot, 300, "t6 prefill", expect_fast=False)
     one(mixed, base_rot, 300, "mixed prefill", expect_fast=False)
+
+    # large-batch machinery at small sizes: shrink the pass budget so the down GEMM + combine run in several
+    # output-row passes and the general path chunks its gate_up output; results must be bit-identical to one pass.
+    for layer, tag, Ms in ((layers["t3"], "fast t3", (70, 300)), (layers["t2p5"], "fast t2p5", (40,)),
+                           (mixed, "general mixed", (70, 300))):
+        pk = layer.packed(ops, base_rot)
+        for M in Ms:
+            x = (torch.randn(M, D, generator=gen) * 0.5).to(torch.bfloat16).to(dev)
+            ids = torch.stack([torch.randperm(layer.E + layer.n_hot, generator=gen)[:T] for _ in range(M)]).to(torch.int32).to(dev)
+            w = torch.softmax(torch.randn(M, T, generator=gen), -1).to(dev)
+            single = run_fused(ops, layer, pk, x, ids, w, LIMIT).clone()
+            ws1 = int(ops.fitq_moe_workspace_size(M, D, I, T, layer.E))
+            old = int(ops.fitq_moe_debug_knob(KNOB_PASS_KIB, 256))
+            ws2 = int(ops.fitq_moe_workspace_size(M, D, I, T, layer.E))
+            multi = run_fused(ops, layer, pk, x, ids, w, LIMIT).clone()
+            ops.fitq_moe_debug_knob(KNOB_PASS_KIB, old)
+            ref = layer.reference(x.float(), ids, w.float(), base_rot, LIMIT)
+            rel = float((multi.double() - ref).norm() / ref.norm())
+            check(bool(torch.equal(single, multi)) and ws2 < ws1 and rel < REL_MAX,
+                  f"{tag} M={M}: multi-pass == single pass (rel {rel:.2e}, workspace {ws1} -> {ws2} words)")
+    print(f"    multi-pass down / chunked gate_up bit-identical to single pass: {'ok' if not FAILS else 'see failures'}")
 
     # determinism + CUDA graph replay on each path
     for layer, tag in ((layers["t3"], "fast t3"), (layers["t2"], "fast t2"), (mixed, "general mixed")):

@@ -159,16 +159,16 @@ __global__ void __launch_bounds__(1024) quant_rot_in_kernel(const __nv_bfloat16*
 __global__ void act_rot_q_kernel(const float* __restrict__ h, int64_t hstride, int I, const int* __restrict__ total,
                                  const int* __restrict__ slot_expert, const int64_t* __restrict__ ptrs,
                                  const int64_t* __restrict__ meta, float limit, int8_t* __restrict__ aq,
-                                 float* __restrict__ as, int* __restrict__ asum) {
+                                 float* __restrict__ as, int* __restrict__ asum, int slot_lo) {
   extern __shared__ float av[];
   __shared__ float redf[32];
   __shared__ int redi[32];
-  const int s = blockIdx.x;
+  const int s = slot_lo + blockIdx.x;  // h holds the slots of this chunk only
   if (s >= total[0]) return;
   const int e = slot_expert[s];
   const uint32_t* sin = reinterpret_cast<const uint32_t*>(ptrs[((int64_t)e * 2 + 1) * 4 + 2]);
   const int b = (int)meta[((int64_t)e * 2 + 1) * 6 + 3];
-  const float* row = h + (int64_t)s * hstride;
+  const float* row = h + (int64_t)blockIdx.x * hstride;
   for (int i = threadIdx.x; i < I; i += blockDim.x) {
     float g = row[i], u = row[I + i];
     if (limit > 0.f) {
@@ -195,7 +195,8 @@ __global__ void __launch_bounds__(256 * NWK) expert_gemv_a8_kernel(
     const int64_t* __restrict__ meta, const float* __restrict__ units, const int* __restrict__ counts,
     const int* __restrict__ offsets, const int* __restrict__ slot_token, const int8_t* __restrict__ aq,
     int64_t astride, const float* __restrict__ ascale, const int* __restrict__ asum, float* __restrict__ hout,
-    int64_t hstride, int16_t* __restrict__ yout, int64_t ystride, float* __restrict__ yscale) {
+    int64_t hstride, int16_t* __restrict__ yout, int64_t ystride, float* __restrict__ yscale, int slot_lo,
+    int slot_hi, int blk0) {
   if ((int)blockIdx.y >= total[1]) return;
   const int e = active[blockIdx.y];
   const int cnt = counts[e];
@@ -210,7 +211,7 @@ __global__ void __launch_bounds__(256 * NWK) expert_gemv_a8_kernel(
   const int K = (int)Mt[1], N = (int)Mt[2], rot_out = (int)Mt[4];
   const long long c256s = (long long)Mt[5] - 32768;  // 256 * (centre - 128)
   const float unit = units[e * 2 + ST] * (1.0f / 256.0f);
-  const int r0 = blockIdx.x * ROWS;
+  const int r0 = (blk0 + (int)blockIdx.x) * ROWS;  // down runs in passes over row blocks blk0 ..
   if (r0 >= N) return;
   const int base = offsets[e];
   const int KT = K / 16;
@@ -227,6 +228,7 @@ __global__ void __launch_bounds__(256 * NWK) expert_gemv_a8_kernel(
 
   for (int c0 = 0; c0 < cnt; c0 += TOKP) {
     const int nt = min(TOKP, cnt - c0);
+    if (base + c0 >= slot_hi || base + c0 + nt <= slot_lo) continue;  // gate_up runs in chunks of slots
     if (tid < TOKP) srcrow[tid] = (tid < nt) ? (GU ? slot_token[base + c0 + tid] : base + c0 + tid) : 0;
     __syncthreads();
     const int8_t* arow[TOKP];
@@ -299,8 +301,11 @@ __global__ void __launch_bounds__(256 * NWK) expert_gemv_a8_kernel(
         if (t < nt) {
           const int64_t slot = base + c0 + t;
           const float v = Ys[t][tid] * sg;
-          if (GU) hout[slot * hstride + grow] = v;
-          else Ys[t][tid] = v;
+          if (GU) {
+            if (slot >= slot_lo && slot < slot_hi) hout[(slot - slot_lo) * hstride + grow] = v;
+          } else {
+            Ys[t][tid] = v;
+          }
         }
       }
     }
@@ -314,7 +319,7 @@ __global__ void __launch_bounds__(256 * NWK) expert_gemv_a8_kernel(
           nf += v * 0.f;  // NaN / Inf anywhere in the block poisons its scale
         }
         tmax[tid] = m;
-        yscale[(int64_t)(base + c0 + tid) * (N / ROWS) + blockIdx.x] = m / 32767.f + nf;
+        yscale[(int64_t)(base + c0 + tid) * (N / ROWS) + blk0 + blockIdx.x] = m / 32767.f + nf;
       }
       __syncthreads();
       if (tid < ROWS) {
@@ -323,7 +328,7 @@ __global__ void __launch_bounds__(256 * NWK) expert_gemv_a8_kernel(
           if (t < nt) {
             const float qs = tmax[t] > 0.f ? 32767.f / tmax[t] : 0.f;
             const int q = max(-32767, min(32767, __float2int_rn(Ys[t][tid] * qs)));
-            yout[(int64_t)(base + c0 + t) * ystride + r0 + tid] = (int16_t)q;
+            yout[(int64_t)(base + c0 + t) * ystride + (r0 - blk0 * ROWS) + tid] = (int16_t)q;
           }
         }
       }
@@ -336,11 +341,12 @@ template <bool GU>
 void launch_gemv_a8(dim3 grid, cudaStream_t st, const int* active, const int* total, const int64_t* ptrs,
                     const int64_t* meta, const float* units, const int* counts, const int* offsets,
                     const int* slot_token, const int8_t* aq, int64_t astride, const float* ascale, const int* asum,
-                    float* hout, int64_t hstride, int16_t* yout, int64_t ystride, float* yscale) {
+                    float* hout, int64_t hstride, int16_t* yout, int64_t ystride, float* yscale, int slot_lo,
+                    int slot_hi, int blk0) {
   constexpr int NWK = 2;
   expert_gemv_a8_kernel<GU, NWK><<<grid, 256 * NWK, 0, st>>>(active, total, ptrs, meta, units, counts, offsets,
                                                              slot_token, aq, astride, ascale, asum, hout, hstride,
-                                                             yout, ystride, yscale);
+                                                             yout, ystride, yscale, slot_lo, slot_hi, blk0);
 }
 
 // Decode conformance op: one block per tile, thread t decodes step t.
@@ -383,10 +389,11 @@ void run_general(const fitq::Call& c, cudaStream_t st) {
   int* slot_token = w32 + L.sorted;
   int* slot_expert = w32 + L.gslot_expert;
   int* slot_of = w32 + L.slot_of;
-  float* hbuf = reinterpret_cast<float*>(w32 + L.r2);
+  // x~ int8 sits in r2 in front of the h chunk: aq (r1) of an earlier chunk must not overwrite it.
+  float* hbuf = reinterpret_cast<float*>(w32 + L.r2 + fitq::al4((M * D + 3) / 4));
   int16_t* ybuf = reinterpret_cast<int16_t*>(w32 + L.r2);
   float* yscale = reinterpret_cast<float*>(w32 + L.yscale);
-  int8_t* xq = reinterpret_cast<int8_t*>(w32 + L.r1);
+  int8_t* xq = reinterpret_cast<int8_t*>(w32 + L.r2);
   int8_t* aq = reinterpret_cast<int8_t*>(w32 + L.r1);
   float* xs = reinterpret_cast<float*>(w32 + L.xs);
   int* xsum = w32 + L.xsum;
@@ -404,13 +411,24 @@ void run_general(const fitq::Call& c, cudaStream_t st) {
   TORCH_CHECK(D * 4 <= 48 * 1024, "_fitq_C general path: hidden too large for quant_rot_in shared memory");
   TORCH_CHECK(I * 4 <= 48 * 1024, "_fitq_C general path: intermediate too large for act_rot shared memory");
   quant_rot_in_kernel<<<(unsigned)M, 1024, (size_t)D * 4, st>>>(c.x, (int)D, c.gsign, c.gu_rot_in, xq, xs, xsum);
-  launch_gemv_a8<true>(dim3((unsigned)(2 * I / ROWS), ny), st, active, total, c.ptrs, c.meta, c.units,
-                       counts, offsets, slot_token, xq, D, xs, xsum, hbuf, 2 * I, nullptr, 0, nullptr);
-  act_rot_q_kernel<<<MT, 256, (size_t)I * 4, st>>>(hbuf, 2 * I, (int)I, total, slot_expert, c.ptrs, c.meta, c.limit,
-                                                   aq, as, asum);
-  launch_gemv_a8<false>(dim3((unsigned)(D / ROWS), ny), st, active, total, c.ptrs, c.meta, c.units, counts,
-                        offsets, slot_token, aq, I, as, asum, nullptr, 0, ybuf, D, yscale);
-  fitq::launch_combine(c, ybuf, yscale, slot_of, st);
+  // gate_up + activation in chunks of slots (h is fp32 [slots per chunk, 2I]); aq / as / asum cover every slot.
+  const int hslots = (int)fitq::general_h_slots(M, MT, D, I);
+  for (int lo = 0; lo < MT; lo += hslots) {
+    const int hi = std::min(MT, lo + hslots);
+    launch_gemv_a8<true>(dim3((unsigned)(2 * I / ROWS), ny), st, active, total, c.ptrs, c.meta, c.units, counts,
+                         offsets, slot_token, xq, D, xs, xsum, hbuf, 2 * I, nullptr, 0, nullptr, lo, hi, 0);
+    act_rot_q_kernel<<<(unsigned)(hi - lo), 256, (size_t)I * 4, st>>>(hbuf, 2 * I, (int)I, total, slot_expert, c.ptrs,
+                                                                      c.meta, c.limit, aq, as, asum, lo);
+  }
+  // down + combine in passes over output rows (y is int16 [slots, rows per pass]).
+  const int prow = (int)fitq::down_rows_per_pass(MT, D);
+  for (int row0 = 0; row0 < D; row0 += prow) {
+    const int rows = std::min(prow, (int)D - row0);
+    launch_gemv_a8<false>(dim3((unsigned)(rows / ROWS), ny), st, active, total, c.ptrs, c.meta, c.units, counts,
+                          offsets, slot_token, aq, I, as, asum, nullptr, 0, ybuf, prow, yscale, 0, INT32_MAX,
+                          row0 / ROWS);
+    fitq::launch_combine(c, ybuf, yscale, slot_of, row0, rows, prow, st);
+  }
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -427,6 +445,7 @@ int* knobs() {
     k[kKnobDecodeMaxA] = 384;  // routed rows up to which the 8-row decode tiles are used
     k[kKnobSplitMax] = 4;      // largest gate_up K-split
     k[kKnobSplitMaxDn] = 1;    // largest down K-split
+    k[kKnobPassKiB] = 65536;   // 64 MiB
     return true;
   }();
   (void)init;
@@ -437,6 +456,7 @@ int* knobs() {
 int64_t fitq_moe_debug_knob(int64_t idx, int64_t value) {
   TORCH_CHECK(idx >= 0 && idx < fitq::kKnobCount, "_fitq_C: bad knob index");
   const int old = fitq::knobs()[idx];
+  if (idx == fitq::kKnobPassKiB) TORCH_CHECK(value >= 64, "_fitq_C: pass budget must be at least 64 KiB");
   fitq::knobs()[idx] = (int)value;
   return old;
 }

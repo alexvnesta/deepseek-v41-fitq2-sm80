@@ -1,11 +1,11 @@
-"""Cross-check the v3 fast path against the legacy general path (FITQ_KERNEL=v2) on identical inputs.
+"""Cross-check the v3 fast path against the general path (FITQ_KERNEL=v2) on identical inputs.
 
   dump:    VLLM_DSV41_FITQ_EXT=... [FITQ_KERNEL=v2] python3 tests/xcheck_paths.py --model /m --fork /fork --dump /cache/x_fast.npz
   compare: python3 tests/xcheck_paths.py --compare /cache/x_fast.npz /cache/x_v2.npz
 
 Covers what the cached-oracle gate does not: prefill-class row tiles (rows > 8 per expert, 1..8 MMA token groups,
 experts with more than 64 rows), split-K at M = 1..2, bf16 routing weights, and the hybrid layer at large M.
-The two paths differ only by bf16 rounding of y (legacy) and float summation order: expect rel ~2e-3.
+The two paths differ only by float summation order and rare A8 rounding flips: expect rel ~1e-4.
 """
 from __future__ import annotations
 

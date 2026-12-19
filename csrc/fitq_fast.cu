@@ -347,6 +347,7 @@ struct GemmParams {
   int* kcnt;
   int* parts;
   int T, D, I, pass, ycap, smax;
+  int blk0, nblk, yrows;  // down: 256-row blocks of this row pass; int16 per position in y
   float limit;
 };
 
@@ -634,7 +635,7 @@ __device__ __forceinline__ void run_unit(const GemmParams& p, unsigned char* smr
           int q[4];
 #pragma unroll
           for (int i = 0; i < 4; ++i) q[i] = max(-32767, min(32767, __float2int_rn(v[i] * qs)));
-          *reinterpret_cast<uint2*>(p.y + yp * p.D + r0) =
+          *reinterpret_cast<uint2*>(p.y + yp * p.yrows + (r0 - 256 * p.blk0)) =
               make_uint2((uint32_t(q[0]) & 0xFFFFu) | (uint32_t(q[1]) << 16),
                          (uint32_t(q[2]) & 0xFFFFu) | (uint32_t(q[3]) << 16));
           if (lane == 0) p.yscale[yp * (p.D / 128) + 2 * blk + hf] = m / 32767.f + nf;
@@ -649,7 +650,7 @@ template <int KS, bool GU, int TR, int NST>
 __global__ void __launch_bounds__(kThreads, 2) gemm_kernel(const GemmParams p) {
   extern __shared__ __align__(16) unsigned char gemm_sm[];
   const uint32_t sm = static_cast<uint32_t>(__cvta_generic_to_shared(gemm_sm));
-  const int NB = GU ? p.I / 128 : p.D / 256;
+  const int NB = GU ? p.I / 128 : p.nblk;
   const int KT = (GU ? p.D : p.I) / 16;
   int t0 = 0, t1 = p.hdr[1];
   if constexpr (!GU) {
@@ -666,7 +667,7 @@ __global__ void __launch_bounds__(kThreads, 2) gemm_kernel(const GemmParams p) {
   const int U = NT * NB * S;
   for (int u = blockIdx.x; u < U; u += gridDim.x) {
     const int s = u % S, ub = u / S;
-    const int blk = ub % NB;
+    const int blk = (GU ? 0 : p.blk0) + ub % NB;
     const int4 tile = p.tiles[t0 + ub / NB];
     if constexpr (TR == 8) {
       run_unit<KS, GU, TR, NST, 1>(p, gemm_sm, sm, tile, blk, S, s, ub);
@@ -773,7 +774,8 @@ __device__ __forceinline__ float to_f(__nv_bfloat16 v) { return __bfloat162float
 template <typename WT>
 __global__ void __launch_bounds__(256) combine_kernel(const int16_t* __restrict__ y, const float* __restrict__ yscale,
                                                       const int* __restrict__ slot_of, const WT* __restrict__ w,
-                                                      int T, int D, __nv_bfloat16* __restrict__ out, int vec) {
+                                                      int T, int D, int row0, int rows, int ystride,
+                                                      __nv_bfloat16* __restrict__ out, int vec) {
   __shared__ int sslot[32];
   __shared__ float sw[32];
   const int m = blockIdx.x, tid = threadIdx.x;
@@ -782,16 +784,16 @@ __global__ void __launch_bounds__(256) combine_kernel(const int16_t* __restrict_
     sw[tid] = to_f(w[m * T + tid]);
   }
   __syncthreads();
-  const int nb = D / 128;
-  for (int v = tid; v < D / 8; v += blockDim.x) {
+  const int nb = D / 128, b0 = row0 / 128;
+  for (int v = tid; v < rows / 8; v += blockDim.x) {
     float acc[8];
 #pragma unroll
     for (int i = 0; i < 8; ++i) acc[i] = 0.f;
     for (int k = 0; k < T; ++k) {
       const int s = sslot[k];
       if (s < 0) continue;
-      const uint4 q = *reinterpret_cast<const uint4*>(y + int64_t(s) * D + 8 * v);
-      const float sc = sw[k] * yscale[int64_t(s) * nb + (v >> 4)];
+      const uint4 q = *reinterpret_cast<const uint4*>(y + int64_t(s) * ystride + 8 * v);
+      const float sc = sw[k] * yscale[int64_t(s) * nb + b0 + (v >> 4)];
       const uint32_t u[4] = {q.x, q.y, q.z, q.w};
 #pragma unroll
       for (int i = 0; i < 4; ++i) {
@@ -799,7 +801,7 @@ __global__ void __launch_bounds__(256) combine_kernel(const int16_t* __restrict_
         acc[2 * i + 1] = fmaf(sc, float(int(u[i]) >> 16), acc[2 * i + 1]);
       }
     }
-    __nv_bfloat16* o = out + int64_t(m) * D + 8 * v;
+    __nv_bfloat16* o = out + int64_t(m) * D + row0 + 8 * v;
     if (vec) {
       uint32_t r[4];
 #pragma unroll
@@ -895,22 +897,31 @@ void run_fast(const Call& c, cudaStream_t st) {
   if (c.stages < 4) return;
 
   gp.oscale = as; gp.osum = w + L.asum;
-  gp.kcnt = w + L.kcnt + kSplitUnits; gp.smax = kn[kKnobSplitMaxDn];
-  for (int r = 0; r < (dup == 4 ? 2 : 1); ++r) launch_gemm_code<false>(c.dn_code, decode, gp, grid_dn, st);
-  if (c.stages < 5) return;
-
-  for (int r = 0; r < (dup == 5 ? 2 : 1); ++r) launch_combine(c, y, yscale, w + L.slot_of, st);
+  gp.kcnt = w + L.kcnt + kSplitUnits;
+  // Down + combine over output-row passes (one pass unless y would exceed the pass budget).
+  const int NB = D / 256, nbp = int(down_rows_per_pass(A, D) / 256);
+  gp.smax = nbp < NB ? 1 : kn[kKnobSplitMaxDn];  // the split-K counters are zeroed once per call
+  gp.yrows = nbp * 256;
+  for (int b0 = 0; b0 < NB; b0 += nbp) {
+    gp.blk0 = b0;
+    gp.nblk = std::min(nbp, NB - b0);
+    for (int r = 0; r < (dup == 4 ? 2 : 1); ++r) launch_gemm_code<false>(c.dn_code, decode, gp, grid_dn, st);
+    if (c.stages < 5) continue;
+    for (int r = 0; r < (dup == 5 ? 2 : 1); ++r)
+      launch_combine(c, y, yscale, w + L.slot_of, b0 * 256, gp.nblk * 256, gp.yrows, st);
+  }
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
-void launch_combine(const Call& c, const int16_t* y, const float* yscale, const int* slot_of, cudaStream_t st) {
+void launch_combine(const Call& c, const int16_t* y, const float* yscale, const int* slot_of, int row0, int rows,
+                    int ystride, cudaStream_t st) {
   const int ovec = (reinterpret_cast<uintptr_t>(c.out) % 16 == 0) ? 1 : 0;
   if (c.w_is_f32)
-    combine_kernel<float><<<c.M, 256, 0, st>>>(y, yscale, slot_of, static_cast<const float*>(c.w), c.T, c.D, c.out,
-                                               ovec);
+    combine_kernel<float><<<c.M, 256, 0, st>>>(y, yscale, slot_of, static_cast<const float*>(c.w), c.T, c.D, row0,
+                                               rows, ystride, c.out, ovec);
   else
     combine_kernel<__nv_bfloat16><<<c.M, 256, 0, st>>>(y, yscale, slot_of, static_cast<const __nv_bfloat16*>(c.w),
-                                                       c.T, c.D, c.out, ovec);
+                                                       c.T, c.D, row0, rows, ystride, c.out, ovec);
 }
 
 }  // namespace fitq
