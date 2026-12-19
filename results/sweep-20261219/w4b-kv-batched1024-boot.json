@@ -1,0 +1,35 @@
+{
+  "container_image": "vllm-dsv41-fitq:0.35.0-sm80-vo1-sw2",
+  "start": "2026-12-19 18:26:10",
+  "ready": "2026-12-19 18:28:06",
+  "boot_total_s": 116.0,
+  "to_fitq_ext_loaded_s": 43.0,
+  "fitq_pack_and_weight_processing_s": 28.0,
+  "model_loading_line": "Model loading took 73.73 GiB memory and 48.697116 seconds",
+  "init_engine_line": "init engine (profile, create kv cache, warmup model) took 38.42 s",
+  "gpu_kv_line": "GPU KV cache size: 914,127 tokens, Maximum concurrency for 262,144 tokens per request: 3.49x",
+  "memory_after_warmup": [
+    "Memory after warmup: 2.75 GiB free, 0.0 GiB committed to the KV cache, 0.76 GiB kept for transient activations (0.76 GiB allocated at peak, 0.92 GiB of torch reservation growth); 9070 KV cache blocks (0.99 GiB) fit within the requested 78.11 GiB. Torch may reserve up to 76.26 GiB.",
+    "Memory after warmup: 2.76 GiB free, 0.0 GiB committed to the KV cache, 0.76 GiB kept for transient activations (0.76 GiB allocated at peak, 0.92 GiB of torch reservation growth); 9231 KV cache blocks (1.01 GiB) fit within the requested 78.11 GiB. Torch may reserve up to 76.26 GiB."
+  ],
+  "fastpack": [
+    "FITQ fastpack: rank 1/2 packed 39 layers, 54.61 GiB in 27.0s wall (read 24.1s, h2d 2.5s, 8 threads, pinned staging; 1.13 GiB of pinned host memory still held by torch after release)",
+    "FITQ fastpack: rank 0/2 packed 39 layers, 54.61 GiB in 27.1s wall (read 24.1s, h2d 2.6s, 8 threads, pinned staging; 1.13 GiB of pinned host memory still held by torch after release)"
+  ],
+  "jit_warmup_finished": [
+    "JIT kernel warmup finished in 1.00s.",
+    "JIT kernel warmup finished in 1.09s."
+  ],
+  "graph_capture": [
+    "Graph capturing finished in 8 secs, took 0.80 GiB",
+    "Graph capturing finished in 8 secs, took 0.80 GiB"
+  ],
+  "tilelang_compiles": 0,
+  "jit_during_inference": [],
+  "errors": [],
+  "gpu_kv_tokens": 914127,
+  "nvidia_smi_idx_memused_eccunc_ecccorr": [
+    "0, 79411 MiB, 0, 0",
+    "1, 79429 MiB, 0, 0"
+  ]
+}

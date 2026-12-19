@@ -1,0 +1,19 @@
+18:25:24 [w4b-kv-batched1024] window start; overrides: sweep-envs/w4b-kv-batched1024-reserve075.env
+18:25:24 [w4b-kv-batched1024] stopping deepseek-hosted.service
+18:25:35 [w4b-kv-batched1024] starting deepseek-hosted.service
+18:28:07 [w4b-kv-batched1024] engine healthy after 152 s
+18:28:07 [w4b-kv-batched1024] router healthy
+[w4b-kv-batched1024] warm-up ttft=0.115s
+[w4b-kv-batched1024] solo prose       median=  90.2 tok/s  runs=[90.2, 90.3, 64.1]
+[w4b-kv-batched1024] solo coding_lru  median= 201.0 tok/s  runs=[201.0, 127.1, 228.5]
+[w4b-kv-batched1024] solo math        median= 201.3 tok/s  runs=[175.5, 214.0, 201.3]
+[w4b-kv-batched1024] spec solo: {"num_drafts": 3235.0, "num_draft_tokens": 16175.0, "num_accepted_tokens": 9026.0, "tokens_per_step": 3.79, "acceptance_rate": 0.558, "per_position_acceptance": [0.8099, 0.6526, 0.5335, 0.4359, 0.3583], "pooled_decode_tok_s": 131.0, "foreign_token_share": 0.438, "ms_per_step": 16.26}
+[w4b-kv-batched1024] greedy prose       median= 125.8 tok/s  runs=[122.6, 129.1]
+[w4b-kv-batched1024] greedy coding_lru  median= 272.6 tok/s  runs=[272.4, 272.9]
+[w4b-kv-batched1024] greedy math        median= 208.8 tok/s  runs=[210.2, 207.4]
+[w4b-kv-batched1024] spec greedy: {"num_drafts": 1396.0, "num_draft_tokens": 6980.0, "num_accepted_tokens": 3215.0, "tokens_per_step": 3.303, "acceptance_rate": 0.4606, "per_position_acceptance": [0.7428, 0.5566, 0.4162, 0.3238, 0.2636], "pooled_decode_tok_s": 188.2, "foreign_token_share": 0.004, "ms_per_step": 17.49}
+[w4b-kv-batched1024] prefill cold: 29788 tok ttft=7.781s = 3828.4 tok/s needle=True; warm: cached=29696 ttft=0.203s
+[w4b-kv-batched1024] c=4: {"agg_tok_s": 403.9, "mean_per_req_tok_s": 110.8, "wall_s": 5.07}
+[w4b-kv-batched1024] vision ttft=0.317s colors_ok=True
+[w4b-kv-batched1024] saved /home/alex/dsv41-a100-qual-20261125/work/sweep-20261219/results/w4b-kv-batched1024-bench.json
+18:29:41 [w4b-kv-batched1024] window done

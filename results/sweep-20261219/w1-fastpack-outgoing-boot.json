@@ -1,0 +1,39 @@
+{
+  "container_image": "vllm-dsv41-fitq:0.35.0-sm80-vo1",
+  "start": "2026-12-19 14:00:58",
+  "ready": "2026-12-19 14:14:07",
+  "boot_total_s": 789.0,
+  "to_fitq_ext_loaded_s": 60.0,
+  "fitq_pack_and_weight_processing_s": 579.0,
+  "model_loading_line": "Model loading took 73.79 GiB memory and 620.687906 seconds",
+  "init_engine_line": "init engine (profile, create kv cache, warmup model) took 136.30 s",
+  "gpu_kv_line": "GPU KV cache size: 274,185 tokens, Maximum concurrency for 262,144 tokens per request: 1.05x",
+  "memory_after_warmup": [
+    "Memory after warmup: 2.64 GiB free, 0.0 GiB committed to the KV cache, 1.28 GiB kept for transient activations (0.96 GiB allocated at peak, 1.28 GiB of torch reservation growth); 3256 KV cache blocks (0.36 GiB) fit within the requested 78.11 GiB. Torch may reserve up to 76.89 GiB.",
+    "Memory after warmup: 2.66 GiB free, 0.0 GiB committed to the KV cache, 1.28 GiB kept for transient activations (0.96 GiB allocated at peak, 1.28 GiB of torch reservation growth); 3417 KV cache blocks (0.37 GiB) fit within the requested 78.11 GiB. Torch may reserve up to 76.89 GiB."
+  ],
+  "fastpack": [],
+  "jit_warmup_finished": [
+    "JIT kernel warmup finished in 43.82s.",
+    "JIT kernel warmup finished in 43.95s."
+  ],
+  "graph_capture": [
+    "Graph capturing finished in 8 secs, took 0.80 GiB",
+    "Graph capturing finished in 8 secs, took 0.80 GiB"
+  ],
+  "tilelang_compiles": 24,
+  "jit_during_inference": [
+    "_block_scores_kernel",
+    "_compute_global_topk_indices_and_lens_kernel",
+    "_fused_mm_input_norm_kernel",
+    "_gumbel_sample_kernel",
+    "_mask_candidates_kernel",
+    "_resample_kernel"
+  ],
+  "errors": [],
+  "gpu_kv_tokens": 274185,
+  "nvidia_smi_idx_memused_eccunc_ecccorr": [
+    "0, 80015 MiB, 0, 0",
+    "1, 80375 MiB, 0, 0"
+  ]
+}

@@ -1,0 +1,208 @@
+{
+  "label": "w4b-rerun1",
+  "started_utc": "2026-12-19T18:29:46Z",
+  "warmup": {
+    "ttft_s": 0.039,
+    "total_s": 0.056,
+    "completion_tokens": 2
+  },
+  "solo": {
+    "prose": {
+      "median_decode_tok_s": 123.2,
+      "runs": [
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.045,
+          "decode_s": 5.68,
+          "decode_tok_s": 123.1,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.058,
+          "decode_s": 5.675,
+          "decode_tok_s": 123.2,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.046,
+          "decode_s": 5.504,
+          "decode_tok_s": 127.0,
+          "finish_reason": "length"
+        }
+      ]
+    },
+    "coding_lru": {
+      "median_decode_tok_s": 259.5,
+      "runs": [
+        {
+          "completion_tokens": 900,
+          "ttft_s": 0.056,
+          "decode_s": 3.464,
+          "decode_tok_s": 259.5,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 900,
+          "ttft_s": 0.043,
+          "decode_s": 3.446,
+          "decode_tok_s": 260.9,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 900,
+          "ttft_s": 0.043,
+          "decode_s": 3.737,
+          "decode_tok_s": 240.5,
+          "finish_reason": "length"
+        }
+      ]
+    },
+    "math": {
+      "median_decode_tok_s": 195.1,
+      "runs": [
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.075,
+          "decode_s": 3.674,
+          "decode_tok_s": 190.3,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.078,
+          "decode_s": 3.488,
+          "decode_tok_s": 200.4,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.067,
+          "decode_s": 3.582,
+          "decode_tok_s": 195.1,
+          "finish_reason": "length"
+        }
+      ]
+    }
+  },
+  "spec_decode_solo": {
+    "num_drafts": 2169.0,
+    "num_draft_tokens": 10845.0,
+    "num_accepted_tokens": 4740.0,
+    "tokens_per_step": 3.185,
+    "acceptance_rate": 0.4371,
+    "per_position_acceptance": [
+      0.7363,
+      0.5251,
+      0.385,
+      0.3001,
+      0.2388
+    ],
+    "pooled_decode_tok_s": 180.2,
+    "foreign_token_share": 0.003,
+    "ms_per_step": 17.63
+  },
+  "greedy": {
+    "prose": {
+      "median_decode_tok_s": 122.4,
+      "runs": [
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.092,
+          "decode_s": 5.805,
+          "decode_tok_s": 120.4,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.055,
+          "decode_s": 5.617,
+          "decode_tok_s": 124.4,
+          "finish_reason": "length"
+        }
+      ]
+    },
+    "coding_lru": {
+      "median_decode_tok_s": 265.7,
+      "runs": [
+        {
+          "completion_tokens": 900,
+          "ttft_s": 0.058,
+          "decode_s": 3.261,
+          "decode_tok_s": 275.7,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 900,
+          "ttft_s": 0.052,
+          "decode_s": 3.516,
+          "decode_tok_s": 255.7,
+          "finish_reason": "length"
+        }
+      ]
+    },
+    "math": {
+      "median_decode_tok_s": 194.35,
+      "runs": [
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.075,
+          "decode_s": 3.556,
+          "decode_tok_s": 196.6,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.078,
+          "decode_s": 3.638,
+          "decode_tok_s": 192.1,
+          "finish_reason": "length"
+        }
+      ]
+    }
+  },
+  "spec_decode_greedy": {
+    "num_drafts": 1456.0,
+    "num_draft_tokens": 7280.0,
+    "num_accepted_tokens": 3148.0,
+    "tokens_per_step": 3.162,
+    "acceptance_rate": 0.4324,
+    "per_position_acceptance": [
+      0.7232,
+      0.5316,
+      0.3901,
+      0.283,
+      0.2342
+    ],
+    "pooled_decode_tok_s": 180.9,
+    "foreign_token_share": 0.002,
+    "ms_per_step": 17.44
+  },
+  "prefill_cold": {
+    "prompt_tokens": 29788,
+    "cached_tokens": 0,
+    "ttft_s": 5.193,
+    "prefill_tok_s": 5736.5,
+    "decode_tok_s": 131.5,
+    "needle_ok": true
+  },
+  "prefill_warm": {
+    "prompt_tokens": 29790,
+    "cached_tokens": 29696,
+    "ttft_s": 0.185,
+    "prefill_tok_s": 508.0,
+    "decode_tok_s": 175.2
+  },
+  "concurrent_c4": {
+    "agg_tok_s": 396.8,
+    "mean_per_req_tok_s": 104.4,
+    "wall_s": 5.16
+  },
+  "vision": {
+    "ttft_s": 0.102,
+    "decode_tok_s": 167.6,
+    "mentions_colors": true,
+    "reply": "The image is a square divided horizontally into two equal halves: a red upper half and a blue lower half. A yellow square is centered on the dividing line, overlapping both colors."
+  }
+}

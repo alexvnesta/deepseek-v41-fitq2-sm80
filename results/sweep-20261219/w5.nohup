@@ -1,0 +1,19 @@
+18:33:57 [w5-dspark-k6] window start; overrides: sweep-envs/w5-dspark-k6.env
+18:33:57 [w5-dspark-k6] stopping deepseek-hosted.service
+18:34:04 [w5-dspark-k6] starting deepseek-hosted.service
+18:36:50 [w5-dspark-k6] engine healthy after 166 s
+18:36:50 [w5-dspark-k6] router healthy
+[w5-dspark-k6] warm-up ttft=0.122s
+[w5-dspark-k6] solo prose       median=  85.7 tok/s  runs=[91.0, 85.7, 66.3]
+[w5-dspark-k6] solo coding_lru  median= 221.7 tok/s  runs=[221.7, 167.9, 278.0]
+[w5-dspark-k6] solo math        median= 184.1 tok/s  runs=[183.3, 184.1, 200.2]
+[w5-dspark-k6] spec solo: {"num_drafts": 2992.0, "num_draft_tokens": 17952.0, "num_accepted_tokens": 9018.0, "tokens_per_step": 4.014, "acceptance_rate": 0.5023, "per_position_acceptance": [0.8072, 0.6437, 0.5244, 0.4208, 0.3449, 0.2731], "pooled_decode_tok_s": 137.5, "foreign_token_share": 0.426, "ms_per_step": 16.75}
+[w5-dspark-k6] greedy prose       median= 122.5 tok/s  runs=[119.9, 125.1]
+[w5-dspark-k6] greedy coding_lru  median= 285.4 tok/s  runs=[290.2, 280.5]
+[w5-dspark-k6] greedy math        median= 223.8 tok/s  runs=[218.6, 229.1]
+[w5-dspark-k6] spec greedy: {"num_drafts": 1312.0, "num_draft_tokens": 7872.0, "num_accepted_tokens": 3293.0, "tokens_per_step": 3.51, "acceptance_rate": 0.4183, "per_position_acceptance": [0.7454, 0.5518, 0.4154, 0.327, 0.266, 0.2043], "pooled_decode_tok_s": 191.7, "foreign_token_share": 0.002, "ms_per_step": 18.27}
+[w5-dspark-k6] prefill cold: 29788 tok ttft=4.866s = 6121.9 tok/s needle=True; warm: cached=29696 ttft=0.2s
+[w5-dspark-k6] c=4: {"agg_tok_s": 346.5, "mean_per_req_tok_s": 95.2, "wall_s": 5.91}
+[w5-dspark-k6] vision ttft=0.411s colors_ok=True
+[w5-dspark-k6] saved /home/alex/dsv41-a100-qual-20261125/work/sweep-20261219/results/w5-dspark-k6-bench.json
+18:38:21 [w5-dspark-k6] window done

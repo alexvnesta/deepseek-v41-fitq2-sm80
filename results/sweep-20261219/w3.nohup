@@ -1,0 +1,19 @@
+18:18:07 [w3-kv-reserve075] window start; overrides: sweep-envs/w3-kv-reserve075.env
+18:18:07 [w3-kv-reserve075] stopping deepseek-hosted.service
+18:18:13 [w3-kv-reserve075] starting deepseek-hosted.service
+18:21:10 [w3-kv-reserve075] engine healthy after 177 s
+18:21:10 [w3-kv-reserve075] router healthy
+[w3-kv-reserve075] warm-up ttft=0.136s
+[w3-kv-reserve075] solo prose       median= 121.2 tok/s  runs=[91.0, 121.2, 124.2]
+[w3-kv-reserve075] solo coding_lru  median= 269.2 tok/s  runs=[274.1, 269.2, 256.2]
+[w3-kv-reserve075] solo math        median= 186.9 tok/s  runs=[197.3, 183.5, 186.9]
+[w3-kv-reserve075] spec solo: {"num_drafts": 2513.0, "num_draft_tokens": 12565.0, "num_accepted_tokens": 6164.0, "tokens_per_step": 3.453, "acceptance_rate": 0.4906, "per_position_acceptance": [0.7708, 0.5778, 0.4493, 0.3613, 0.2937], "pooled_decode_tok_s": 171.0, "foreign_token_share": 0.206, "ms_per_step": 16.03}
+[w3-kv-reserve075] greedy prose       median= 130.2 tok/s  runs=[122.5, 137.9]
+[w3-kv-reserve075] greedy coding_lru  median= 261.1 tok/s  runs=[259.3, 262.8]
+[w3-kv-reserve075] greedy math        median= 196.0 tok/s  runs=[210.3, 181.7]
+[w3-kv-reserve075] spec greedy: {"num_drafts": 1464.0, "num_draft_tokens": 7320.0, "num_accepted_tokens": 3469.0, "tokens_per_step": 3.37, "acceptance_rate": 0.4739, "per_position_acceptance": [0.7623, 0.5731, 0.4385, 0.3238, 0.2719], "pooled_decode_tok_s": 185.2, "foreign_token_share": 0.072, "ms_per_step": 16.88}
+[w3-kv-reserve075] prefill cold: 29788 tok ttft=5.879s = 5066.6 tok/s needle=True; warm: cached=29696 ttft=0.212s
+[w3-kv-reserve075] c=4: {"agg_tok_s": 311.6, "mean_per_req_tok_s": 82.8, "wall_s": 6.57}
+[w3-kv-reserve075] vision ttft=0.511s colors_ok=True
+[w3-kv-reserve075] saved /home/alex/dsv41-a100-qual-20261125/work/sweep-20261219/results/w3-kv-reserve075-bench.json
+18:22:34 [w3-kv-reserve075] window done

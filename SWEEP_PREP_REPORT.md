@@ -1,5 +1,8 @@
 # FITQ DeepSeek production sweep: Phase 1 prep report (2026-12-19)
 
+> Phase 2 has since run. Outcomes, kept and rolled-back decisions, and the current rollback steps
+> are in `SWEEP_RESULTS.md`; this file is the Phase 1 record and plan as written before any restart.
+
 Branch `sweep-20261219` (not pushed). Host `ubuntuserver.local`, 2x A100 80GB PCIe, TP=2.
 Everything in this report was done CPU-only. **Production was not restarted or modified in
 Phase 1**: the unit, the launcher on the server (`sha256 ae5b44a8…`), `cache-fitq`, the router and

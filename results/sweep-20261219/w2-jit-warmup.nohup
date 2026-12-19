@@ -1,0 +1,19 @@
+18:10:12 [w2-jit-warmup] window start; overrides: sweep-envs/w2-jit-warmup.env
+18:10:12 [w2-jit-warmup] stopping deepseek-hosted.service
+18:10:27 [w2-jit-warmup] starting deepseek-hosted.service
+18:13:33 [w2-jit-warmup] engine healthy after 186 s
+18:13:33 [w2-jit-warmup] router healthy
+[w2-jit-warmup] warm-up ttft=0.072s
+[w2-jit-warmup] solo prose       median=  65.8 tok/s  runs=[65.8, 56.0, 94.5]
+[w2-jit-warmup] solo coding_lru  median= 254.1 tok/s  runs=[206.5, 254.1, 263.1]
+[w2-jit-warmup] solo math        median= 194.6 tok/s  runs=[209.8, 180.0, 194.6]
+[w2-jit-warmup] spec solo: {"num_drafts": 3455.0, "num_draft_tokens": 17275.0, "num_accepted_tokens": 9549.0, "tokens_per_step": 3.764, "acceptance_rate": 0.5528, "per_position_acceptance": [0.8156, 0.646, 0.5216, 0.4289, 0.3517], "pooled_decode_tok_s": 130.9, "foreign_token_share": 0.47, "ms_per_step": 15.23}
+[w2-jit-warmup] greedy prose       median= 124.2 tok/s  runs=[125.4, 123.0]
+[w2-jit-warmup] greedy coding_lru  median= 268.5 tok/s  runs=[257.4, 279.6]
+[w2-jit-warmup] greedy math        median= 214.2 tok/s  runs=[217.0, 211.3]
+[w2-jit-warmup] spec greedy: {"num_drafts": 1408.0, "num_draft_tokens": 7040.0, "num_accepted_tokens": 3197.0, "tokens_per_step": 3.271, "acceptance_rate": 0.4541, "per_position_acceptance": [0.733, 0.5376, 0.4155, 0.3246, 0.2599], "pooled_decode_tok_s": 187.5, "foreign_token_share": 0.002, "ms_per_step": 17.4}
+[w2-jit-warmup] prefill cold: 29788 tok ttft=5.399s = 5517.8 tok/s needle=True; warm: cached=29696 ttft=0.193s
+[w2-jit-warmup] c=4: {"agg_tok_s": 384.0, "mean_per_req_tok_s": 107.7, "wall_s": 5.33}
+[w2-jit-warmup] vision ttft=0.302s colors_ok=True
+[w2-jit-warmup] saved /home/alex/dsv41-a100-qual-20261125/work/sweep-20261219/results/w2-jit-warmup-bench.json
+18:15:08 [w2-jit-warmup] window done

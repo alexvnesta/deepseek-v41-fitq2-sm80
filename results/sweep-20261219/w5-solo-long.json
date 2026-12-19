@@ -1,0 +1,32 @@
+{
+  "label": "w5-solo-long",
+  "started_utc": "2026-12-19T18:41:00Z",
+  "wall_s": 37.8,
+  "long": {
+    "ok": true,
+    "prompt_tokens": 175449,
+    "cached_tokens": 0,
+    "completion_tokens": 400,
+    "ttft_s": 34.551,
+    "prefill_tok_s": 5078.0,
+    "decode_tok_s": 122.9,
+    "finish_reason": "length"
+  },
+  "long_needle_ok": true,
+  "side": [],
+  "all_ok": true,
+  "vision_ok": true,
+  "gpu_mem_mib_idle_used": [
+    79901,
+    79891
+  ],
+  "gpu_mem_mib_peak_used": [
+    80681,
+    80681
+  ],
+  "gpu_mem_mib_min_free": [
+    1239,
+    1239
+  ],
+  "log_errors": []
+}
