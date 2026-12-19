@@ -446,6 +446,7 @@ int* knobs() {
     k[kKnobSplitMax] = 4;      // largest gate_up K-split
     k[kKnobSplitMaxDn] = 1;    // largest down K-split
     k[kKnobPassKiB] = 65536;   // 64 MiB
+    k[kKnobCombineSplitM] = 64;
     return true;
   }();
   (void)init;

@@ -785,7 +785,10 @@ __global__ void __launch_bounds__(256) combine_kernel(const int16_t* __restrict_
   }
   __syncthreads();
   const int nb = D / 128, b0 = row0 / 128;
-  for (int v = tid; v < rows / 8; v += blockDim.x) {
+  // gridDim.y blocks share one token's rows (small batches: one loop trip per thread instead of several)
+  const int vper = (rows / 8 + gridDim.y - 1) / gridDim.y;
+  const int v1 = min(rows / 8, (int(blockIdx.y) + 1) * vper);
+  for (int v = blockIdx.y * vper + tid; v < v1; v += blockDim.x) {
     float acc[8];
 #pragma unroll
     for (int i = 0; i < 8; ++i) acc[i] = 0.f;
@@ -916,11 +919,13 @@ void run_fast(const Call& c, cudaStream_t st) {
 void launch_combine(const Call& c, const int16_t* y, const float* yscale, const int* slot_of, int row0, int rows,
                     int ystride, cudaStream_t st) {
   const int ovec = (reinterpret_cast<uintptr_t>(c.out) % 16 == 0) ? 1 : 0;
+  const int ny = c.M <= knobs()[kKnobCombineSplitM] ? std::max(1, std::min(8, rows / 1024)) : 1;
+  const dim3 grid(c.M, ny);
   if (c.w_is_f32)
-    combine_kernel<float><<<c.M, 256, 0, st>>>(y, yscale, slot_of, static_cast<const float*>(c.w), c.T, c.D, row0,
+    combine_kernel<float><<<grid, 256, 0, st>>>(y, yscale, slot_of, static_cast<const float*>(c.w), c.T, c.D, row0,
                                                rows, ystride, c.out, ovec);
   else
-    combine_kernel<__nv_bfloat16><<<c.M, 256, 0, st>>>(y, yscale, slot_of, static_cast<const __nv_bfloat16*>(c.w),
+    combine_kernel<__nv_bfloat16><<<grid, 256, 0, st>>>(y, yscale, slot_of, static_cast<const __nv_bfloat16*>(c.w),
                                                        c.T, c.D, row0, rows, ystride, c.out, ovec);
 }
 

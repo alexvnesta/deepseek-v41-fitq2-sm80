@@ -29,6 +29,7 @@ enum Knob {
   kKnobLastPath,     // read-only: 1 = last call took the fast path, 2 = general path
   kKnobPassKiB,      // big-buffer budget per down pass / general gate_up chunk (default 65536 = 64 MiB). Changes
                      // the workspace layout: set it before fitq_moe_workspace_size (tests only).
+  kKnobCombineSplitM, // batches up to this many tokens split each token's combine over several blocks
   kKnobCount = 16
 };
 int* knobs();
