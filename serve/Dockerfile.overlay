@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+# Thin overlay: vllm-dsv41-fitq:0.35.0-sm80 + CPU-resident vision tower.
+#
+# Adds one small layer (two Python files + a 3-edit patch of vl_model.py). No
+# compilation, no network, no GPU. The patch is inert unless the container is
+# started with VLLM_DSV41_OFFLOAD_VISION_EMBED=1, so the overlay image behaves
+# like the base image by default.
+#
+# Build (on ubuntuserver, from the serve/ directory; CPU-only, a few seconds):
+#   docker build -f Dockerfile.overlay -t vllm-dsv41-fitq:0.35.0-sm80-vo1 .
+#
+# The patcher refuses to touch a vl_model.py whose SHA-256 differs from the
+# vLLM 0.35.0 file it was written against, so a base-image change fails the
+# build instead of producing a silently mispatched image.
+ARG BASE_IMAGE=vllm-dsv41-fitq:0.35.0-sm80
+FROM ${BASE_IMAGE}
+
+USER root
+COPY dsv41_vision_offload.py patch_vision_offload.py /opt/fitq-serve/
+
+RUN set -eux; \
+    python3 /opt/fitq-serve/patch_vision_offload.py --apply; \
+    python3 /opt/fitq-serve/patch_vision_offload.py --check; \
+    python3 -m compileall -q \
+        "$(python3 -c 'import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec("vllm").origin).parent / "models/deepseek_v41/nvidia")')"
+
+LABEL org.opencontainers.image.title="vllm-dsv41-fitq + CPU-resident vision tower" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      bio.orchestrated.fitq.vision-offload="1"
