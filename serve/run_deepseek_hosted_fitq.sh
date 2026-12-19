@@ -9,7 +9,9 @@
 #   - TP=2, VLLM_DSV41_ALLOW_PCIE_P2P=1 (Lamport all-reduce over PCIe), NCCL_P2P_LEVEL=SYS
 #   - Explicit /dev/nvidia* pinning (survives host `systemctl daemon-reload`; minors are swapped on this host)
 #   - Disk-offloaded Engram (/mnt/ple P41), 3-tier KV: GPU HBM -> 16 GiB host RAM -> NVMe L3 on / (990 PRO)
-#   - DSpark k=5 (k=6 measured slower, 2026-12-19), max_model_len 262144, served as deepseek-v4.1-flash on 127.0.0.1:18141
+#   - DSpark k=5 (k=6 measured slower, 2026-12-19), served as deepseek-v4.1-flash on 127.0.0.1:18141
+#   - max_model_len from MAX_MODEL_LEN (default 262144; see LONGCTX_RESULTS.md). It is only the
+#     per-request cap: KV blocks are allocated per token stored, so GPU KV tokens do not change with it
 # Intended to run under: flock --nonblock --no-fork /home/alex/strata-deepseek-test-20261024/experiment.lock
 set -euo pipefail
 
@@ -37,6 +39,13 @@ fi
 IMAGE="${IMAGE:-vllm-dsv41-fitq:0.35.0-sm80-vo1-sw2}"
 MAX_BATCHED="${MAX_BATCHED:-2048}"            # --max-num-batched-tokens
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-8}"             # --max-num-seqs
+MAX_MODEL_LEN="${MAX_MODEL_LEN:-262144}"      # --max-model-len (prompt + output tokens per request)
+case "$MAX_MODEL_LEN" in
+  ''|*[!0-9]*) echo "REFUSED: MAX_MODEL_LEN='$MAX_MODEL_LEN' is not a whole number" >&2; exit 2 ;;
+esac
+# fp8 resolves to nvfp4_ds_mla (native FP4 QAT) on this model. fp8_ds_mla is an A/B only: it
+# roughly doubles the bytes per token, so GPU KV tokens halve.
+KV_CACHE_DTYPE="${KV_CACHE_DTYPE:-fp8}"       # --kv-cache-dtype
 DSPARK_K="${DSPARK_K:-5}"                     # DSpark num_speculative_tokens (trained block size is 5)
 if [ -z "${SPEC_CONFIG:-}" ]; then
   SPEC_CONFIG="{\"method\":\"dspark\",\"num_speculative_tokens\":$DSPARK_K}"
@@ -96,7 +105,7 @@ EXTRA_ENV_ARGS=()
 for kv in $EXTRA_ENV; do EXTRA_ENV_ARGS+=(-e "$kv"); done
 # shellcheck disable=SC2206
 EXTRA_ARGS=($EXTRA_VLLM_ARGS)
-echo "deepseek-hosted: image=$IMAGE max_batched=$MAX_BATCHED max_num_seqs=$MAX_NUM_SEQS" \
+echo "deepseek-hosted: image=$IMAGE max_model_len=$MAX_MODEL_LEN kv_cache_dtype=$KV_CACHE_DTYPE max_batched=$MAX_BATCHED max_num_seqs=$MAX_NUM_SEQS" \
      "spec=$SPEC_CONFIG fastpack=$FITQ_FASTPACK kv_reserve_scale=$KV_RESERVE_SCALE jit_cache=$JIT_CACHE:$JIT_CACHE_KEY extra_env='$EXTRA_ENV' extra_args='$EXTRA_VLLM_ARGS'" >&2
 
 exec docker run --rm --pull=never --name "$NAME" --restart no \
@@ -133,11 +142,11 @@ exec docker run --rm --pull=never --name "$NAME" --restart no \
   --host 0.0.0.0 --port "$PORT" \
   --served-model-name deepseek-v4.1-flash \
   --tensor-parallel-size 2 \
-  --max-model-len 262144 \
+  --max-model-len "$MAX_MODEL_LEN" \
   --tokenizer-mode deepseek_v41 \
   --reasoning-parser deepseek_v41 \
   --tool-call-parser deepseek_v41 --enable-auto-tool-choice \
-  --kv-cache-dtype fp8 \
+  --kv-cache-dtype "$KV_CACHE_DTYPE" \
   --engram-config '{"disk_offload":true}' \
   --kernel-config '{"enable_flashinfer_autotune":false}' \
   --enable-prefix-caching --enable-prompt-tokens-details \
