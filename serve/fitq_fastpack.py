@@ -1,34 +1,43 @@
 # SPDX-License-Identifier: Apache-2.0
-"""PROPOSAL (not deployed): zero-copy TP packer for FITQ cold-expert pools.
+# Copyright 2026 Orchestrated Biosciences
+"""Zero-copy TP packer for FITQ cold-expert pools (vLLM 0.35.0, DeepSeek-V4.1).
 
-Drop-in replacement for the body of `_pack_fitq_layer_for_tp` in
-`vllm/models/deepseek_v41/nvidia/fitq_moe.py` (ToyBox456 fork, patch file
-`dsv41_fitq_moe.py`). It produces a byte-identical pool and identical
-offsets / meta / units, but:
+Replaces the real-weights path of `_pack_fitq_layer_for_tp` in
+`vllm/models/deepseek_v41/nvidia/fitq_moe.py` (ToyBox456 fork). Installed next
+to that file and wired in by `patch_fitq_fastpack.py`; the shipped packer stays
+in place and is used when `VLLM_DSV41_FITQ_FASTPACK=0` or for dummy weights.
+
+It produces a byte-identical pool and identical offsets / meta / units, but:
 
   * never materializes a full expert in Python: every byte range a TP rank
     needs is read with `os.preadv` straight into its final position in one
-    reusable staging buffer (pinned when CUDA is available);
+    reusable staging buffer (page-locked when the target is CUDA);
   * the only non-contiguous slice (the `down` stream column slice) goes
     through a small per-thread scratch buffer and one strided copy;
   * reads run on a thread pool (`preadv` and numpy block copies release the
-    GIL), so both the NVMe and dm-crypt decryption are used in parallel;
+    GIL), so the NVMe and dm-crypt decryption are used in parallel;
   * one host->device copy per layer from the staging buffer.
 
 The shipped packer does, per expert: read() -> bytes, frombuffer().copy(),
 concatenate (TP slice), tobytes(), then per layer b"".join(...) and another
-.copy() before the pageable H2D copy. That is roughly 4.5 full copies of the
-117 GB of FITQ data per rank, each into freshly mmap'd (page-faulting)
-memory, on one thread.
+.copy() before the pageable H2D copy: roughly 4.5 full copies of the FITQ data
+per rank, each into freshly mapped (page-faulting) memory, on one thread.
+
+Environment:
+    VLLM_DSV41_FITQ_FASTPACK=0        use the shipped packer (read by the patch)
+    VLLM_DSV41_FITQ_PACK_THREADS=N    reader threads per TP rank (default 8)
+    VLLM_DSV41_FITQ_PACK_PIN=0        pageable staging buffer instead of pinned
 
 CLI (CPU only, read only):
     python3 fitq_fastpack.py verify --manifest <fitq_t3/manifest.json> \
-        --ref <path to shipped fitq_moe.py> --layer 3 --tp-size 2
+        --ref <pristine fitq_moe.py> [--patched <patched fitq_moe.py>] \
+        --layers 0,13,38 --tp-size 2
 """
 from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
 import threading
@@ -52,6 +61,9 @@ FITQ_CODE_W = {
 
 SRC_LAYER = 0
 SRC_SIGNS = 1
+
+# A child of the "vllm" logger, so it uses vLLM's handlers inside the engine.
+logger = logging.getLogger("vllm.models.deepseek_v41.nvidia.fitq_fastpack")
 
 
 def _align16(n: int) -> int:
@@ -266,10 +278,60 @@ def fill_pool(
 
 
 # ---------------------------------------------------------------------------
-# Proposed replacement body for `_pack_fitq_layer_for_tp` (real path only; the
-# `is_dummy` branch of the shipped function stays as is).
+# Runtime entry point (called from the patched `_pack_fitq_layer_for_tp`; the
+# `is_dummy` branch of the shipped function is not routed here).
 # ---------------------------------------------------------------------------
-_STAGING: dict[int, Any] = {}
+class _State:
+    """Per-process packing state: one staging buffer, reused for every layer."""
+
+    def __init__(self) -> None:
+        self.staging: Any = None
+        self.pinned = False
+        self.done: set[tuple[str, int]] = set()
+        self.t_read = 0.0
+        self.t_h2d = 0.0
+        self.bytes = 0
+        self.t_first = 0.0
+
+
+_STATE = _State()
+
+
+def _fitq_layer_ids(manifest: dict[str, Any]) -> set[int]:
+    return {int(k) for k, v in manifest["layers"].items() if int(v["n_fitq"]) > 0}
+
+
+def _staging_for(plan: LayerPlan, manifest: dict[str, Any], device) -> Any:
+    """Return a uint8 CPU tensor of at least `plan.pool_bytes` bytes."""
+    import torch
+
+    st = _STATE.staging
+    if st is not None and st.numel() >= plan.pool_bytes:
+        return st
+    # Size for the largest layer so the buffer is allocated (and pinned) once.
+    # Pools scale with the cold-expert count; a later, larger layer still
+    # triggers a regrow, so a manifest with mixed codes stays correct.
+    n_max = max(int(v["n_fitq"]) for v in manifest["layers"].values())
+    per_expert = -(-plan.pool_bytes // plan.n_fitq)
+    size = _align16(max(plan.pool_bytes, per_expert * n_max)) + 4096
+    _STATE.staging = st = None  # free the old buffer before growing
+    want_pin = (
+        device.type == "cuda"
+        and os.environ.get("VLLM_DSV41_FITQ_PACK_PIN", "1") != "0"
+    )
+    if want_pin:
+        try:
+            st = torch.empty((size,), dtype=torch.uint8, pin_memory=True)
+        except RuntimeError as exc:  # memlock limit or pinned-pool exhaustion
+            logger.warning(
+                "FITQ fastpack: could not pin a %.2f GiB staging buffer (%s); "
+                "using pageable memory", size / 2**30, exc,
+            )
+    _STATE.pinned = st is not None
+    if st is None:
+        st = torch.empty((size,), dtype=torch.uint8)
+    _STATE.staging = st
+    return st
 
 
 def pack_fitq_layer_for_tp_fast(
@@ -288,20 +350,15 @@ def pack_fitq_layer_for_tp_fast(
 
     if threads is None:
         threads = int(os.environ.get("VLLM_DSV41_FITQ_PACK_THREADS", "8"))
+    t0 = time.perf_counter()
+    if not _STATE.done:
+        _STATE.t_first = t0
     plan = build_plan(
         manifest, layer_idx, tp_rank, tp_size, hidden_size,
         intermediate_size_per_partition, fitq_ops.fitq_code_id,
     )
     fitq_dir = manifest_path.parent
-
-    # One staging buffer per process, grown to the largest layer seen, pinned
-    # when the target is CUDA. ~1.9 GiB at TP=2 for this checkpoint.
-    st = _STAGING.get(0)
-    if st is None or st.numel() < plan.pool_bytes:
-        st = torch.empty((_align16(plan.pool_bytes) + 4096,), dtype=torch.uint8)
-        if device.type == "cuda":
-            st = st.pin_memory()
-        _STAGING[0] = st
+    st = _staging_for(plan, manifest, device)
     staging_np = st.numpy()
 
     fd_l = os.open(fitq_dir / plan.layer_file, os.O_RDONLY)
@@ -314,6 +371,7 @@ def pack_fitq_layer_for_tp_fast(
     finally:
         os.close(fd_l)
         os.close(fd_s)
+    t1 = time.perf_counter()
 
     pool_gpu = torch.empty((plan.pool_bytes,), dtype=torch.uint8, device=device)
     pool_gpu.copy_(st[: plan.pool_bytes])  # synchronous: staging is reused
@@ -326,9 +384,10 @@ def pack_fitq_layer_for_tp_fast(
         [
             torch.full((plan.n_fp4,), -1, dtype=torch.int32, device=device),
             torch.arange(plan.n_fitq, dtype=torch.int32, device=device),
-        ]
+        ],
+        dim=0,
     )
-    return {
+    out = {
         "pool": pool_gpu,
         "shared_gu_sign": shared_gu_sign,
         "shared_gu_rot_in": plan.shared_gu_rot_in,
@@ -340,11 +399,33 @@ def pack_fitq_layer_for_tp_fast(
         "dn_code_id": plan.dn_code_id,
         "n_fitq": plan.n_fitq,
     }
+    t2 = time.perf_counter()
+
+    _STATE.t_read += t1 - t0
+    _STATE.t_h2d += t2 - t1
+    _STATE.bytes += plan.pool_bytes
+    _STATE.done.add((str(manifest_path), int(layer_idx)))
+    logger.debug(
+        "FITQ fastpack: layer %d rank %d/%d: %.2f GiB, read %.2fs, h2d %.2fs",
+        layer_idx, tp_rank, tp_size, plan.pool_bytes / 2**30, t1 - t0, t2 - t1,
+    )
+    packed_here = {i for p, i in _STATE.done if p == str(manifest_path)}
+    if packed_here >= _fitq_layer_ids(manifest):
+        logger.info(
+            "FITQ fastpack: rank %d/%d packed %d layers, %.2f GiB in %.1fs wall "
+            "(read %.1fs, h2d %.1fs, %d threads, %s staging)",
+            tp_rank, tp_size, len(packed_here), _STATE.bytes / 2**30,
+            t2 - _STATE.t_first, _STATE.t_read, _STATE.t_h2d, threads,
+            "pinned" if _STATE.pinned else "pageable",
+        )
+        release_staging()
+    return out
 
 
 def release_staging() -> None:
-    """Call once after the last layer (e.g. from the model's load_weights)."""
-    _STAGING.clear()
+    """Drop the staging buffer. Called automatically after the last FITQ layer
+    of a manifest; a later call to the packer simply allocates a new one."""
+    _STATE.staging = None
 
 
 # ---------------------------------------------------------------------------
@@ -358,7 +439,7 @@ class _StubOps:
         return cls._ids[code]
 
 
-def _load_reference(ref_path: Path):
+def _load_reference(ref_path: Path, name: str = "fitq_moe_ref"):
     """Exec the shipped fitq_moe.py with its vLLM imports stubbed out."""
     names = [
         "vllm", "vllm.config", "vllm.distributed", "vllm.logger",
@@ -399,9 +480,9 @@ def _load_reference(ref_path: Path):
         sys.modules[
             "vllm.model_executor.layers.quantization.utils.quant_utils"
         ].kMxfp8Dynamic = object()
-        mod = types.ModuleType("fitq_moe_ref")
+        mod = types.ModuleType(name)
         mod.__file__ = str(ref_path)
-        sys.modules["fitq_moe_ref"] = mod
+        sys.modules[name] = mod
         exec(compile(ref_path.read_text(), str(ref_path), "exec"), mod.__dict__)
     finally:
         for n, m in saved.items():
@@ -413,27 +494,47 @@ def _load_reference(ref_path: Path):
     return mod
 
 
-def _cmd_verify(a: argparse.Namespace) -> int:
+def _rel_offsets(out: dict[str, Any]) -> np.ndarray:
+    base = int(out["pool"].data_ptr())
+    sptr = int(out["shared_gu_sign"].data_ptr())
+    ptrs = out["ptrs"].numpy()
+    return np.where(ptrs == sptr, -2, ptrs - base)
+
+
+def _call_packer(mod, manifest_path: Path, layer: int, rank: int, a, fast: bool):
+    """Run a (pristine or patched) `_pack_fitq_layer_for_tp` on the CPU."""
     import torch
 
-    torch.set_num_threads(1)
-    manifest_path = Path(a.manifest)
-    t0 = time.perf_counter()
-    manifest = json.loads(manifest_path.read_text())
-    t_manifest = time.perf_counter() - t0
-    print(f"manifest_json_load_s={t_manifest:.2f}")
+    prev = os.environ.get("VLLM_DSV41_FITQ_FASTPACK")
+    os.environ["VLLM_DSV41_FITQ_FASTPACK"] = "1" if fast else "0"
+    try:
+        return mod._pack_fitq_layer_for_tp(
+            manifest_path=manifest_path, layer_idx=layer, tp_rank=rank,
+            tp_size=a.tp_size, hidden_size=a.hidden,
+            intermediate_size_per_partition=a.inter // a.tp_size,
+            device=torch.device("cpu"),
+        )
+    finally:
+        if prev is None:
+            os.environ.pop("VLLM_DSV41_FITQ_FASTPACK", None)
+        else:
+            os.environ["VLLM_DSV41_FITQ_FASTPACK"] = prev
+
+
+def _verify_layer(a: argparse.Namespace, manifest_path: Path,
+                  manifest: dict[str, Any], layer: int, ref, patched) -> bool:
     D, I_loc = a.hidden, a.inter // a.tp_size
-    dev = torch.device("cpu")
-    ok_all = True
     ranks = [int(r) for r in a.ranks.split(",")]
+    ok_all = True
 
     plans = {}
     for r in ranks:
         t0 = time.perf_counter()
-        plans[r] = build_plan(manifest, a.layer, r, a.tp_size, D, I_loc,
+        plans[r] = build_plan(manifest, layer, r, a.tp_size, D, I_loc,
                               _StubOps.fitq_code_id)
-        print(f"rank={r} plan_s={time.perf_counter() - t0:.3f} "
-              f"pool_bytes={plans[r].pool_bytes} n_fitq={plans[r].n_fitq}")
+        print(f"layer={layer} rank={r} plan_s={time.perf_counter() - t0:.3f} "
+              f"pool_bytes={plans[r].pool_bytes} n_fitq={plans[r].n_fitq} "
+              f"n_fp4={plans[r].n_fp4}")
 
     max_pool = max(p.pool_bytes for p in plans.values())
     staging = np.empty(_align16(max_pool) + 4096, dtype=np.uint8)
@@ -442,87 +543,142 @@ def _cmd_verify(a: argparse.Namespace) -> int:
     fd_s = os.open(fitq_dir / manifest["signs_file"], os.O_RDONLY)
     fd_l = os.open(fitq_dir / plans[ranks[0]].layer_file, os.O_RDONLY)
     file_bytes = os.fstat(fd_l).st_size
+    print(f"layer={layer} layer_file_bytes={file_bytes}")
 
-    if a.prewarm:
-        t0 = time.perf_counter()
-        buf = bytearray(64 << 20)
-        off = 0
-        while True:
-            got = os.preadv(fd_l, [buf], off)
-            if got <= 0:
-                break
-            off += got
-        dt = time.perf_counter() - t0
-        print(f"prewarm_seq_read: {off / 1e9:.2f} GB in {dt:.2f}s "
-              f"= {off / 1e9 / dt:.2f} GB/s")
+    if a.drop_cache:
+        # Evict this one file's clean pages so the first fill below is a cold
+        # read. Affects nothing else on the host.
+        os.posix_fadvise(fd_l, 0, 0, os.POSIX_FADV_DONTNEED)
+        print(f"layer={layer} page cache dropped for {plans[ranks[0]].layer_file}")
 
     fast_times: dict[tuple[int, int], float] = {}
     fast_copy = {}
+    first = True
     for r in ranks:
         for th in [int(x) for x in a.threads.split(",")]:
             staging[: plans[r].pool_bytes] = 0xA5
             t0 = time.perf_counter()
             fill_pool(plans[r], fd_l, fd_s, staging, threads=th)
-            fast_times[(r, th)] = time.perf_counter() - t0
-            print(f"rank={r} fast_fill threads={th} "
-                  f"s={fast_times[(r, th)]:.3f} "
-                  f"({plans[r].pool_bytes / 1e9 / fast_times[(r, th)]:.2f} GB/s of pool)")
+            dt = fast_times[(r, th)] = time.perf_counter() - t0
+            tag = " (cold)" if a.drop_cache and first else ""
+            first = False
+            print(f"layer={layer} rank={r} fast_fill threads={th} s={dt:.3f} "
+                  f"({plans[r].pool_bytes / 1e9 / dt:.2f} GB/s of pool){tag}")
         fast_copy[r] = staging[: plans[r].pool_bytes].copy()
+    del staging
 
-    if a.ref:
-        ref = _load_reference(Path(a.ref))
-        read_t = [0.0]
-        orig_read = ref._read_part
+    for r in ranks:
+        p = plans[r]
+        si_off, si_len = p.shared_sign
+        sign_np = np.empty(si_len // 4, dtype=np.int32)
+        _pread_full(fd_s, memoryview(sign_np).cast("B"), si_off)
+        ref_out = None
+        if ref is not None:
+            read_t = [0.0]
+            orig_read = ref._read_part
 
-        def timed_read(f, rel_off, length, dtype):
-            t = time.perf_counter()
-            out = orig_read(f, rel_off, length, dtype)
-            read_t[0] += time.perf_counter() - t
-            return out
+            def timed_read(f, rel_off, length, dtype):
+                t = time.perf_counter()
+                out = orig_read(f, rel_off, length, dtype)
+                read_t[0] += time.perf_counter() - t
+                return out
 
-        ref._read_part = timed_read
-        for r in ranks:
-            read_t[0] = 0.0
+            ref._read_part = timed_read
             t0 = time.perf_counter()
-            out = ref._pack_fitq_layer_for_tp(
-                manifest_path=manifest_path, layer_idx=a.layer, tp_rank=r,
-                tp_size=a.tp_size, hidden_size=D,
-                intermediate_size_per_partition=I_loc, device=dev,
-            )
+            try:
+                ref_out = _call_packer(ref, manifest_path, layer, r, a, fast=False)
+            finally:
+                ref._read_part = orig_read
             t_ref = time.perf_counter() - t0
-            pool = out["pool"].numpy()
-            base = int(out["pool"].data_ptr())
-            sptr = int(out["shared_gu_sign"].data_ptr())
-            ptrs = out["ptrs"].numpy()
-            offs = np.where(ptrs == sptr, -2, ptrs - base)
-            p = plans[r]
-            si_off, si_len = p.shared_sign
-            sign_np = np.empty(si_len // 4, dtype=np.int32)
-            _pread_full(fd_s, memoryview(sign_np).cast("B"), si_off)
+            pool = ref_out["pool"].numpy()
             checks = {
                 "pool_len": pool.size == p.pool_bytes,
                 "pool_bytes": pool.size == p.pool_bytes
                 and bool(np.array_equal(pool, fast_copy[r])),
-                "offsets": bool(np.array_equal(offs, p.offsets)),
-                "meta": bool(np.array_equal(out["meta"].numpy(), p.meta)),
-                "units": bool(np.array_equal(out["units"].numpy(), p.units)),
-                "shared_sign": bool(np.array_equal(out["shared_gu_sign"].numpy(), sign_np)),
-                "rot_in": out["shared_gu_rot_in"] == p.shared_gu_rot_in,
-                "code_ids": (out["gu_code_id"], out["dn_code_id"])
+                "offsets": bool(np.array_equal(_rel_offsets(ref_out), p.offsets)),
+                "meta": bool(np.array_equal(ref_out["meta"].numpy(), p.meta)),
+                "units": bool(np.array_equal(ref_out["units"].numpy(), p.units)),
+                "shared_sign": bool(
+                    np.array_equal(ref_out["shared_gu_sign"].numpy(), sign_np)),
+                "rot_in": ref_out["shared_gu_rot_in"] == p.shared_gu_rot_in,
+                "code_ids": (ref_out["gu_code_id"], ref_out["dn_code_id"])
                 == (p.gu_code_id, p.dn_code_id),
             }
             ok = all(checks.values())
             ok_all &= ok
             best = min(v for (rr, _), v in fast_times.items() if rr == r)
-            print(f"rank={r} REF total_s={t_ref:.2f} read_part_s={read_t[0]:.2f} "
-                  f"other_s={t_ref - read_t[0]:.2f} "
+            print(f"layer={layer} rank={r} REF total_s={t_ref:.2f} "
+                  f"read_part_s={read_t[0]:.2f} other_s={t_ref - read_t[0]:.2f} "
                   f"ms_per_expert={1e3 * t_ref / p.n_fitq:.1f} "
                   f"speedup_vs_best_fast={t_ref / best:.1f}x")
-            print(f"rank={r} checks={checks} -> {'IDENTICAL' if ok else 'MISMATCH'}")
-            del out, pool
+            print(f"layer={layer} rank={r} plan_vs_ref={checks} -> "
+                  f"{'IDENTICAL' if ok else 'MISMATCH'}")
+
+        if patched is not None:
+            # End to end through the patched `_pack_fitq_layer_for_tp`, i.e. the
+            # glue that the engine actually calls.
+            t0 = time.perf_counter()
+            out = _call_packer(patched, manifest_path, layer, r, a, fast=True)
+            t_new = time.perf_counter() - t0
+            want_pool = ref_out["pool"].numpy() if ref_out is not None else fast_copy[r]
+            checks = {
+                "keys": ref_out is None or set(out) == set(ref_out),
+                "pool": bool(np.array_equal(out["pool"].numpy(), want_pool)),
+                "offsets": bool(np.array_equal(_rel_offsets(out), p.offsets)),
+                "meta": bool(np.array_equal(out["meta"].numpy(), p.meta)),
+                "units": bool(np.array_equal(out["units"].numpy(), p.units)),
+                "shared_sign": bool(
+                    np.array_equal(out["shared_gu_sign"].numpy(), sign_np)),
+                "rot_in": out["shared_gu_rot_in"] == p.shared_gu_rot_in,
+                "code_ids": (out["gu_code_id"], out["dn_code_id"])
+                == (p.gu_code_id, p.dn_code_id),
+                "n_fitq": out["n_fitq"] == p.n_fitq,
+            }
+            if ref_out is not None:
+                for k in ("ptrs", "meta", "units", "expert_map", "shared_gu_sign", "pool"):
+                    checks[f"dtype_shape_{k}"] = (
+                        out[k].dtype == ref_out[k].dtype
+                        and out[k].shape == ref_out[k].shape
+                    )
+                checks["expert_map"] = bool(
+                    np.array_equal(out["expert_map"].numpy(),
+                                   ref_out["expert_map"].numpy()))
+                for k in ("shared_gu_rot_in", "gu_code_id", "dn_code_id", "n_fitq"):
+                    checks[f"type_{k}"] = type(out[k]) is type(ref_out[k])
+            ok = all(checks.values())
+            ok_all &= ok
+            bad = [k for k, v in checks.items() if not v]
+            print(f"layer={layer} rank={r} PATCHED total_s={t_new:.2f} "
+                  f"checks={len(checks)} failed={bad} -> "
+                  f"{'IDENTICAL' if ok else 'MISMATCH'}")
+            del out
+        del ref_out
     os.close(fd_l)
     os.close(fd_s)
-    print(f"layer_file_bytes={file_bytes}")
+    return ok_all
+
+
+def _cmd_verify(a: argparse.Namespace) -> int:
+    import torch
+
+    torch.set_num_threads(1)
+    manifest_path = Path(a.manifest)
+    t0 = time.perf_counter()
+    manifest = json.loads(manifest_path.read_text())
+    print(f"manifest_json_load_s={time.perf_counter() - t0:.2f}")
+    ref = _load_reference(Path(a.ref)) if a.ref else None
+    patched = None
+    if a.patched:
+        src = Path(a.patched).read_text()
+        if "fitq_fastpack" not in src:
+            print(f"ERROR: {a.patched} is not patched for fastpack")
+            return 2
+        patched = _load_reference(Path(a.patched), name="fitq_moe_patched")
+    ok_all = True
+    for layer in [int(x) for x in a.layers.split(",")]:
+        ok_all &= _verify_layer(a, manifest_path, manifest, layer, ref, patched)
+    if ref is None and patched is None:
+        print("NOTE: no --ref/--patched given; timing only, nothing compared")
     print("VERIFY_RESULT:", "PASS" if ok_all else "FAIL")
     return 0 if ok_all else 1
 
@@ -532,14 +688,16 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     v = sub.add_parser("verify")
     v.add_argument("--manifest", required=True)
-    v.add_argument("--ref", default="")
-    v.add_argument("--layer", type=int, default=3)
+    v.add_argument("--ref", default="", help="pristine fitq_moe.py")
+    v.add_argument("--patched", default="", help="patched fitq_moe.py (end to end)")
+    v.add_argument("--layers", default="3")
     v.add_argument("--tp-size", type=int, default=2)
     v.add_argument("--ranks", default="0,1")
     v.add_argument("--hidden", type=int, default=5120)
     v.add_argument("--inter", type=int, default=2304)
     v.add_argument("--threads", default="1,4,8")
-    v.add_argument("--prewarm", action="store_true")
+    v.add_argument("--drop-cache", action="store_true",
+                   help="evict the layer file from the page cache first (cold timing)")
     v.set_defaults(fn=_cmd_verify)
     a = ap.parse_args()
     return a.fn(a)
