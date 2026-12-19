@@ -6,7 +6,10 @@ Runs on the serving host against the engine port (stdlib only, Python 3.8+):
 
 Sections (each can be skipped):
   1. warm-up request (discarded; absorbs first-request JIT and clock ramp)
-  2. solo decode, c=1: prose / coding / math, `--reps` seeded runs each, T=0.7
+  2. solo decode, c=1: prose / coding / math, `--reps` seeded runs each at T=0.7,
+     then two greedy runs each (T=0: the same text every boot, so tok/s is comparable
+     run to run without sampling noise). `foreign_token_share` above ~0.05 means
+     another client was generating during the section; re-run the bench
   3. cold prefill of a fresh ~20.9K-token prompt (unique salt), then a warm hit
   4. concurrent decode at c=4
   5. one image request (vision tower smoke test)
@@ -82,6 +85,7 @@ def call(base, model, messages, *, max_tokens=512, temperature=0.7, top_p=0.95,
     ttft = (first - t0) if first else (t1 - t0)
     dec_s = (t1 - first) if (first and t1 > first) else 1e-6
     return {
+        "decode_s": round(dec_s, 3),
         "prompt_tokens": pt, "cached_tokens": cached, "completion_tokens": ct,
         "ttft_s": round(ttft, 3), "total_s": round(t1 - t0, 3),
         "prefill_tok_s": round((pt - cached) / max(ttft, 1e-6), 1),
@@ -150,20 +154,39 @@ def main():
     res["warmup"] = {k: w[k] for k in ("ttft_s", "total_s", "completion_tokens")}
     print(f"[{a.label}] warm-up ttft={w['ttft_s']}s", flush=True)
 
-    before = spec_counters(a.url)
-    res["solo"] = {}
-    for name, prompt, max_tokens, effort in SOLO_TASKS:
-        runs = []
-        for rep in range(a.reps):
-            r = ask(prompt, max_tokens=max_tokens, reasoning_effort=effort, seed=1000 + rep)
-            runs.append({k: r[k] for k in ("completion_tokens", "ttft_s", "decode_tok_s",
-                                           "finish_reason")})
-        med = statistics.median(x["decode_tok_s"] for x in runs)
-        res["solo"][name] = {"median_decode_tok_s": med, "runs": runs}
-        print(f"[{a.label}] solo {name:11s} median={med:6.1f} tok/s  "
-              f"runs={[x['decode_tok_s'] for x in runs]}", flush=True)
-    res["spec_decode_solo"] = spec_summary(before, spec_counters(a.url))
-    print(f"[{a.label}] spec: {json.dumps(res['spec_decode_solo'])}", flush=True)
+    def solo_section(key, temperature, reps):
+        before = spec_counters(a.url)
+        res[key] = {}
+        tokens = seconds = 0.0
+        for name, prompt, max_tokens, effort in SOLO_TASKS:
+            runs = []
+            for rep in range(reps):
+                r = ask(prompt, max_tokens=max_tokens, reasoning_effort=effort,
+                        temperature=temperature, seed=1000 + rep)
+                runs.append({k: r[k] for k in ("completion_tokens", "ttft_s", "decode_s",
+                                               "decode_tok_s", "finish_reason")})
+                tokens += max(r["completion_tokens"] - 1, 1)
+                seconds += r["decode_s"]
+            med = statistics.median(x["decode_tok_s"] for x in runs)
+            res[key][name] = {"median_decode_tok_s": med, "runs": runs}
+            print(f"[{a.label}] {key} {name:11s} median={med:6.1f} tok/s  "
+                  f"runs={[x['decode_tok_s'] for x in runs]}", flush=True)
+        spec = spec_summary(before, spec_counters(a.url))
+        # Pooled over the section: less noisy than per-prompt medians, and ms/step
+        # separates the cost of a draft step from how many tokens it yields.
+        spec["pooled_decode_tok_s"] = round(tokens / max(seconds, 1e-6), 1)
+        # The counters are engine-wide. Tokens they saw beyond this section's own
+        # output mean another client was generating at the same time, which slows
+        # these runs and makes the acceptance figures a mix of both workloads.
+        seen = spec.get("num_drafts", 0.0) + spec.get("num_accepted_tokens", 0.0)
+        spec["foreign_token_share"] = round(max(seen - tokens, 0.0) / max(seen, 1.0), 3)
+        if spec.get("num_drafts"):
+            spec["ms_per_step"] = round(1000.0 * seconds / spec["num_drafts"], 2)
+        res["spec_decode_" + key] = spec
+        print(f"[{a.label}] spec {key}: {json.dumps(spec)}", flush=True)
+
+    solo_section("solo", 0.7, a.reps)
+    solo_section("greedy", 0.0, 2)
 
     if "prefill" not in skip:
         salt = f"SW{int(time.time()) % 100000}"

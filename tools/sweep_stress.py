@@ -6,9 +6,9 @@ Runs on the serving host against the engine port (stdlib only, Python 3.8+):
 
 A KV-reclaim candidate hands transient-activation headroom to the KV pool, so the
 question is whether the largest real batches still fit. This drives the worst case
-the launcher allows: one very long cold prefill (default 180K tokens, full
+the launcher allows: one very long cold prefill (about 170K real tokens, full
 --max-num-batched-tokens chunks against a deep context) while seven other streams
-prefill ~12K tokens each and then decode, i.e. --max-num-seqs 8 in flight, followed
+prefill ~11K tokens each and then decode, i.e. --max-num-seqs 8 in flight, followed
 by one image request. GPU memory is sampled once a second throughout.
 
 Pass criteria (reported, not enforced): every request finishes with text, the needle
@@ -52,8 +52,8 @@ def main():
     ap.add_argument("--container", default="deepseek-hosted")
     ap.add_argument("--label", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--long-tokens", type=int, default=180000)
-    ap.add_argument("--side-tokens", type=int, default=12000)
+    ap.add_argument("--long-tokens", type=int, default=120000)
+    ap.add_argument("--side-tokens", type=int, default=8000)
     ap.add_argument("--side-streams", type=int, default=7)
     a = ap.parse_args()
 
