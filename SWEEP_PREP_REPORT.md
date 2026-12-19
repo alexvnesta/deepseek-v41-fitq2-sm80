@@ -86,8 +86,14 @@ Findings (image inspection plus the production boot log):
 
 Changes:
 
-- Env lines (W1 onward): `TRITON_CACHE_DIR=/root/.cache/triton`, `TILELANG_CACHE_DIR=/root/.cache/tilelang`.
-  The paths are fixed because Triton cache keys include absolute paths.
+- Launcher knob `JIT_CACHE=1` (W1 onward): mounts `cache-fitq/jit/<key>` at `/jit-cache` and sets
+  `TRITON_CACHE_DIR=/jit-cache/triton`, `TILELANG_CACHE_DIR=/jit-cache/tilelang`. The path inside
+  the container is constant because Triton records absolute cache paths. `<key>` defaults to the
+  first 12 hex digits of the image id, so a rebuilt image starts from an empty cache instead of
+  loading kernels compiled from other sources. The sweep windows pin `JIT_CACHE_KEY=sweep` so
+  `-sw1` and `-sw2` share one cache: the two images differ only in Triton kernel sources, and
+  Triton hashes the source into its keys. If either image is rebuilt during the sweep, delete
+  `cache-fitq/jit/sweep` first.
 - `serve/patch_jit_warmup.py` (image `-sw2`, 7 edits in 4 sha256-pinned files): stops four kernels
   from re-specializing on integer arguments or pointer alignment, and adds a third warmup pass at
   temperature 0.9 so the two sampling kernels compile before the server reports ready. This patch
@@ -269,7 +275,8 @@ restart confirms production boots from the committed launcher alone.
 | One window | `rm $Q/scripts/deepseek_hosted_fitq.env; systemctl --user stop deepseek-hosted; systemctl --user reset-failed deepseek-hosted; systemctl --user start deepseek-hosted` (or `tools/sweep_window.sh rollback none`) |
 | Fastpack only, same image | `FITQ_FASTPACK=0` in the overrides file, restart |
 | KV / DSpark patches | Unset their env variables (they are inert by default), restart |
-| Whole sweep | `cp -p scripts/run_deepseek_hosted_fitq.sh.bak-pre-sweep-20261219 scripts/run_deepseek_hosted_fitq.sh`, remove the overrides file, restart. Optionally `docker rmi` the `-sw1`/`-sw2` tags and `rm -rf cache-fitq/{triton,tilelang}` |
+| JIT cache only | `JIT_CACHE=0` in the overrides file (or delete `cache-fitq/jit/<key>`), restart |
+| Whole sweep | `cp -p scripts/run_deepseek_hosted_fitq.sh.bak-pre-sweep-20261219 scripts/run_deepseek_hosted_fitq.sh`, remove the overrides file, restart. Optionally `docker rmi` the `-sw1`/`-sw2` tags and `rm -rf cache-fitq/jit` |
 | A4NX rollback | Unchanged: remove `10-fitq.conf` as its header describes. `run_deepseek_hosted.sh` is not touched by this sweep |
 
 Nothing in the sweep deletes or rewrites model files, Engram shards, or the L3 KV store. The JIT
