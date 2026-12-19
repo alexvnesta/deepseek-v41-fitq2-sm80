@@ -77,6 +77,20 @@ struct Call {
   int stages;  // debug: stop after this many launches
 };
 
+// Runtime tuning / profiling knobs (fitq_moe_debug_knob). Defaults are the shipped configuration.
+enum Knob {
+  kKnobStages = 0,   // stop after this many launches
+  kKnobGridGu,       // gate_up grid (0 = 2 CTAs per SM)
+  kKnobGridDn,       // down grid (0 = 2 CTAs per SM)
+  kKnobDecodeMaxA,   // routed rows up to which the 8-row decode tiles are used
+  kKnobSplitMax,     // largest gate_up K-split
+  kKnobDup,          // profiling: launch stage k twice (every stage is idempotent)
+  kKnobDbg,          // profiling: bit 0 = re-read the first K-step (no HBM traffic)
+  kKnobVariant,      // profiling: decode-class inner-loop variant
+  kKnobCount = 16
+};
+int* knobs();
+
 bool fast_supported(const Call& c);
 void run_fast(const Call& c, cudaStream_t st);
 

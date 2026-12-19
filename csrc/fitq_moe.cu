@@ -361,13 +361,6 @@ bool force_legacy() {
   }();
   return v;
 }
-int debug_stages() {
-  static const int v = [] {
-    const char* s = std::getenv("FITQ_STAGES");
-    return s != nullptr ? std::atoi(s) : 99;
-  }();
-  return v;
-}
 int device_sms(int dev) {
   static int cache[64] = {0};
   if (dev < 0 || dev >= 64) dev = 0;
@@ -427,6 +420,30 @@ void run_legacy(const fitq::Call& c, cudaStream_t st) {
 }
 
 }  // namespace
+
+namespace fitq {
+int* knobs() {
+  static int k[kKnobCount] = {0};
+  static const bool init = [] {
+    const char* s = std::getenv("FITQ_STAGES");
+    k[kKnobStages] = s != nullptr ? std::atoi(s) : 99;
+    k[kKnobGridGu] = 0;        // 0 = 2 CTAs per SM
+    k[kKnobGridDn] = 0;
+    k[kKnobDecodeMaxA] = 384;  // routed rows up to which the 8-row decode tiles are used
+    k[kKnobSplitMax] = 4;      // largest gate_up K-split
+    return true;
+  }();
+  (void)init;
+  return k;
+}
+}  // namespace fitq
+
+int64_t fitq_moe_debug_knob(int64_t idx, int64_t value) {
+  TORCH_CHECK(idx >= 0 && idx < fitq::kKnobCount, "_fitq_C: bad knob index");
+  const int old = fitq::knobs()[idx];
+  fitq::knobs()[idx] = (int)value;
+  return old;
+}
 
 int64_t fitq_moe_workspace_size(int64_t max_rows, int64_t hidden, int64_t inter, int64_t topk,
                                 int64_t local_experts) {
@@ -497,7 +514,7 @@ void fitq_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::T
   c.gu_rot_in = (int)gu_rot_in; c.gu_code = (int)gu_code_id; c.dn_code = (int)dn_code_id;
   c.limit = (float)swiglu_limit;
   c.sms = device_sms(x.get_device());
-  c.stages = debug_stages();
+  c.stages = fitq::knobs()[fitq::kKnobStages];
 
   if (!force_legacy() && fitq::fast_supported(c)) {
     fitq::run_fast(c, st);

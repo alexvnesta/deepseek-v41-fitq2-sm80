@@ -27,6 +27,8 @@ int64_t fitq_code_id(std::string code) {
 int64_t fitq_moe_workspace_size(int64_t max_rows, int64_t hidden, int64_t inter, int64_t topk,
                                 int64_t local_experts);
 
+int64_t fitq_moe_debug_knob(int64_t idx, int64_t value);
+
 std::vector<int64_t> fitq_moe_debug_layout(int64_t rows, int64_t hidden, int64_t inter, int64_t topk,
                                            int64_t local_experts);
 
@@ -40,6 +42,7 @@ TORCH_LIBRARY(_fitq_C, m) {
   m.def("fitq_code_id(str code) -> int", &fitq_code_id);
   m.def("fitq_moe_workspace_size(int max_rows, int hidden, int inter, int topk, int local_experts) -> int",
         &fitq_moe_workspace_size);
+  m.def("fitq_moe_debug_knob(int idx, int value) -> int", &fitq_moe_debug_knob);
   m.def("fitq_moe_debug_layout(int rows, int hidden, int inter, int topk, int local_experts) -> int[]",
         &fitq_moe_debug_layout);
   m.def(
