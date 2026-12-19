@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // _fitq_C host entry: argument checks, workspace layout, dispatch between the v3 fast path (fitq_fast.cu) and the
-// legacy general A8/dp4a path (v2 kernels below; any uniform SyAv code, any rot_in <= 4096, rot_out <= 128).
+// general A8/dp4a path (kernels below: all seven FITQ code types, per-expert mixed codes read from meta,
+// rot_in in {1 .. 4096}, rot_out in {1 .. 128}; sign pointers are never read when the rotation block is 1).
 //
 // Math (Morrowmake/fitq FORMAT.md):
 //   decode   6.1/6.2: tile (i,j) = W u32 words, 64 steps, state = 32-bit MSB-first window ending before bit (t+1)*kS
@@ -13,6 +14,7 @@
 // down input: amax over this rank's share of the intermediate (per-card segment of whole rotation blocks).
 // Determinism: every (token, expert) pair gets its own slot and is reduced in top-k order -> bit-reproducible.
 // CUDA-graph safe: no host syncs, no allocations, fixed grids derived from tensor shapes only.
+#include "fitq_codec.h"
 #include "fitq_common.h"
 
 #include <c10/cuda/CUDAException.h>
@@ -30,8 +32,6 @@
 namespace {
 
 constexpr int ROWS = 128;  // output rows per GEMM block (>= every legal rot_out)
-
-__constant__ uint32_t kSyavK[4] = {0x229C08B7u, 0x1721C301u, 0x1CBE79B1u, 0xEF93FDEDu};
 
 // ---------------------------------------------------------------- routing
 __global__ void count_kernel(const int* __restrict__ ids, int MT, int Kl, const int* __restrict__ emap,
@@ -187,14 +187,15 @@ __global__ void act_rot_q_kernel(const float* __restrict__ h, int64_t hstride, i
 // One block = one active expert x 128 output rows; 8 row-strip warps x NWK split-K warps.
 // Lane l decodes steps l and l+32 of every tile in its strip: rows l/4 and 8+l/4, columns 4*(l%4)..+3.
 // Integer inner product with signed q_s8 = q ^ 0x80 and c256' = c256 - 32768 (§9.3 implementer note).
+// The code type is read per expert from meta[e, stage, 0], so a layer may mix code types freely.
 constexpr int TOKP = 8;
-template <int KS, int W, bool GU, int NWK>
+template <bool GU, int NWK>
 __global__ void __launch_bounds__(256 * NWK) expert_gemv_a8_kernel(
     const int* __restrict__ active, const int* __restrict__ total, const int64_t* __restrict__ ptrs,
     const int64_t* __restrict__ meta, const float* __restrict__ units, const int* __restrict__ counts,
     const int* __restrict__ offsets, const int* __restrict__ slot_token, const int8_t* __restrict__ aq,
     int64_t astride, const float* __restrict__ ascale, const int* __restrict__ asum, float* __restrict__ hout,
-    int64_t hstride, __nv_bfloat16* __restrict__ yout, int64_t ystride) {
+    int64_t hstride, int16_t* __restrict__ yout, int64_t ystride, float* __restrict__ yscale) {
   if ((int)blockIdx.y >= total[1]) return;
   const int e = active[blockIdx.y];
   const int cnt = counts[e];
@@ -204,28 +205,24 @@ __global__ void __launch_bounds__(256 * NWK) expert_gemv_a8_kernel(
   const uint32_t* __restrict__ streams = reinterpret_cast<const uint32_t*>(P[0]);
   const __half* __restrict__ srow = reinterpret_cast<const __half*>(P[1]);
   const uint32_t* __restrict__ osign = reinterpret_cast<const uint32_t*>(P[3]);
+  const int code = (int)Mt[0], W = fitq::code_words(code);
+  if (W == 0) return;  // unknown code id: nothing sensible to compute
   const int K = (int)Mt[1], N = (int)Mt[2], rot_out = (int)Mt[4];
-  const float cprime = ((float)Mt[5] - 32768.f) * (1.0f / 256.0f);  // centre - 128
-  const float unit = units[e * 2 + ST];
+  const long long c256s = (long long)Mt[5] - 32768;  // 256 * (centre - 128)
+  const float unit = units[e * 2 + ST] * (1.0f / 256.0f);
   const int r0 = blockIdx.x * ROWS;
   if (r0 >= N) return;
   const int base = offsets[e];
   const int KT = K / 16;
-  constexpr int B = 32 * W;
 
   __shared__ int red[NWK][ROWS][TOKP];
   __shared__ float Ys[TOKP][ROWS];
   __shared__ int srcrow[TOKP];
+  __shared__ float tmax[TOKP];
 
   const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
   const int wr = warp & 7, ws = warp >> 3;
   const int cg = lane & 3, ra = lane >> 2, rb = 8 + (lane >> 2);
-  int sA = (lane + 1) * KS - 32;
-  if (sA < 0) sA += B;
-  int sB = (lane + 33) * KS - 32;
-  const int wiA = sA >> 5, shA = sA & 31, wiA1 = (wiA + 1 == W) ? 0 : wiA + 1;
-  const int wiB = sB >> 5, shB = sB & 31, wiB1 = (wiB + 1 == W) ? 0 : wiB + 1;
-  const uint32_t kc = kSyavK[lane & 3];
   const uint32_t* __restrict__ tw = streams + (int64_t)((r0 >> 4) + wr) * KT * W;
 
   for (int c0 = 0; c0 < cnt; c0 += TOKP) {
@@ -241,13 +238,8 @@ __global__ void __launch_bounds__(256 * NWK) expert_gemv_a8_kernel(
 
     for (int j = ws; j < KT; j += NWK) {
       const uint32_t* tj = tw + j * W;
-      const uint32_t a0 = __ldg(tj + wiA), a1 = __ldg(tj + wiA1);
-      const uint32_t b0 = __ldg(tj + wiB), b1 = __ldg(tj + wiB1);
-      const uint32_t xA = __funnelshift_l(a1, a0, shA), xB = __funnelshift_l(b1, b0, shB);
-      uint32_t r1 = xA * kc;
-      const int qa = (int)(((r1 & 0x87878787u) * 0x11u + r1) ^ 0x80808080u);
-      r1 = xB * kc;
-      const int qb = (int)(((r1 & 0x87878787u) * 0x11u + r1) ^ 0x80808080u);
+      const int qa = (int)(fitq::step_word(tj, code, lane) ^ 0x80808080u);
+      const int qb = (int)(fitq::step_word(tj, code, lane + 32) ^ 0x80808080u);
 #pragma unroll
       for (int t = 0; t < TOKP; ++t) {
         if (t < nt) {
@@ -282,7 +274,7 @@ __global__ void __launch_bounds__(256 * NWK) expert_gemv_a8_kernel(
 #pragma unroll
           for (int w = 0; w < NWK; ++w) acc += red[w][tid][t];
           const int src = srcrow[t];
-          v = ((float)acc - cprime * (float)asum[src]) * ascale[src] * sr;
+          v = (float)(256LL * acc - c256s * asum[src]) * (ascale[src] * sr);  // exact integer centre removal
         }
         Ys[t][tid] = v;
       }
@@ -308,58 +300,65 @@ __global__ void __launch_bounds__(256 * NWK) expert_gemv_a8_kernel(
           const int64_t slot = base + c0 + t;
           const float v = Ys[t][tid] * sg;
           if (GU) hout[slot * hstride + grow] = v;
-          else yout[slot * ystride + grow] = __float2bfloat16(v);
+          else Ys[t][tid] = v;
         }
       }
     }
     __syncthreads();
+    if constexpr (!GU) {  // y as int16 with one fp32 scale per (slot, 128-row block): same format as the fast path
+      if (tid < nt) {
+        float m = 0.f, nf = 0.f;
+        for (int r = 0; r < ROWS; ++r) {
+          const float v = Ys[tid][r];
+          m = fmaxf(m, fabsf(v));
+          nf += v * 0.f;  // NaN / Inf anywhere in the block poisons its scale
+        }
+        tmax[tid] = m;
+        yscale[(int64_t)(base + c0 + tid) * (N / ROWS) + blockIdx.x] = m / 32767.f + nf;
+      }
+      __syncthreads();
+      if (tid < ROWS) {
+#pragma unroll
+        for (int t = 0; t < TOKP; ++t) {
+          if (t < nt) {
+            const float qs = tmax[t] > 0.f ? 32767.f / tmax[t] : 0.f;
+            const int q = max(-32767, min(32767, __float2int_rn(Ys[t][tid] * qs)));
+            yout[(int64_t)(base + c0 + t) * ystride + r0 + tid] = (int16_t)q;
+          }
+        }
+      }
+      __syncthreads();
+    }
   }
 }
 
 template <bool GU>
-void launch_gemv_a8(int64_t code, dim3 grid, cudaStream_t st, const int* active, const int* total,
-                    const int64_t* ptrs, const int64_t* meta, const float* units, const int* counts,
-                    const int* offsets, const int* slot_token, const int8_t* aq, int64_t astride,
-                    const float* ascale, const int* asum, float* hout, int64_t hstride, __nv_bfloat16* yout,
-                    int64_t ystride) {
+void launch_gemv_a8(dim3 grid, cudaStream_t st, const int* active, const int* total, const int64_t* ptrs,
+                    const int64_t* meta, const float* units, const int* counts, const int* offsets,
+                    const int* slot_token, const int8_t* aq, int64_t astride, const float* ascale, const int* asum,
+                    float* hout, int64_t hstride, int16_t* yout, int64_t ystride, float* yscale) {
   constexpr int NWK = 2;
-#define FITQ_LAUNCH_A8(KS_, W_)                                                                               \
-  expert_gemv_a8_kernel<KS_, W_, GU, NWK><<<grid, 256 * NWK, 0, st>>>(active, total, ptrs, meta, units,      \
-                                                                      counts, offsets, slot_token, aq,       \
-                                                                      astride, ascale, asum, hout, hstride,  \
-                                                                      yout, ystride)
-  switch (code) {
-    case 0: FITQ_LAUNCH_A8(8, 16); break;
-    case 1: FITQ_LAUNCH_A8(10, 20); break;
-    case 2: FITQ_LAUNCH_A8(12, 24); break;
-    default: TORCH_CHECK(false, "_fitq_C v2: unsupported code id ", code);
-  }
-#undef FITQ_LAUNCH_A8
+  expert_gemv_a8_kernel<GU, NWK><<<grid, 256 * NWK, 0, st>>>(active, total, ptrs, meta, units, counts, offsets,
+                                                             slot_token, aq, astride, ascale, asum, hout, hstride,
+                                                             yout, ystride, yscale);
 }
 
-template <typename WT>
-__global__ void reduce_kernel(const __nv_bfloat16* __restrict__ y, const int* __restrict__ slot_of,
-                              const WT* __restrict__ w, int T, int D, __nv_bfloat16* __restrict__ out) {
-  const int m = blockIdx.x;
-  for (int d = threadIdx.x; d < D; d += blockDim.x) {
-    float acc = 0.f;
-    for (int k = 0; k < T; ++k) {
-      const int s = slot_of[m * T + k];
-      if (s >= 0) acc = fmaf(to_f(w[m * T + k]), __bfloat162float(y[(int64_t)s * D + d]), acc);
-    }
-    out[(int64_t)m * D + d] = __float2bfloat16(acc);
-  }
+// Decode conformance op: one block per tile, thread t decodes step t.
+__global__ void decode_tiles_kernel(const uint32_t* __restrict__ words, int code, int W, uint8_t* __restrict__ q) {
+  const uint32_t r = fitq::step_word(words + (int64_t)blockIdx.x * W, code, threadIdx.x);
+  *reinterpret_cast<uint32_t*>(q + (int64_t)blockIdx.x * 256 + 4 * threadIdx.x) = r;
 }
 
 bool is_pow2(int64_t v) { return v > 0 && (v & (v - 1)) == 0; }
 
-// FITQ_KERNEL=v2 forces the legacy general path; FITQ_STAGES=n stops the fast path after n launches (debug).
-bool force_legacy() {
+// FITQ_KERNEL=v2 (or knob kKnobForceGeneral) forces the general path; FITQ_STAGES=n stops the fast path after n
+// launches (debug).
+bool force_general() {
   static const bool v = [] {
     const char* s = std::getenv("FITQ_KERNEL");
     return s != nullptr && std::string(s) == "v2";
   }();
-  return v;
+  return v || fitq::knobs()[fitq::kKnobForceGeneral] != 0;
 }
 int device_sms(int dev) {
   static int cache[64] = {0};
@@ -372,7 +371,7 @@ int device_sms(int dev) {
   return cache[dev];
 }
 
-void run_legacy(const fitq::Call& c, cudaStream_t st) {
+void run_general(const fitq::Call& c, cudaStream_t st) {
   const fitq::Layout L = fitq::make_layout(c.M, c.D, c.I, c.T, c.E);
   const int64_t M = c.M, D = c.D, I = c.I, T = c.T, E = c.E;
   int32_t* w32 = c.ws;
@@ -385,7 +384,8 @@ void run_legacy(const fitq::Call& c, cudaStream_t st) {
   int* slot_expert = w32 + L.gslot_expert;
   int* slot_of = w32 + L.slot_of;
   float* hbuf = reinterpret_cast<float*>(w32 + L.r2);
-  __nv_bfloat16* ybuf = reinterpret_cast<__nv_bfloat16*>(w32 + L.r2);
+  int16_t* ybuf = reinterpret_cast<int16_t*>(w32 + L.r2);
+  float* yscale = reinterpret_cast<float*>(w32 + L.yscale);
   int8_t* xq = reinterpret_cast<int8_t*>(w32 + L.r1);
   int8_t* aq = reinterpret_cast<int8_t*>(w32 + L.r1);
   float* xs = reinterpret_cast<float*>(w32 + L.xs);
@@ -401,21 +401,16 @@ void run_legacy(const fitq::Call& c, cudaStream_t st) {
   scatter_kernel<<<rb, 256, 0, st>>>(c.ids, MT, (int)T, c.Kl, c.emap, offsets, fill, slot_token, slot_expert, slot_of);
 
   const unsigned ny = (unsigned)std::min<int64_t>(E, MT);  // upper bound on active experts
-  TORCH_CHECK(D * 4 <= 96 * 1024, "_fitq_C: hidden too large for quant_rot_in shared memory");
-  TORCH_CHECK(I * 4 <= 96 * 1024, "_fitq_C: intermediate too large for act_rot shared memory");
+  TORCH_CHECK(D * 4 <= 48 * 1024, "_fitq_C general path: hidden too large for quant_rot_in shared memory");
+  TORCH_CHECK(I * 4 <= 48 * 1024, "_fitq_C general path: intermediate too large for act_rot shared memory");
   quant_rot_in_kernel<<<(unsigned)M, 1024, (size_t)D * 4, st>>>(c.x, (int)D, c.gsign, c.gu_rot_in, xq, xs, xsum);
-  launch_gemv_a8<true>(c.gu_code, dim3((unsigned)(2 * I / ROWS), ny), st, active, total, c.ptrs, c.meta, c.units,
-                       counts, offsets, slot_token, xq, D, xs, xsum, hbuf, 2 * I, nullptr, 0);
+  launch_gemv_a8<true>(dim3((unsigned)(2 * I / ROWS), ny), st, active, total, c.ptrs, c.meta, c.units,
+                       counts, offsets, slot_token, xq, D, xs, xsum, hbuf, 2 * I, nullptr, 0, nullptr);
   act_rot_q_kernel<<<MT, 256, (size_t)I * 4, st>>>(hbuf, 2 * I, (int)I, total, slot_expert, c.ptrs, c.meta, c.limit,
                                                    aq, as, asum);
-  launch_gemv_a8<false>(c.dn_code, dim3((unsigned)(D / ROWS), ny), st, active, total, c.ptrs, c.meta, c.units, counts,
-                        offsets, slot_token, aq, I, as, asum, nullptr, 0, ybuf, D);
-  if (c.w_is_f32)
-    reduce_kernel<float><<<(unsigned)M, 256, 0, st>>>(ybuf, slot_of, static_cast<const float*>(c.w), (int)T, (int)D,
-                                                      c.out);
-  else
-    reduce_kernel<__nv_bfloat16><<<(unsigned)M, 256, 0, st>>>(ybuf, slot_of, static_cast<const __nv_bfloat16*>(c.w),
-                                                              (int)T, (int)D, c.out);
+  launch_gemv_a8<false>(dim3((unsigned)(D / ROWS), ny), st, active, total, c.ptrs, c.meta, c.units, counts,
+                        offsets, slot_token, aq, I, as, asum, nullptr, 0, ybuf, D, yscale);
+  fitq::launch_combine(c, ybuf, yscale, slot_of, st);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -431,6 +426,7 @@ int* knobs() {
     k[kKnobGridDn] = 0;
     k[kKnobDecodeMaxA] = 384;  // routed rows up to which the 8-row decode tiles are used
     k[kKnobSplitMax] = 4;      // largest gate_up K-split
+    k[kKnobSplitMaxDn] = 1;    // largest down K-split
     return true;
   }();
   (void)init;
@@ -507,7 +503,10 @@ void fitq_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::T
   c.meta = meta.data_ptr<int64_t>();
   c.units = units.data_ptr<float>();
   c.emap = expert_map.data_ptr<int>();
-  c.gsign = reinterpret_cast<const uint32_t*>(shared_gu_sign.data_ptr());
+  TORCH_CHECK(gu_rot_in == 1 || (shared_gu_sign.is_cuda() && shared_gu_sign.is_contiguous() &&
+                                 (int64_t)shared_gu_sign.nbytes() * 8 >= D),
+              "_fitq_C: shared_gu_sign must hold one sign bit per hidden column");
+  c.gsign = gu_rot_in == 1 ? nullptr : reinterpret_cast<const uint32_t*>(shared_gu_sign.data_ptr());
   c.out = reinterpret_cast<__nv_bfloat16*>(out.data_ptr());
   c.ws = reinterpret_cast<int32_t*>(base);
   c.M = (int)M; c.T = (int)T; c.D = (int)D; c.I = (int)I; c.E = (int)E; c.Kl = (int)expert_map.size(0);
@@ -516,12 +515,30 @@ void fitq_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::T
   c.sms = device_sms(x.get_device());
   c.stages = fitq::knobs()[fitq::kKnobStages];
 
-  if (!force_legacy() && fitq::fast_supported(c)) {
+  // Layer-uniform code ids select the fast path; -1 (mixed) or a split-trellis code takes the general path, which
+  // reads every expert's code type from meta on the device.
+  TORCH_CHECK(gu_code_id >= -1 && gu_code_id < fitq::kNumCodes && dn_code_id >= -1 && dn_code_id < fitq::kNumCodes,
+              "_fitq_C: bad code ids gu=", gu_code_id, " dn=", dn_code_id);
+  if (!force_general() && fitq::fast_supported(c)) {
+    fitq::knobs()[fitq::kKnobLastPath] = 1;
     fitq::run_fast(c, st);
     return;
   }
-  TORCH_CHECK((gu_code_id >= 0 && gu_code_id <= 2) && (dn_code_id >= 0 && dn_code_id <= 2),
-              "_fitq_C general path supports uniform SyAv codes (t2/t2p5/t3) per layer; got gu=", gu_code_id,
-              " dn=", dn_code_id);
-  run_legacy(c, st);
+  fitq::knobs()[fitq::kKnobLastPath] = 2;
+  run_general(c, st);
+}
+
+at::Tensor fitq_debug_decode(const at::Tensor& words, int64_t code_id) {
+  const int W = fitq::code_words((int)code_id);
+  TORCH_CHECK(W > 0, "_fitq_C: unknown code id ", code_id);
+  TORCH_CHECK(words.is_cuda() && words.scalar_type() == at::kInt && words.is_contiguous() && words.dim() == 2 &&
+                  words.size(1) == W,
+              "_fitq_C: words must be contiguous CUDA int32 [n, ", W, "]");
+  at::Tensor q = at::empty({words.size(0), 256}, words.options().dtype(at::kByte));
+  if (words.size(0) == 0) return q;
+  const c10::cuda::OptionalCUDAGuard guard(words.device());
+  decode_tiles_kernel<<<(unsigned)words.size(0), 64, 0, c10::cuda::getCurrentCUDAStream()>>>(
+      reinterpret_cast<const uint32_t*>(words.data_ptr<int32_t>()), (int)code_id, W, q.data_ptr<uint8_t>());
+  C10_CUDA_KERNEL_LAUNCH_CHECK();
+  return q;
 }

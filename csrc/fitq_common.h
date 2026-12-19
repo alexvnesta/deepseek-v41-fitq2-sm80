@@ -32,7 +32,7 @@ inline Layout make_layout(int64_t R, int64_t D, int64_t I, int64_t T, int64_t E)
   const int64_t A = R * T;
   int64_t o = 0;
   L.hdr = o;          o += kHdrWords;
-  L.kcnt = o;         o += kSplitUnits;
+  L.kcnt = o;         o += 2 * kSplitUnits;  // gate_up counters, then down counters
   L.tiles = o;        o += al4(4 * (std::min(A, E) + A / 8 + kMaxPasses + 1));
   L.sorted = o;       o += al4(A);
   L.slot_of = o;      o += al4(A);
@@ -85,13 +85,16 @@ enum Knob {
   kKnobDecodeMaxA,   // routed rows up to which the 8-row decode tiles are used
   kKnobSplitMax,     // largest gate_up K-split
   kKnobDup,          // profiling: launch stage k twice (every stage is idempotent)
-  kKnobDbg,          // profiling: bit 0 = re-read the first K-step (no HBM traffic)
-  kKnobVariant,      // profiling: decode-class inner-loop variant
+  kKnobSplitMaxDn,   // largest down K-split (off by default: no gain measured at M = 1)
+  kKnobForceGeneral, // 1 = always take the general path
+  kKnobLastPath,     // read-only: 1 = last call took the fast path, 2 = general path
   kKnobCount = 16
 };
 int* knobs();
 
 bool fast_supported(const Call& c);
 void run_fast(const Call& c, cudaStream_t st);
+// out[m] = sum_k w[m, k] * yscale[slot, row / 128] * y[slot, row] over the routed slots of token m (bf16 out).
+void launch_combine(const Call& c, const int16_t* y, const float* yscale, const int* slot_of, cudaStream_t st);
 
 }  // namespace fitq

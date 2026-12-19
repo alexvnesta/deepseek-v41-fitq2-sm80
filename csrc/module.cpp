@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// _fitq_C: FITQ 1.0 (SyAv t2/t2p5/t3) routed-expert MoE for DeepSeek-V4.1 on vLLM (sm_80).
+// _fitq_C: FITQ 1.0 (all seven code types) routed-expert MoE for DeepSeek-V4.1 on vLLM (sm_80).
 //
 // Clean-room implementation of the op interface used by ToyBox456/vllm-dsv41-fitq
 // (patches/dsv41_fitq_moe.py), written from the FITQ spec (Morrowmake/fitq FORMAT.md):
@@ -32,6 +32,8 @@ int64_t fitq_moe_debug_knob(int64_t idx, int64_t value);
 std::vector<int64_t> fitq_moe_debug_layout(int64_t rows, int64_t hidden, int64_t inter, int64_t topk,
                                            int64_t local_experts);
 
+at::Tensor fitq_debug_decode(const at::Tensor& words, int64_t code_id);
+
 void fitq_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::Tensor& topk_w,
                     const at::Tensor& ptrs, const at::Tensor& meta, const at::Tensor& units,
                     const at::Tensor& expert_map, const at::Tensor& shared_gu_sign, int64_t gu_rot_in,
@@ -45,6 +47,7 @@ TORCH_LIBRARY(_fitq_C, m) {
   m.def("fitq_moe_debug_knob(int idx, int value) -> int", &fitq_moe_debug_knob);
   m.def("fitq_moe_debug_layout(int rows, int hidden, int inter, int topk, int local_experts) -> int[]",
         &fitq_moe_debug_layout);
+  m.def("fitq_debug_decode(Tensor words, int code_id) -> Tensor", &fitq_debug_decode);
   m.def(
       "fitq_moe_fused(Tensor x, Tensor topk_ids, Tensor topk_w, Tensor ptrs, Tensor meta, Tensor units, "
       "Tensor expert_map, Tensor shared_gu_sign, int gu_rot_in, int inter, float swiglu_limit, "

@@ -35,18 +35,6 @@ __device__ __forceinline__ uint32_t lds32(uint32_t a) {
   asm volatile("ld.shared.u32 %0, [%1];" : "=r"(v) : "r"(a));
   return v;
 }
-__device__ __forceinline__ void lds64(uint32_t a, uint32_t& lo, uint32_t& hi) {
-  unsigned long long v;
-  asm volatile("ld.shared.u64 %0, [%1];" : "=l"(v) : "r"(a));
-  lo = uint32_t(v);
-  hi = uint32_t(v >> 32);
-}
-__device__ __forceinline__ void lds128(uint32_t a, uint32_t (&r)[4]) {
-  asm volatile("ld.shared.v4.u32 {%0, %1, %2, %3}, [%4];" : "=r"(r[0]), "=r"(r[1]), "=r"(r[2]), "=r"(r[3]) : "r"(a));
-}
-__device__ __forceinline__ void sts128(uint32_t a, const uint4& v) {
-  asm volatile("st.shared.v4.u32 [%0], {%1, %2, %3, %4};" ::"r"(a), "r"(v.x), "r"(v.y), "r"(v.z), "r"(v.w));
-}
 __device__ __forceinline__ void cp16(uint32_t dst, const void* src, int n) {
   asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;" ::"r"(dst), "l"(src), "r"(n));
 }
@@ -169,7 +157,7 @@ __device__ __forceinline__ void route_block(const PrepParams& p, int* sm) {
   int* rbeg = sm + E;
   int* wsum = sm + 2 * E;
   for (int e = tid; e < E; e += BD) cnt[e] = 0;
-  for (int i = tid; i < kSplitUnits; i += BD) p.kcnt[i] = 0;
+  for (int i = tid; i < 2 * kSplitUnits; i += BD) p.kcnt[i] = 0;
   __syncthreads();
   for (int a = tid; a < MT; a += BD) {
     const int id = p.ids[a];
@@ -358,7 +346,7 @@ struct GemmParams {
   float* yscale;        //           fp32 [position in pass, D / 128]
   int* kcnt;
   int* parts;
-  int T, D, I, pass, ycap, smax, dbg;
+  int T, D, I, pass, ycap, smax;
   float limit;
 };
 
@@ -384,7 +372,7 @@ struct GemmShape {
 //   gate_up: warp w decodes gate tile row 8*blk + w (j = 0) and up tile row I/16 + 8*blk + w (j = 1)
 //   down:    warp w decodes tile rows 16*blk + 2w + j
 // Lane l decodes steps l and l+32 of each tile = MMA A registers (rows l/4 and 8 + l/4, columns 4*(l%4)..+3).
-template <int KS, bool GU, int TR, int NST, int G, int V = 0>
+template <int KS, bool GU, int TR, int NST, int G>
 __device__ __forceinline__ void run_unit(const GemmParams& p, unsigned char* smraw, const uint32_t sm,
                                          const int4 tile, const int blk, const int S, const int s, const int ub) {
   using Sh = GemmShape<KS, TR, NST>;
@@ -447,10 +435,6 @@ __device__ __forceinline__ void run_unit(const GemmParams& p, unsigned char* smr
       adv[j] = 0;
     }
   }
-  if (p.dbg & 1) {  // profiling: re-read the first K-step (served from cache)
-#pragma unroll
-    for (int j = 0; j < NCOPY; ++j) adv[j] = 0;
-  }
   uint32_t ld_off = 0;
   auto load = [&]() {
 #pragma unroll
@@ -473,33 +457,8 @@ __device__ __forceinline__ void run_unit(const GemmParams& p, unsigned char* smr
   const uint32_t wb = sm + AST + uint32_t(2 * warp * KSTEP * TB);
   const uint32_t q00 = wb + 4 * w0, q01 = wb + 4 * w1, q10 = wb + 4 * w0h, q11 = wb + 4 * w1h;
   auto decode = [&](uint32_t off, uint32_t& a0, uint32_t& a1) {
-    if constexpr (V == 1) {  // profiling: one u32 load per window, funnel shift kept
-      const uint32_t x0 = lds32(q00 + off), x1 = lds32(q10 + off);
-      a0 = syav(__funnelshift_l(x0, x0, sh), kc);
-      a1 = syav(__funnelshift_l(x1, x1, sh), kc);
-    } else if constexpr (V == 2) {  // profiling: two loads, xor instead of the funnel shift
-      a0 = syav(lds32(q01 + off) ^ lds32(q00 + off), kc);
-      a1 = syav(lds32(q11 + off) ^ lds32(q10 + off), kc);
-    } else if constexpr (V == 3) {  // profiling: one aligned u64 load per window
-      uint32_t l0, h0, l1, h1;
-      lds64((q00 + off) & ~7u, l0, h0);
-      lds64((q10 + off) & ~7u, l1, h1);
-      a0 = syav(__funnelshift_l(h0, l0, sh), kc);
-      a1 = syav(__funnelshift_l(h1, l1, sh), kc);
-    } else if constexpr (V == 4) {  // profiling: one aligned 16 B load per window
-      uint32_t v0[4], v1[4];
-      lds128((q00 + off) & ~15u, v0);
-      lds128((q10 + off) & ~15u, v1);
-      a0 = syav(__funnelshift_l(v0[1], v0[0], sh), kc);
-      a1 = syav(__funnelshift_l(v1[1], v1[0], sh), kc);
-    } else if constexpr (V == 5) {  // profiling: second word through a shuffle
-      const uint32_t x0 = lds32(q00 + off), x1 = lds32(q10 + off);
-      a0 = syav(__funnelshift_l(__shfl_xor_sync(0xffffffffu, x0, 1), x0, sh), kc);
-      a1 = syav(__funnelshift_l(__shfl_xor_sync(0xffffffffu, x1, 1), x1, sh), kc);
-    } else {
-      a0 = syav(__funnelshift_l(lds32(q01 + off), lds32(q00 + off), sh), kc);
-      a1 = syav(__funnelshift_l(lds32(q11 + off), lds32(q10 + off), sh), kc);
-    }
+    a0 = syav(__funnelshift_l(lds32(q01 + off), lds32(q00 + off), sh), kc);
+    a1 = syav(__funnelshift_l(lds32(q11 + off), lds32(q10 + off), sh), kc);
   };
   const int lr = lane & 7, lv = (lane >> 3) & 1, swz = (lr >> 1) & 3;
 
@@ -511,60 +470,17 @@ __device__ __forceinline__ void run_unit(const GemmParams& p, unsigned char* smr
 #pragma unroll
       for (int i = 0; i < 4; ++i) acc[j][g][i] = 0;
 
-  // Register-staged alternative (V 7/8): global -> registers at the top of a K-step, registers -> smem at its end.
-  uint4 stg[NCOPY];
-  auto fetch = [&]() {
 #pragma unroll
-    for (int j = 0; j < NCOPY; ++j) {
-      stg[j] = make_uint4(0u, 0u, 0u, 0u);
-      if (sz[j] > 0) {
-        stg[j] = *reinterpret_cast<const uint4*>(src[j]);
-        src[j] += adv[j];
-      }
-    }
-  };
-  auto stash = [&](uint32_t off) {
-#pragma unroll
-    for (int j = 0; j < NCOPY; ++j)
-      if (sz[j] >= 0) sts128(dst[j] + off, stg[j]);
-  };
-  constexpr bool REGST = (V == 7 || V == 8);
-  if constexpr (REGST) {
-    fetch();
-    stash(0);
-    if (nchunk > 1) {
-      fetch();
-      stash(STG);
-    }
-  } else {
-#pragma unroll
-    for (int st = 0; st < NST - 1; ++st) {
-      if (st < nchunk) load();
-      cp_commit();
-    }
+  for (int st = 0; st < NST - 1; ++st) {
+    if (st < nchunk) load();
+    cp_commit();
   }
-  uint32_t rd = 0, wr = 2 * STG;
+  uint32_t rd = 0;
   for (int ch = 0; ch < nchunk; ++ch) {
-    if constexpr (REGST) {
-      __syncthreads();
-      if (ch + 2 < nchunk) fetch();
-    } else {
-      cp_wait<NST - 2>();
-      __syncthreads();
-      if (ch + NST - 1 < nchunk) load();
-      cp_commit();
-    }
-    auto tail = [&]() {
-      if constexpr (REGST) {
-        if (ch + 2 < nchunk) stash(wr);
-        wr = (wr + STG == RING) ? 0u : wr + STG;
-      }
-      rd = (rd + STG == RING) ? 0u : rd + STG;
-    };
-    if constexpr (V == 6 || V == 7) {  // profiling: staging only
-      tail();
-      continue;
-    }
+    cp_wait<NST - 2>();
+    __syncthreads();
+    if (ch + NST - 1 < nchunk) load();
+    cp_commit();
     const uint32_t srd = sm + rd;
     uint32_t b1[4];
     if constexpr (G == 1) ldm4(srd + lr * 64 + (((lane >> 3) ^ swz) * 16), b1);
@@ -599,7 +515,7 @@ __device__ __forceinline__ void run_unit(const GemmParams& p, unsigned char* smr
         }
       }
     }
-    tail();
+    rd = (rd + STG == RING) ? 0u : rd + STG;
   }
 
   // ---- integer split-K merge: every part parks its partial sums; the last arriver adds them and runs the epilogue
@@ -729,7 +645,7 @@ __device__ __forceinline__ void run_unit(const GemmParams& p, unsigned char* smr
   }
 }
 
-template <int KS, bool GU, int TR, int NST, int V = 0>
+template <int KS, bool GU, int TR, int NST>
 __global__ void __launch_bounds__(kThreads, 2) gemm_kernel(const GemmParams p) {
   extern __shared__ __align__(16) unsigned char gemm_sm[];
   const uint32_t sm = static_cast<uint32_t>(__cvta_generic_to_shared(gemm_sm));
@@ -742,7 +658,7 @@ __global__ void __launch_bounds__(kThreads, 2) gemm_kernel(const GemmParams p) {
   }
   const int NT = t1 - t0;
   int S = 1;
-  if constexpr (GU && TR == 8) {
+  if constexpr (TR == 8) {
     const int cap = min(int(gridDim.x), kSplitUnits);
     if (p.smax >= 4 && KT % 16 == 0 && KT >= 64 && NT * NB * 4 <= cap) S = 4;
     else if (p.smax >= 2 && KT % 8 == 0 && KT >= 32 && NT * NB * 2 <= cap) S = 2;
@@ -753,7 +669,7 @@ __global__ void __launch_bounds__(kThreads, 2) gemm_kernel(const GemmParams p) {
     const int blk = ub % NB;
     const int4 tile = p.tiles[t0 + ub / NB];
     if constexpr (TR == 8) {
-      run_unit<KS, GU, TR, NST, 1, V>(p, gemm_sm, sm, tile, blk, S, s, ub);
+      run_unit<KS, GU, TR, NST, 1>(p, gemm_sm, sm, tile, blk, S, s, ub);
     } else {
       switch ((tile.z + 7) >> 3) {
         case 1: run_unit<KS, GU, TR, NST, 1>(p, gemm_sm, sm, tile, blk, 1, 0, ub); break;
@@ -898,40 +814,36 @@ __global__ void __launch_bounds__(256) combine_kernel(const int16_t* __restrict_
   }
 }
 
-template <int KS, bool GU, int TR, int NST, int V = 0>
+template <int KS, bool GU, int TR, int NST>
 void launch_gemm(const GemmParams& gp, int grid, cudaStream_t st) {
   constexpr int smem = GemmShape<KS, TR, NST>::SMEM;
   if (smem > 48 * 1024)
-    C10_CUDA_CHECK(
-        cudaFuncSetAttribute(gemm_kernel<KS, GU, TR, NST, V>, cudaFuncAttributeMaxDynamicSharedMemorySize, smem));
-  gemm_kernel<KS, GU, TR, NST, V><<<grid, kThreads, smem, st>>>(gp);
+    C10_CUDA_CHECK(cudaFuncSetAttribute(gemm_kernel<KS, GU, TR, NST>, cudaFuncAttributeMaxDynamicSharedMemorySize, smem));
+  gemm_kernel<KS, GU, TR, NST><<<grid, kThreads, smem, st>>>(gp);
 }
 
 constexpr int kNstDecode = 4, kNstPrefill = 3;
 
 template <int KS, bool GU>
 void launch_gemm_class(bool decode, const GemmParams& gp, int grid, cudaStream_t st) {
-  if (decode) {
-    switch (knobs()[kKnobVariant]) {
-      case 1: launch_gemm<KS, GU, 8, kNstDecode, 1>(gp, grid, st); break;
-      case 2: launch_gemm<KS, GU, 8, kNstDecode, 2>(gp, grid, st); break;
-      case 3: launch_gemm<KS, GU, 8, kNstDecode, 3>(gp, grid, st); break;
-      case 4: launch_gemm<KS, GU, 8, kNstDecode, 4>(gp, grid, st); break;
-      case 5: launch_gemm<KS, GU, 8, kNstDecode, 5>(gp, grid, st); break;
-      case 6: launch_gemm<KS, GU, 8, kNstDecode, 6>(gp, grid, st); break;
-      case 7: launch_gemm<KS, GU, 8, kNstDecode, 7>(gp, grid, st); break;
-      case 8: launch_gemm<KS, GU, 8, kNstDecode, 8>(gp, grid, st); break;
-      default: launch_gemm<KS, GU, 8, kNstDecode>(gp, grid, st); break;
-    }
-  } else {
-    launch_gemm<KS, GU, 64, kNstPrefill>(gp, grid, st);
+  if (decode) launch_gemm<KS, GU, 8, kNstDecode>(gp, grid, st);
+  else launch_gemm<KS, GU, 64, kNstPrefill>(gp, grid, st);
+}
+
+// Uniform SyAv layers: kS = 8 (t2), 10 (t2p5), 12 (t3).
+template <bool GU>
+void launch_gemm_code(int code, bool decode, const GemmParams& gp, int grid, cudaStream_t st) {
+  switch (code) {
+    case 0: launch_gemm_class<8, GU>(decode, gp, grid, st); break;
+    case 1: launch_gemm_class<10, GU>(decode, gp, grid, st); break;
+    default: launch_gemm_class<12, GU>(decode, gp, grid, st); break;
   }
 }
 
 }  // namespace
 
 bool fast_supported(const Call& c) {
-  return c.gu_code == 2 && c.dn_code == 2 && c.D % 512 == 0 && c.D / 512 <= 32 && c.D % c.gu_rot_in == 0 &&
+  return c.gu_code >= 0 && c.gu_code <= 2 && c.dn_code >= 0 && c.dn_code <= 2 && c.D % 512 == 0 && c.D / 512 <= 32 && c.D % c.gu_rot_in == 0 &&
          c.gu_rot_in <= 4096 && c.I % 128 == 0 && c.I >= 256 && c.E <= 4000 && c.T <= 32;
 }
 
@@ -971,8 +883,8 @@ void run_fast(const Call& c, cudaStream_t st) {
   gp.opnd = r1; gp.oscale = xs; gp.osum = w + L.xsum; gp.ar = ar; gp.y = y; gp.yscale = yscale;
   gp.kcnt = w + L.kcnt; gp.parts = w + L.parts;
   gp.T = T; gp.D = D; gp.I = I; gp.pass = 0; gp.ycap = ycap; gp.limit = c.limit;
-  gp.smax = kn[kKnobSplitMax]; gp.dbg = kn[kKnobDbg];
-  for (int r = 0; r < (dup == 2 ? 2 : 1); ++r) launch_gemm_class<12, true>(decode, gp, grid_gu, st);
+  gp.smax = kn[kKnobSplitMax];
+  for (int r = 0; r < (dup == 2 ? 2 : 1); ++r) launch_gemm_code<true>(c.gu_code, decode, gp, grid_gu, st);
   if (c.stages < 3) return;
 
   QuantParams qp{};
@@ -983,19 +895,22 @@ void run_fast(const Call& c, cudaStream_t st) {
   if (c.stages < 4) return;
 
   gp.oscale = as; gp.osum = w + L.asum;
-  for (int r = 0; r < (dup == 4 ? 2 : 1); ++r) launch_gemm_class<12, false>(decode, gp, grid_dn, st);
+  gp.kcnt = w + L.kcnt + kSplitUnits; gp.smax = kn[kKnobSplitMaxDn];
+  for (int r = 0; r < (dup == 4 ? 2 : 1); ++r) launch_gemm_code<false>(c.dn_code, decode, gp, grid_dn, st);
   if (c.stages < 5) return;
 
-  const int ovec = (reinterpret_cast<uintptr_t>(c.out) % 16 == 0) ? 1 : 0;
-  for (int r = 0; r < (dup == 5 ? 2 : 1); ++r) {
-    if (c.w_is_f32)
-      combine_kernel<float><<<M, 256, 0, st>>>(y, yscale, w + L.slot_of, static_cast<const float*>(c.w), T, D, c.out,
-                                               ovec);
-    else
-      combine_kernel<__nv_bfloat16><<<M, 256, 0, st>>>(y, yscale, w + L.slot_of,
-                                                       static_cast<const __nv_bfloat16*>(c.w), T, D, c.out, ovec);
-  }
+  for (int r = 0; r < (dup == 5 ? 2 : 1); ++r) launch_combine(c, y, yscale, w + L.slot_of, st);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
+}
+
+void launch_combine(const Call& c, const int16_t* y, const float* yscale, const int* slot_of, cudaStream_t st) {
+  const int ovec = (reinterpret_cast<uintptr_t>(c.out) % 16 == 0) ? 1 : 0;
+  if (c.w_is_f32)
+    combine_kernel<float><<<c.M, 256, 0, st>>>(y, yscale, slot_of, static_cast<const float*>(c.w), c.T, c.D, c.out,
+                                               ovec);
+  else
+    combine_kernel<__nv_bfloat16><<<c.M, 256, 0, st>>>(y, yscale, slot_of, static_cast<const __nv_bfloat16*>(c.w),
+                                                       c.T, c.D, c.out, ovec);
 }
 
 }  // namespace fitq
