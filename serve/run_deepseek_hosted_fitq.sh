@@ -18,8 +18,27 @@ FITQ_SHA256="cc2bdb1ae8a8"                     # prefix of the verified build
 CACHE_DIR="$QUAL_ROOT/cache-fitq"              # persistent TileLang/Triton/FlashInfer JIT caches
 KV_L3_DIR="$QUAL_ROOT/kv-l3-prod"
 KV_L3_MIN_FREE_GIB=150
-IMAGE="vllm-dsv41-fitq:0.35.0-sm80-vo1"
 NAME=deepseek-hosted
+
+# Optional overrides for one A/B restart window (see SWEEP_PREP_REPORT.md). The file is absent in
+# steady state; every knob below then takes its production default. Removing the file and
+# restarting the unit is the rollback for any experiment that only used these knobs.
+OVERRIDES="$QUAL_ROOT/scripts/deepseek_hosted_fitq.env"
+if [ -f "$OVERRIDES" ]; then
+  # shellcheck disable=SC1090
+  . "$OVERRIDES"
+  echo "deepseek-hosted: applying overrides from $OVERRIDES" >&2
+fi
+IMAGE="${IMAGE:-vllm-dsv41-fitq:0.35.0-sm80-vo1}"
+MAX_BATCHED="${MAX_BATCHED:-2048}"            # --max-num-batched-tokens
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-8}"             # --max-num-seqs
+DSPARK_K="${DSPARK_K:-5}"                     # DSpark num_speculative_tokens (trained block size is 5)
+if [ -z "${SPEC_CONFIG:-}" ]; then
+  SPEC_CONFIG="{\"method\":\"dspark\",\"num_speculative_tokens\":$DSPARK_K}"
+fi
+FITQ_FASTPACK="${FITQ_FASTPACK:-1}"           # 0 = shipped packer (images with patch_fitq_fastpack only)
+EXTRA_ENV="${EXTRA_ENV:-}"                    # space-separated NAME=VALUE pairs passed to the container
+EXTRA_VLLM_ARGS="${EXTRA_VLLM_ARGS:-}"        # extra words appended to `vllm serve`
 PORT=18141
 GPU0="GPU-1f51f7f3-263d-d8b8-a015-5a5bfa7c6bd0"   # 0000:01:00.0, 128 SMs
 GPU1="GPU-f4dcf365-3914-4c24-2550-22d0a737d102"   # 0000:49:00.0, 124 SMs
@@ -48,6 +67,13 @@ docker rm -f "$NAME" >/dev/null 2>&1 || true
 REASONING_CONFIG='{"reasoning_start_str": "<think>", "reasoning_end_str": "\n\nConsidering the limited time by the user, I have to give the solution based on the thinking directly now.\n</think>\n\n"}'
 KV_CONFIG='{"kv_connector":"OffloadingConnector","kv_role":"kv_both","kv_load_failure_policy":"recompute","kv_connector_extra_config":{"spec_name":"TieringOffloadingSpec","cpu_bytes_to_use":17179869184,"eviction_policy":"lru","secondary_tiers":[{"type":"fs","root_dir":"/kv-l3","n_read_threads":16,"n_write_threads":8}]}}'
 
+EXTRA_ENV_ARGS=()
+for kv in $EXTRA_ENV; do EXTRA_ENV_ARGS+=(-e "$kv"); done
+# shellcheck disable=SC2206
+EXTRA_ARGS=($EXTRA_VLLM_ARGS)
+echo "deepseek-hosted: image=$IMAGE max_batched=$MAX_BATCHED max_num_seqs=$MAX_NUM_SEQS" \
+     "spec=$SPEC_CONFIG fastpack=$FITQ_FASTPACK extra_env='$EXTRA_ENV' extra_args='$EXTRA_VLLM_ARGS'" >&2
+
 exec docker run --rm --pull=never --name "$NAME" --restart no \
   --stop-timeout=60 \
   -p "127.0.0.1:$PORT:$PORT" \
@@ -68,6 +94,8 @@ exec docker run --rm --pull=never --name "$NAME" --restart no \
   -e NCCL_P2P_LEVEL=SYS \
   -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
   -e VLLM_DSV41_OFFLOAD_VISION_EMBED=1 \
+  -e VLLM_DSV41_FITQ_FASTPACK="$FITQ_FASTPACK" \
+  ${EXTRA_ENV_ARGS[@]+"${EXTRA_ENV_ARGS[@]}"} \
   -v "$MODEL_DIR:/models/$MODEL_NAME_DIR:ro" \
   -v "$FITQ_SO:/fitq/_fitq_C_best.so:ro" \
   -v "$CACHE_DIR:/root/.cache" \
@@ -86,9 +114,10 @@ exec docker run --rm --pull=never --name "$NAME" --restart no \
   --engram-config '{"disk_offload":true}' \
   --kernel-config '{"enable_flashinfer_autotune":false}' \
   --enable-prefix-caching --enable-prompt-tokens-details \
-  --max-num-batched-tokens 2048 --max-num-seqs 8 \
+  --max-num-batched-tokens "$MAX_BATCHED" --max-num-seqs "$MAX_NUM_SEQS" \
   --gpu-memory-utilization 0.985 \
   --trust-remote-code \
   --reasoning-config "$REASONING_CONFIG" \
   --kv-transfer-config "$KV_CONFIG" \
-  --speculative-config '{"method":"dspark","num_speculative_tokens":5}'
+  --speculative-config "$SPEC_CONFIG" \
+  ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
