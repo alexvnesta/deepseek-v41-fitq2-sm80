@@ -3,10 +3,13 @@
 # Promoted 2026-12-19 (replaces run_deepseek_hosted.sh / A4NX 2.2bpw PP=2; that script is kept for rollback).
 #   - Clean-room _fitq_C_best.so (Apache-2.0, ~/development/fitq-c-dsv41 branch v3-hillclimb a0a6fef)
 #   - vLLM 0.35.0 + ToyBox456/vllm-dsv41-fitq patches + clean-room CPU vision offload (image ...-vo1)
+#   - 2026-12-19 sweep winners (image ...-vo1-sw2, serve/Dockerfile.sweep; see SWEEP_RESULTS.md):
+#     zero-copy FITQ packer, persistent Triton/TileLang caches + wider JIT warmup, and KV sizing
+#     that reserves the measured transient peak (521K GPU KV tokens instead of 273K)
 #   - TP=2, VLLM_DSV41_ALLOW_PCIE_P2P=1 (Lamport all-reduce over PCIe), NCCL_P2P_LEVEL=SYS
 #   - Explicit /dev/nvidia* pinning (survives host `systemctl daemon-reload`; minors are swapped on this host)
 #   - Disk-offloaded Engram (/mnt/ple P41), 3-tier KV: GPU HBM -> 16 GiB host RAM -> NVMe L3 on / (990 PRO)
-#   - DSpark k=5, max_model_len 262144, served as deepseek-v4.1-flash on 127.0.0.1:18141
+#   - DSpark k=5 (k=6 measured slower, 2026-12-19), max_model_len 262144, served as deepseek-v4.1-flash on 127.0.0.1:18141
 # Intended to run under: flock --nonblock --no-fork /home/alex/strata-deepseek-test-20261024/experiment.lock
 set -euo pipefail
 
@@ -23,13 +26,15 @@ NAME=deepseek-hosted
 # Optional overrides for one A/B restart window (see SWEEP_PREP_REPORT.md). The file is absent in
 # steady state; every knob below then takes its production default. Removing the file and
 # restarting the unit is the rollback for any experiment that only used these knobs.
+# Pre-sweep configuration, for rollback: IMAGE=vllm-dsv41-fitq:0.35.0-sm80-vo1 JIT_CACHE=0
+# (that image ignores FITQ_FASTPACK and KV_RESERVE_SCALE).
 OVERRIDES="$QUAL_ROOT/scripts/deepseek_hosted_fitq.env"
 if [ -f "$OVERRIDES" ]; then
   # shellcheck disable=SC1090
   . "$OVERRIDES"
   echo "deepseek-hosted: applying overrides from $OVERRIDES" >&2
 fi
-IMAGE="${IMAGE:-vllm-dsv41-fitq:0.35.0-sm80-vo1}"
+IMAGE="${IMAGE:-vllm-dsv41-fitq:0.35.0-sm80-vo1-sw2}"
 MAX_BATCHED="${MAX_BATCHED:-2048}"            # --max-num-batched-tokens
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-8}"             # --max-num-seqs
 DSPARK_K="${DSPARK_K:-5}"                     # DSpark num_speculative_tokens (trained block size is 5)
@@ -37,8 +42,11 @@ if [ -z "${SPEC_CONFIG:-}" ]; then
   SPEC_CONFIG="{\"method\":\"dspark\",\"num_speculative_tokens\":$DSPARK_K}"
 fi
 FITQ_FASTPACK="${FITQ_FASTPACK:-1}"           # 0 = shipped packer (images with patch_fitq_fastpack only)
-JIT_CACHE="${JIT_CACHE:-0}"                   # 1 = keep Triton/TileLang compile caches across boots
+JIT_CACHE="${JIT_CACHE:-1}"                   # 1 = keep Triton/TileLang compile caches across boots
 JIT_CACHE_KEY="${JIT_CACHE_KEY:-}"            # cache namespace; default is the image id (see below)
+# Share of torch's reservation growth that KV sizing keeps free for transient activations, never
+# less than the measured peak. 1 = stock vLLM (273K tokens); 0.75 reserves exactly the peak here.
+KV_RESERVE_SCALE="${KV_RESERVE_SCALE:-0.75}"
 EXTRA_ENV="${EXTRA_ENV:-}"                    # space-separated NAME=VALUE pairs passed to the container
 EXTRA_VLLM_ARGS="${EXTRA_VLLM_ARGS:-}"        # extra words appended to `vllm serve`
 PORT=18141
@@ -89,7 +97,7 @@ for kv in $EXTRA_ENV; do EXTRA_ENV_ARGS+=(-e "$kv"); done
 # shellcheck disable=SC2206
 EXTRA_ARGS=($EXTRA_VLLM_ARGS)
 echo "deepseek-hosted: image=$IMAGE max_batched=$MAX_BATCHED max_num_seqs=$MAX_NUM_SEQS" \
-     "spec=$SPEC_CONFIG fastpack=$FITQ_FASTPACK jit_cache=$JIT_CACHE:$JIT_CACHE_KEY extra_env='$EXTRA_ENV' extra_args='$EXTRA_VLLM_ARGS'" >&2
+     "spec=$SPEC_CONFIG fastpack=$FITQ_FASTPACK kv_reserve_scale=$KV_RESERVE_SCALE jit_cache=$JIT_CACHE:$JIT_CACHE_KEY extra_env='$EXTRA_ENV' extra_args='$EXTRA_VLLM_ARGS'" >&2
 
 exec docker run --rm --pull=never --name "$NAME" --restart no \
   --stop-timeout=60 \
@@ -112,6 +120,7 @@ exec docker run --rm --pull=never --name "$NAME" --restart no \
   -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
   -e VLLM_DSV41_OFFLOAD_VISION_EMBED=1 \
   -e VLLM_DSV41_FITQ_FASTPACK="$FITQ_FASTPACK" \
+  -e VLLM_EXTENSIBLE_KV_CACHE_TORCH_RESERVE_SCALE="$KV_RESERVE_SCALE" \
   ${JIT_ARGS[@]+"${JIT_ARGS[@]}"} \
   ${EXTRA_ENV_ARGS[@]+"${EXTRA_ENV_ARGS[@]}"} \
   -v "$MODEL_DIR:/models/$MODEL_NAME_DIR:ro" \
