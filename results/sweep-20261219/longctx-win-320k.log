@@ -1,0 +1,18 @@
+[win-320k] niah 300K needle_mid                  PASS  prompt=300036 cached=0 ttft=92.282s prefill=3251.3 tok/s decode=None tok/s out=4 finish=stop foreign_gen=299
+[win-320k] niah 300K needle_end                  PASS  prompt=300036 cached=299904 ttft=1.104s prefill=119.5 tok/s decode=None tok/s out=4 finish=stop foreign_gen=170
+[win-320k] niah 300K needle_start                PASS  prompt=300036 cached=299904 ttft=1.121s prefill=117.7 tok/s decode=None tok/s out=4 finish=stop foreign_gen=153
+[win-320k] niah 320K needle_mid                  PASS  prompt=319973 cached=0 ttft=95.663s prefill=3344.8 tok/s decode=None tok/s out=4 finish=stop foreign_gen=0
+[win-320k] niah 320K needle_end                  PASS  prompt=319973 cached=319872 ttft=1.087s prefill=92.9 tok/s decode=None tok/s out=4 finish=stop foreign_gen=0
+[win-320k] niah 320K needle_start                PASS  prompt=319973 cached=319872 ttft=0.923s prefill=109.4 tok/s decode=None tok/s out=4 finish=stop foreign_gen=0
+[win-320k] niah 500K: skipped: 500000 prompt tokens do not fit max_model_len 327680
+[win-320k] multihop 300K synthesis_direct            FAIL  prompt=299909 cached=0 ttft=88.245s prefill=3398.6 tok/s decode=214.7 tok/s out=45 finish=stop foreign_gen=0 reply='{"facility_code":"MT-5744","red_reports":["D-16","D-19","D-23","D-24","D-26"],"red_budget_total":2200}'
+[win-320k] multihop 300K synthesis_think_high_seed1  PASS  prompt=299935 cached=0 ttft=87.23s prefill=3438.4 tok/s decode=207.0 tok/s out=1750 finish=stop foreign_gen=0
+[win-320k] multihop 300K synthesis_think_high_seed2  PASS  prompt=299935 cached=299904 ttft=0.959s prefill=32.3 tok/s decode=201.5 tok/s out=1252 finish=stop foreign_gen=0
+[win-320k] multihop 300K synthesis_think_high_seed3  PASS  prompt=299935 cached=299904 ttft=0.816s prefill=38.0 tok/s decode=215.8 tok/s out=1922 finish=stop foreign_gen=0
+[win-320k] multihop 320K synthesis_direct            FAIL  prompt=320016 cached=0 ttft=94.296s prefill=3393.8 tok/s decode=220.9 tok/s out=53 finish=stop foreign_gen=0 reply='{"facility_code":"BK-8977","red_reports":["D-13","D-16","D-19","D-20","D-23","D-24","D-26"],"red_budget_total":3506}'
+[win-320k] multihop 320K synthesis_think_high_seed1  PASS  prompt=320042 cached=0 ttft=93.362s prefill=3428.0 tok/s decode=207.3 tok/s out=1394 finish=stop foreign_gen=0
+[win-320k] multihop 320K synthesis_think_high_seed2  PASS  prompt=320042 cached=320000 ttft=0.864s prefill=48.6 tok/s decode=199.0 tok/s out=1167 finish=stop foreign_gen=0
+[win-320k] multihop 320K synthesis_think_high_seed3  PASS  prompt=320042 cached=320000 ttft=1.056s prefill=39.8 tok/s decode=214.4 tok/s out=1571 finish=stop foreign_gen=0
+[win-320k] adherence 300K format_and_recall           PASS  prompt=299923 cached=0 ttft=88.567s prefill=3386.4 tok/s decode=196.9 tok/s out=27 finish=stop foreign_gen=0
+[win-320k] adherence 320K format_and_recall           PASS  prompt=319977 cached=0 ttft=94.542s prefill=3384.5 tok/s decode=201.3 tok/s out=27 finish=stop foreign_gen=0
+[win-320k] 14/16 requests correct, 0 errors; saved results/longctx-win-320k.json

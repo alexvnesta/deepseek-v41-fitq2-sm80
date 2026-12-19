@@ -1,0 +1,112 @@
+{
+  "label": "stab16-high-1",
+  "started_utc": "2026-12-19T19:35:04Z",
+  "url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "max_model_len": 262144,
+  "salt": "stab16-high-1-1797708904",
+  "seed": "longctx-v1",
+  "arms": [
+    {
+      "family": "multihop",
+      "target_k": 16,
+      "target_tokens": 16000,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 15999,
+          "cached_tokens": 0,
+          "completion_tokens": 49,
+          "ttft_s": 4.377,
+          "total_s": 4.566,
+          "prefill_tok_s": 3655.1,
+          "decode_tok_s": 254.8,
+          "finish_reason": "stop",
+          "reasoning_chars": 0,
+          "reasoning_tail": "",
+          "name": "synthesis_no_reasoning",
+          "reasoning_effort": "none",
+          "max_tokens": 400,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2700}",
+          "correct": false,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": false,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": -26,
+          "prompt_sha256": "c699b3d3c59d1d57",
+          "requests_running_before": 0.0,
+          "kv_cache_usage_after": 0.018414378652552688,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 0
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16025,
+          "cached_tokens": 0,
+          "completion_tokens": 1278,
+          "ttft_s": 4.338,
+          "total_s": 9.556,
+          "prefill_tok_s": 3694.1,
+          "decode_tok_s": 244.7,
+          "finish_reason": "stop",
+          "reasoning_chars": 3853,
+          "reasoning_tail": "3; +518=1551; +185=1736; +521=2257; +555=2812. Yes.\n\nNeed output single JSON object nothing else. Keys exact. red_reports IDs ascending. Should IDs be strings \"D-16\" etc. likely. facility_code string. red_budget_total integer 2812.\n\nNeed ensure no hidden nuance: \"facility code used by the office that the lead of Project Halyard works out of\" Ines Calloway works Underhythe. Underhythe facility code BK-8977 from D-36. Could there be another office code? Underhythe only once. Yes.\n\nNeed final JSON.",
+          "name": "synthesis_reasoning_high",
+          "reasoning_effort": "high",
+          "max_tokens": 16000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2812}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "c699b3d3c59d1d57",
+          "requests_running_before": 0.0,
+          "kv_cache_usage_after": 0.020399161980372726,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 0
+        }
+      ],
+      "status": "run",
+      "filler_paragraphs": 117,
+      "counted_prompt_tokens": 16025
+    }
+  ],
+  "finished_utc": "2026-12-19T19:35:19Z"
+}

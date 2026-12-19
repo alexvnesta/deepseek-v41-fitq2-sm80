@@ -1,0 +1,136 @@
+{
+  "label": "conc3x300k",
+  "started_utc": "2026-12-19T20:06:15Z",
+  "url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "max_model_len": 327680,
+  "salt": "conc3x300k-1797710775",
+  "seed": "longctx-v1",
+  "arms": [
+    {
+      "family": "niah_concurrent",
+      "target_k": 300,
+      "target_tokens": 300000,
+      "copies": 3,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 299820,
+          "cached_tokens": 0,
+          "completion_tokens": 4,
+          "ttft_s": 87.64,
+          "total_s": 87.928,
+          "prefill_tok_s": 3421.0,
+          "decode_tok_s": null,
+          "finish_reason": "stop",
+          "reasoning_chars": 0,
+          "reasoning_tail": "",
+          "name": "needle_mid",
+          "reasoning_effort": "none",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 48,
+          "expected": "9362058",
+          "reply": "9362058",
+          "correct": true,
+          "checks": {
+            "codes_in_reply": [
+              "9362058"
+            ]
+          },
+          "truncated_output": false,
+          "prompt_token_gap": -243,
+          "prompt_sha256": "02a2c6b4abae401d",
+          "requests_running_before": 0.0,
+          "kv_cache_usage_after": 0.2387704918032787,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 0
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 302440,
+          "cached_tokens": 0,
+          "completion_tokens": 4,
+          "ttft_s": 175.369,
+          "total_s": 175.672,
+          "prefill_tok_s": 1724.6,
+          "decode_tok_s": null,
+          "finish_reason": "stop",
+          "reasoning_chars": 0,
+          "reasoning_tail": "",
+          "name": "needle_mid",
+          "reasoning_effort": "none",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 48,
+          "expected": "9362058",
+          "reply": "9362058",
+          "correct": true,
+          "checks": {
+            "codes_in_reply": [
+              "9362058"
+            ]
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 2377,
+          "prompt_sha256": "114bba405eaaeafb",
+          "requests_running_before": 0.0,
+          "kv_cache_usage_after": 0.24418032786885246,
+          "foreign_prompt_tokens": 299820,
+          "foreign_generation_tokens": 4
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 300874,
+          "cached_tokens": 0,
+          "completion_tokens": 4,
+          "ttft_s": 262.325,
+          "total_s": 262.383,
+          "prefill_tok_s": 1147.0,
+          "decode_tok_s": null,
+          "finish_reason": "stop",
+          "reasoning_chars": 0,
+          "reasoning_tail": "",
+          "name": "needle_mid",
+          "reasoning_effort": "none",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 48,
+          "expected": "9362058",
+          "reply": "9362058",
+          "correct": true,
+          "checks": {
+            "codes_in_reply": [
+              "9362058"
+            ]
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 811,
+          "prompt_sha256": "2a6544a4c20ed886",
+          "requests_running_before": 0.0,
+          "kv_cache_usage_after": 0.19606557377049183,
+          "foreign_prompt_tokens": 602260,
+          "foreign_generation_tokens": 8
+        }
+      ],
+      "status": "run",
+      "filler_paragraphs": 2543,
+      "counted_prompt_tokens": 300063,
+      "wall_s": 262.4,
+      "peak": {
+        "kv_cache_usage": 0.24090163934426234,
+        "requests_waiting": 2.0,
+        "requests_running": 2.0,
+        "gpu_mem_used_mib": [
+          80083,
+          80521
+        ]
+      },
+      "aggregate_prefill_tok_s": 3441.4
+    }
+  ],
+  "finished_utc": "2026-12-19T20:10:43Z"
+}

@@ -1,0 +1,6 @@
+19:43:04 [longctx-320k] window start; overrides: sweep-envs/longctx-320k.env
+19:43:04 [longctx-320k] stopping deepseek-hosted.service
+19:43:11 [longctx-320k] starting deepseek-hosted.service
+19:45:59 [longctx-320k] engine healthy after 168 s
+19:45:59 [longctx-320k] router healthy
+19:46:00 [longctx-320k] ERROR: GPU KV tokens 1284299, expected 914127

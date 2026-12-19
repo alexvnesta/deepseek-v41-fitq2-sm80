@@ -1,0 +1,106 @@
+{
+  "label": "stab16-medium-1",
+  "started_utc": "2026-12-19T19:34:50Z",
+  "url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "max_model_len": 262144,
+  "salt": "stab16-medium-1-1797708890",
+  "seed": "longctx-v1",
+  "arms": [
+    {
+      "family": "multihop",
+      "target_k": 16,
+      "target_tokens": 16000,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 15999,
+          "cached_tokens": 0,
+          "completion_tokens": 49,
+          "ttft_s": 4.39,
+          "total_s": 4.58,
+          "prefill_tok_s": 3644.2,
+          "decode_tok_s": 252.6,
+          "finish_reason": "stop",
+          "reasoning_chars": 0,
+          "reasoning_tail": "",
+          "name": "synthesis_no_reasoning",
+          "reasoning_effort": "none",
+          "max_tokens": 400,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2800}",
+          "correct": false,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": false,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": -26,
+          "prompt_sha256": "9873830017a0b3df",
+          "requests_running_before": 0.0,
+          "kv_cache_usage_after": 0.018414378652552688,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 0
+        },
+        {
+          "error": "{\"error\":{\"message\":\"DeepSeek V4.1 reasoning_effort must be low, high, xhigh, max, or an integer within [1, 100] in chat_template_kwargs\",\"type\":\"BadRequestError\",\"param\":null,\"code\":400}}",
+          "http_status": 400,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "ttft_s": null,
+          "total_s": 0.003,
+          "prefill_tok_s": null,
+          "decode_tok_s": null,
+          "finish_reason": null,
+          "reasoning_chars": 0,
+          "reasoning_tail": "",
+          "name": "synthesis_reasoning_medium",
+          "reasoning_effort": "medium",
+          "max_tokens": 16000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "",
+          "correct": false,
+          "checks": {},
+          "truncated_output": false,
+          "prompt_token_gap": null,
+          "prompt_sha256": "9873830017a0b3df",
+          "requests_running_before": 0.0,
+          "kv_cache_usage_after": 0.0,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 0
+        }
+      ],
+      "status": "run",
+      "filler_paragraphs": 117,
+      "counted_prompt_tokens": 16025
+    }
+  ],
+  "finished_utc": "2026-12-19T19:34:54Z"
+}

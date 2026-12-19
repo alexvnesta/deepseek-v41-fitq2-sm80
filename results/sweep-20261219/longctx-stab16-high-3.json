@@ -1,0 +1,112 @@
+{
+  "label": "stab16-high-3",
+  "started_utc": "2026-12-19T19:36:12Z",
+  "url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "max_model_len": 262144,
+  "salt": "stab16-high-3-1797708972",
+  "seed": "longctx-v1",
+  "arms": [
+    {
+      "family": "multihop",
+      "target_k": 16,
+      "target_tokens": 16000,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 15999,
+          "cached_tokens": 0,
+          "completion_tokens": 49,
+          "ttft_s": 4.308,
+          "total_s": 4.507,
+          "prefill_tok_s": 3713.8,
+          "decode_tok_s": 240.9,
+          "finish_reason": "stop",
+          "reasoning_chars": 0,
+          "reasoning_tail": "",
+          "name": "synthesis_no_reasoning",
+          "reasoning_effort": "none",
+          "max_tokens": 400,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":3070}",
+          "correct": false,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": false,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": -26,
+          "prompt_sha256": "353b97a206fb646d",
+          "requests_running_before": 0.0,
+          "kv_cache_usage_after": 0.018414378652552688,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 0
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16025,
+          "cached_tokens": 0,
+          "completion_tokens": 1030,
+          "ttft_s": 4.38,
+          "total_s": 8.782,
+          "prefill_tok_s": 3658.8,
+          "decode_tok_s": 233.8,
+          "finish_reason": "stop",
+          "reasoning_chars": 2990,
+          "reasoning_tail": "85.\n\nD-24: \"Allocated budget of report D-24: 521 thousand credits.\" yes 521. Status amended RED.\n\nD-26: \"Allocated budget of report D-26: 555 thousand credits.\" yes 555.\n\nSum: 395+638=1033. +518=1551. +185=1736. +521=2257. +555=2812. Check arithmetic. 395+638=1033; 1033+518=1551; +185=1736; +521=2257; +555=2812. Integer 2812.\n\nNeed output single JSON object exactly keys. red_reports IDs ascending. Format likely [\"D-16\", ...]. facility_code \"BK-8977\". red_budget_total 2812.\n\nNeed ensure no extra.",
+          "name": "synthesis_reasoning_high",
+          "reasoning_effort": "high",
+          "max_tokens": 16000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2812}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "353b97a206fb646d",
+          "requests_running_before": 0.0,
+          "kv_cache_usage_after": 0.020178630499503858,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 0
+        }
+      ],
+      "status": "run",
+      "filler_paragraphs": 117,
+      "counted_prompt_tokens": 16025
+    }
+  ],
+  "finished_utc": "2026-12-19T19:36:26Z"
+}

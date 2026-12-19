@@ -1,0 +1,19 @@
+[prod-262k] niah 64K needle_mid               PASS  prompt=63926 cached=0 ttft=22.724s prefill=2813.2 tok/s decode=None tok/s out=4 finish=stop foreign_gen=1
+[prod-262k] niah 64K needle_end               PASS  prompt=63926 cached=63872 ttft=0.31s prefill=174.1 tok/s decode=None tok/s out=4 finish=stop foreign_gen=42
+[prod-262k] niah 64K needle_start             PASS  prompt=63926 cached=63872 ttft=0.344s prefill=157.0 tok/s decode=None tok/s out=4 finish=stop foreign_gen=67
+[prod-262k] niah 128K needle_mid               PASS  prompt=127982 cached=0 ttft=42.92s prefill=2981.9 tok/s decode=None tok/s out=4 finish=stop foreign_gen=157
+[prod-262k] niah 128K needle_end               PASS  prompt=127982 cached=127872 ttft=0.588s prefill=187.1 tok/s decode=None tok/s out=4 finish=stop foreign_gen=81
+[prod-262k] niah 128K needle_start             PASS  prompt=127982 cached=127872 ttft=0.498s prefill=221.1 tok/s decode=None tok/s out=4 finish=stop foreign_gen=111
+[prod-262k] niah 256K needle_mid               PASS  prompt=255960 cached=0 ttft=80.683s prefill=3172.4 tok/s decode=None tok/s out=4 finish=stop foreign_gen=17
+[prod-262k] niah 256K needle_end               PASS  prompt=255960 cached=255872 ttft=0.903s prefill=97.4 tok/s decode=None tok/s out=4 finish=stop foreign_gen=29
+[prod-262k] niah 256K needle_start             PASS  prompt=255960 cached=255872 ttft=1.012s prefill=87.0 tok/s decode=None tok/s out=4 finish=stop foreign_gen=163
+[prod-262k] multihop 16K synthesis_no_reasoning   FAIL  prompt=15998 cached=0 ttft=4.735s prefill=3378.7 tok/s decode=239.0 tok/s out=53 finish=stop foreign_gen=101 reply='{"facility_code":"BK-8977","red_reports":["D-13","D-16","D-19","D-20","D-23","D-24","D-26"],"red_budget_total":3440}'
+[prod-262k] multihop 16K synthesis_reasoning_high FAIL  prompt=16024 cached=0 ttft=4.502s prefill=3559.3 tok/s decode=215.3 tok/s out=6000 finish=length foreign_gen=2848 reply=''
+[prod-262k] multihop 150K synthesis_no_reasoning   FAIL  prompt=149995 cached=0 ttft=44.674s prefill=3357.5 tok/s decode=56.4 tok/s out=49 finish=stop foreign_gen=324 reply='{"facility_code":"QS-8457","red_reports":["D-16","D-19","D-20","D-23","D-24","D-26"],"red_budget_total":2700}'
+[prod-262k] multihop 150K synthesis_reasoning_high PASS  prompt=150021 cached=0 ttft=43.611s prefill=3440.0 tok/s decode=165.7 tok/s out=1592 finish=stop foreign_gen=1500
+[prod-262k] multihop 250K synthesis_no_reasoning   FAIL  prompt=249948 cached=0 ttft=76.48s prefill=3268.2 tok/s decode=172.7 tok/s out=67 finish=stop foreign_gen=909 reply='{\n  "facility_code": "QS-8457",\n  "red_reports": ["D-13", "D-16", "D-19", "D-20", "D-23", "D-24", "D-26"],\n  "red_budget_total": 3600\n}'
+[prod-262k] multihop 250K synthesis_reasoning_high FAIL  prompt=249974 cached=0 ttft=71.404s prefill=3500.8 tok/s decode=337.2 tok/s out=6000 finish=length foreign_gen=54 reply=''
+[prod-262k] adherence 16K format_and_recall        PASS  prompt=15972 cached=0 ttft=4.404s prefill=3626.9 tok/s decode=240.9 tok/s out=27 finish=stop foreign_gen=0
+[prod-262k] adherence 150K format_and_recall        PASS  prompt=149925 cached=0 ttft=44.319s prefill=3382.8 tok/s decode=188.0 tok/s out=27 finish=stop foreign_gen=0
+[prod-262k] adherence 250K format_and_recall        PASS  prompt=250036 cached=0 ttft=72.05s prefill=3470.3 tok/s decode=225.5 tok/s out=27 finish=stop foreign_gen=0
+[prod-262k] 13/18 requests correct, 0 errors; saved results/longctx-prod-262k.json

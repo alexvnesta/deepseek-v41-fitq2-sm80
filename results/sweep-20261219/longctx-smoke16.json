@@ -1,0 +1,257 @@
+{
+  "label": "smoke16",
+  "started_utc": "2026-12-19T19:22:18Z",
+  "url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "max_model_len": 262144,
+  "salt": "smoke16-1797708138",
+  "seed": "longctx-v1",
+  "arms": [
+    {
+      "family": "niah",
+      "target_k": 16,
+      "target_tokens": 16000,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16022,
+          "cached_tokens": 0,
+          "completion_tokens": 4,
+          "ttft_s": 6.229,
+          "total_s": 6.275,
+          "prefill_tok_s": 2572.3,
+          "decode_tok_s": null,
+          "finish_reason": "stop",
+          "reasoning_chars": 0,
+          "name": "needle_mid",
+          "reasoning_effort": "none",
+          "max_tokens": 48,
+          "expected": "9362058",
+          "reply": "9362058",
+          "correct": true,
+          "checks": {
+            "codes_in_reply": [
+              "9362058"
+            ]
+          },
+          "truncated_output": false,
+          "prompt_token_gap": -26,
+          "prompt_sha256": "6fdcad8c0ccfbb1c",
+          "requests_running_before": 1.0,
+          "kv_cache_usage_after": 0.08644834050060646,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 62
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16022,
+          "cached_tokens": 16000,
+          "completion_tokens": 4,
+          "ttft_s": 0.206,
+          "total_s": 0.247,
+          "prefill_tok_s": 106.9,
+          "decode_tok_s": null,
+          "finish_reason": "stop",
+          "reasoning_chars": 0,
+          "name": "needle_end",
+          "reasoning_effort": "none",
+          "max_tokens": 48,
+          "expected": "2759461",
+          "reply": "2759461",
+          "correct": true,
+          "checks": {
+            "codes_in_reply": [
+              "2759461"
+            ]
+          },
+          "truncated_output": false,
+          "prompt_token_gap": -26,
+          "prompt_sha256": "086b0f4b3c83caed",
+          "requests_running_before": 1.0,
+          "kv_cache_usage_after": 0.08644834050060646,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 15
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16022,
+          "cached_tokens": 16000,
+          "completion_tokens": 4,
+          "ttft_s": 0.214,
+          "total_s": 0.258,
+          "prefill_tok_s": 102.8,
+          "decode_tok_s": null,
+          "finish_reason": "stop",
+          "reasoning_chars": 0,
+          "name": "needle_start",
+          "reasoning_effort": "none",
+          "max_tokens": 48,
+          "expected": "4810275",
+          "reply": "4810275",
+          "correct": true,
+          "checks": {
+            "codes_in_reply": [
+              "4810275"
+            ]
+          },
+          "truncated_output": false,
+          "prompt_token_gap": -26,
+          "prompt_sha256": "d943ebdc329c3d2b",
+          "requests_running_before": 1.0,
+          "kv_cache_usage_after": 0.08644834050060646,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 15
+        }
+      ],
+      "status": "run",
+      "filler_paragraphs": 135,
+      "counted_prompt_tokens": 16048
+    },
+    {
+      "family": "multihop",
+      "target_k": 16,
+      "target_tokens": 16000,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 15996,
+          "cached_tokens": 0,
+          "completion_tokens": 53,
+          "ttft_s": 6.167,
+          "total_s": 6.473,
+          "prefill_tok_s": 2594.0,
+          "decode_tok_s": 169.9,
+          "finish_reason": "stop",
+          "reasoning_chars": 0,
+          "name": "synthesis_no_reasoning",
+          "reasoning_effort": "none",
+          "max_tokens": 400,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-13\",\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":3390}",
+          "correct": false,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": false,
+            "red_budget_total": false,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": -26,
+          "prompt_sha256": "6cba83aecaee1040",
+          "requests_running_before": 1.0,
+          "kv_cache_usage_after": 0.08567648031756536,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 85
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16022,
+          "cached_tokens": 0,
+          "completion_tokens": 976,
+          "ttft_s": 4.613,
+          "total_s": 10.201,
+          "prefill_tok_s": 3473.3,
+          "decode_tok_s": 174.5,
+          "finish_reason": "stop",
+          "reasoning_chars": 2670,
+          "name": "synthesis_reasoning_high",
+          "reasoning_effort": "high",
+          "max_tokens": 6000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2812}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "6cba83aecaee1040",
+          "requests_running_before": 1.0,
+          "kv_cache_usage_after": 0.08699966920277868,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 674
+        }
+      ],
+      "status": "run",
+      "filler_paragraphs": 117,
+      "counted_prompt_tokens": 16022
+    },
+    {
+      "family": "adherence",
+      "target_k": 16,
+      "target_tokens": 16000,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 15970,
+          "cached_tokens": 0,
+          "completion_tokens": 27,
+          "ttft_s": 5.903,
+          "total_s": 6.062,
+          "prefill_tok_s": 2705.5,
+          "decode_tok_s": 163.3,
+          "finish_reason": "stop",
+          "reasoning_chars": 0,
+          "name": "format_and_recall",
+          "reasoning_effort": "none",
+          "max_tokens": 96,
+          "expected": "ACK-ORCHID-7\nREF=QZ-58214-LM\nSIGNED: Relay Desk 4",
+          "reply": "ACK-ORCHID-7\nREF=QZ-58214-LM\nSIGNED: Relay Desk 4",
+          "correct": true,
+          "checks": {
+            "first_line": true,
+            "ref_line": true,
+            "last_line": true,
+            "fact_recalled": true,
+            "no_extra_text": true,
+            "used_lure_format": false
+          },
+          "truncated_output": false,
+          "prompt_token_gap": -25,
+          "prompt_sha256": "ef5a09b97ce37d48",
+          "requests_running_before": 1.0,
+          "kv_cache_usage_after": 0.08810232660712314,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 83
+        }
+      ],
+      "status": "run",
+      "filler_paragraphs": 132,
+      "counted_prompt_tokens": 15995
+    }
+  ],
+  "finished_utc": "2026-12-19T19:22:48Z"
+}

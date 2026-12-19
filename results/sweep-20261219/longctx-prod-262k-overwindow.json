@@ -1,0 +1,50 @@
+{
+  "label": "prod-262k-overwindow",
+  "started_utc": "2026-12-19T19:33:22Z",
+  "url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "max_model_len": 262144,
+  "salt": "prod-262k-overwindow-1797708802",
+  "seed": "longctx-v1",
+  "arms": [
+    {
+      "family": "niah",
+      "target_k": 300,
+      "target_tokens": 300000,
+      "requests": [
+        {
+          "error": "{\"error\":{\"message\":\"This model's maximum context length is 262144 tokens. However, your prompt contains 300038 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt. (parameter=input_tokens, value=300038)\",\"type\":\"BadRequestError\",\"param\":\"input_tokens\",\"code\":400}}",
+          "http_status": 400,
+          "prompt_tokens": 0,
+          "cached_tokens": 0,
+          "completion_tokens": 0,
+          "ttft_s": null,
+          "total_s": 0.829,
+          "prefill_tok_s": null,
+          "decode_tok_s": null,
+          "finish_reason": null,
+          "reasoning_chars": 0,
+          "reasoning_tail": "",
+          "name": "needle_mid",
+          "reasoning_effort": "none",
+          "max_tokens": 48,
+          "expected": "9362058",
+          "reply": "",
+          "correct": false,
+          "checks": {},
+          "truncated_output": false,
+          "prompt_token_gap": null,
+          "prompt_sha256": "1fb124424c4aa51d",
+          "requests_running_before": 0.0,
+          "kv_cache_usage_after": 0.0,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 0
+        }
+      ],
+      "status": "probe_over_window",
+      "filler_paragraphs": 2543,
+      "counted_prompt_tokens": 300064
+    }
+  ],
+  "finished_utc": "2026-12-19T19:33:28Z"
+}

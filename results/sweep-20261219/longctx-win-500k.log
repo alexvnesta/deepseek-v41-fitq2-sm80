@@ -1,0 +1,9 @@
+[win-500k] niah 500K needle_mid                  PASS  prompt=499970 cached=0 ttft=193.041s prefill=2590.0 tok/s decode=None tok/s out=4 finish=stop foreign_gen=0
+[win-500k] niah 500K needle_end                  PASS  prompt=499970 cached=499840 ttft=1.571s prefill=82.8 tok/s decode=None tok/s out=4 finish=stop foreign_gen=0
+[win-500k] niah 500K needle_start                PASS  prompt=499970 cached=499840 ttft=1.617s prefill=80.4 tok/s decode=None tok/s out=4 finish=stop foreign_gen=0
+[win-500k] multihop 500K synthesis_direct            FAIL  prompt=500006 cached=0 ttft=159.019s prefill=3144.3 tok/s decode=220.0 tok/s out=62 finish=stop foreign_gen=0 reply='{\n  "facility_code": "QS-8457",\n  "red_reports": ["D-16", "D-19", "D-20", "D-23", "D-24", "D-26"],\n  "red_budget_total": 3071\n}'
+[win-500k] multihop 500K synthesis_think_high_seed1  PASS  prompt=500032 cached=0 ttft=148.974s prefill=3356.5 tok/s decode=213.4 tok/s out=1405 finish=stop foreign_gen=0
+[win-500k] multihop 500K synthesis_think_high_seed2  PASS  prompt=500032 cached=499968 ttft=1.502s prefill=42.6 tok/s decode=210.3 tok/s out=1067 finish=stop foreign_gen=0
+[win-500k] multihop 500K synthesis_think_high_seed3  PASS  prompt=500032 cached=499968 ttft=1.545s prefill=41.4 tok/s decode=192.2 tok/s out=1569 finish=stop foreign_gen=0
+[win-500k] adherence 500K format_and_recall           PASS  prompt=499990 cached=0 ttft=154.208s prefill=3242.3 tok/s decode=176.9 tok/s out=27 finish=stop foreign_gen=0
+[win-500k] 7/8 requests correct, 0 errors; saved results/longctx-win-500k.json

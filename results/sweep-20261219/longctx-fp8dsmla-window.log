@@ -1,0 +1,85 @@
+20:31:51 [longctx-fp8dsmla] window start; overrides: sweep-envs/longctx-320k-fp8dsmla.env
+20:31:51 [longctx-fp8dsmla] stopping deepseek-hosted.service
+20:32:02 [longctx-fp8dsmla] starting deepseek-hosted.service
+20:34:53 [longctx-fp8dsmla] ERROR: unit state 'failed' during boot
+20:34:53 [longctx-fp8dsmla] ROLLBACK: installing overrides '/home/alex/dsv41-a100-qual-20261125/work/sweep-20261219/sweep-envs/longctx-320k.env' and restarting
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     )
+Dec 19 20:34:45 ubuntuserver flock[1096329]:   File "/usr/local/lib/python3.14/dist-packages/vllm/tracing/otel.py", line 175, in sync_wrapper
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     return func(*args, **kwargs)
+Dec 19 20:34:45 ubuntuserver flock[1096329]:   File "/usr/local/lib/python3.14/dist-packages/vllm/v1/engine/core_client.py", line 1205, in __init__
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     super().__init__(
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     ~~~~~~~~~~~~~~~~^
+Dec 19 20:34:45 ubuntuserver flock[1096329]:         asyncio_mode=True,
+Dec 19 20:34:45 ubuntuserver flock[1096329]:         ^^^^^^^^^^^^^^^^^^
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     ...<4 lines>...
+Dec 19 20:34:45 ubuntuserver flock[1096329]:         renderer=renderer,
+Dec 19 20:34:45 ubuntuserver flock[1096329]:         ^^^^^^^^^^^^^^^^^^
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     )
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     ^
+Dec 19 20:34:45 ubuntuserver flock[1096329]:   File "/usr/local/lib/python3.14/dist-packages/vllm/v1/engine/core_client.py", line 738, in __init__
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     with launch_core_engines(
+Dec 19 20:34:45 ubuntuserver flock[1096329]:          ~~~~~~~~~~~~~~~~~~~^
+Dec 19 20:34:45 ubuntuserver flock[1096329]:         vllm_config, executor_class, collect_stats, addresses
+Dec 19 20:34:45 ubuntuserver flock[1096329]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     ) as engine_launch:
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     ^
+Dec 19 20:34:45 ubuntuserver flock[1096329]:   File "/usr/lib/python3.14/contextlib.py", line 148, in __exit__
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     next(self.gen)
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     ~~~~^^^^^^^^^^
+Dec 19 20:34:45 ubuntuserver flock[1096329]:   File "/usr/local/lib/python3.14/dist-packages/vllm/v1/engine/utils.py", line 1410, in launch_core_engines
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     wait_for_engine_startup(
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     ~~~~~~~~~~~~~~~~~~~~~~~^
+Dec 19 20:34:45 ubuntuserver flock[1096329]:         handshake_socket,
+Dec 19 20:34:45 ubuntuserver flock[1096329]:         ^^^^^^^^^^^^^^^^^
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     ...<4 lines>...
+Dec 19 20:34:45 ubuntuserver flock[1096329]:         launch,
+Dec 19 20:34:45 ubuntuserver flock[1096329]:         ^^^^^^^
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     )
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     ^
+Dec 19 20:34:45 ubuntuserver flock[1096329]:   File "/usr/local/lib/python3.14/dist-packages/vllm/v1/engine/utils.py", line 1494, in wait_for_engine_startup
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     raise RuntimeError(
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     ...<8 lines>...
+Dec 19 20:34:45 ubuntuserver flock[1096329]:     )
+Dec 19 20:34:45 ubuntuserver flock[1096329]: RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}
+Dec 19 20:34:52 ubuntuserver systemd[3679]: deepseek-hosted.service: Main process exited, code=exited, status=1/FAILURE
+Dec 19 20:34:52 ubuntuserver systemd[3679]: deepseek-hosted.service: Failed with result 'exit-code'.
+20:34:58 [longctx-fp8dsmla] stopping deepseek-hosted.service
+20:34:58 [longctx-fp8dsmla] starting deepseek-hosted.service
+20:37:50 [longctx-fp8dsmla] engine healthy after 172 s
+20:37:50 [longctx-fp8dsmla] router healthy
+{
+  "container_image": "vllm-dsv41-fitq:0.35.0-sm80-vo1-sw2",
+  "start": "2026-12-19 20:35:36",
+  "ready": "2026-12-19 20:37:46",
+  "boot_total_s": 130.0,
+  "to_fitq_ext_loaded_s": 56.0,
+  "fitq_pack_and_weight_processing_s": 27.0,
+  "model_loading_line": "Model loading took 73.73 GiB memory and 56.972688 seconds",
+  "init_engine_line": "init engine (profile, create kv cache, warmup model) took 41.69 s",
+  "gpu_kv_line": "GPU KV cache size: 1,284,299 tokens, Maximum concurrency for 327,680 tokens per request: 3.92x",
+  "memory_after_warmup": [
+    "Memory after warmup: 3.11 GiB free, 0.0 GiB committed to the KV cache, 0.76 GiB kept for transient activations (0.76 GiB allocated at peak, 0.92 GiB of torch reservation growth); 12362 KV cache blocks (1.35 GiB) fit within the requested 78.11 GiB. Torch may reserve up to 75.92 GiB.",
+    "Memory after warmup: 3.09 GiB free, 0.0 GiB committed to the KV cache, 0.76 GiB kept for transient activations (0.76 GiB allocated at peak, 0.92 GiB of torch reservation growth); 12201 KV cache blocks (1.33 GiB) fit within the requested 78.11 GiB. Torch may reserve up to 75.92 GiB."
+  ],
+  "fastpack": [
+    "FITQ fastpack: rank 1/2 packed 39 layers, 54.61 GiB in 26.2s wall (read 23.4s, h2d 2.4s, 8 threads, pinned staging; 1.14 GiB of pinned host memory still held by torch after release)",
+    "FITQ fastpack: rank 0/2 packed 39 layers, 54.61 GiB in 26.2s wall (read 23.4s, h2d 2.5s, 8 threads, pinned staging; 1.14 GiB of pinned host memory still held by torch after release)"
+  ],
+  "jit_warmup_finished": [
+    "JIT kernel warmup finished in 0.99s.",
+    "JIT kernel warmup finished in 1.12s."
+  ],
+  "graph_capture": [
+    "Graph capturing finished in 9 secs, took 0.79 GiB",
+    "Graph capturing finished in 9 secs, took 0.79 GiB"
+  ],
+  "tilelang_compiles": 0,
+  "jit_during_inference": [],
+  "errors": [],
+  "gpu_kv_tokens": 1284299,
+  "nvidia_smi_idx_memused_eccunc_ecccorr": [
+    "0, 79381 MiB, 0, 0",
+    "1, 79429 MiB, 0, 0"
+  ]
+}
+20:37:50 [longctx-fp8dsmla] window failed and was rolled back to overrides '/home/alex/dsv41-a100-qual-20261125/work/sweep-20261219/sweep-envs/longctx-320k.env'

@@ -1,0 +1,11 @@
+[conc3x300k] niah x3 300K copy1 needle_mid                  PASS  prompt=299820 cached=0 ttft=87.64s prefill=3421.0 tok/s decode=None tok/s out=4 finish=stop foreign_gen=0
+[conc3x300k] niah x3 300K copy2 needle_mid                  PASS  prompt=302440 cached=0 ttft=175.369s prefill=1724.6 tok/s decode=None tok/s out=4 finish=stop foreign_gen=4
+[conc3x300k] niah x3 300K copy3 needle_mid                  PASS  prompt=300874 cached=0 ttft=262.325s prefill=1147.0 tok/s decode=None tok/s out=4 finish=stop foreign_gen=8
+[conc3x300k] niah x3 300K: wall=262.4s aggregate_prefill=3441.4 tok/s peak={"kv_cache_usage": 0.24090163934426234, "requests_waiting": 2.0, "requests_running": 2.0, "gpu_mem_used_mib": [80083, 80521]}
+[conc3x300k] 3/3 requests correct, 0 errors; saved results/longctx-conc3x300k.json
+[conc4x300k] niah x4 300K copy3 needle_mid                  PASS  prompt=300874 cached=0 ttft=87.228s prefill=3449.3 tok/s decode=None tok/s out=4 finish=stop foreign_gen=0
+[conc4x300k] niah x4 300K copy2 needle_mid                  PASS  prompt=302440 cached=0 ttft=174.27s prefill=1735.5 tok/s decode=None tok/s out=4 finish=stop foreign_gen=4
+[conc4x300k] niah x4 300K copy4 needle_mid                  PASS  prompt=300194 cached=0 ttft=260.988s prefill=1150.2 tok/s decode=None tok/s out=4 finish=stop foreign_gen=8
+[conc4x300k] niah x4 300K copy1 needle_mid                  PASS  prompt=299820 cached=0 ttft=347.141s prefill=863.7 tok/s decode=None tok/s out=4 finish=stop foreign_gen=12
+[conc4x300k] niah x4 300K: wall=347.2s aggregate_prefill=3465.7 tok/s peak={"kv_cache_usage": 0.2426229508196721, "requests_waiting": 3.0, "requests_running": 2.0, "gpu_mem_used_mib": [80083, 80521]}
+[conc4x300k] 4/4 requests correct, 0 errors; saved results/longctx-conc4x300k.json
