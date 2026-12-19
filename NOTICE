@@ -1,0 +1,13 @@
+fitq-c-dsv41
+Clean-room Apache-2.0 implementation of the `_fitq_C` op interface used by ToyBox456/vllm-dsv41-fitq.
+
+Specification
+  Morrowmake/fitq FORMAT.md (FITQ spec v1, CC BY 4.0): decode (6), rotation (7), A8 integer form (9).
+  ref/FORMAT.md is an unmodified copy.
+
+Technique references (studied, no code copied from unlicensed or AGPL sources)
+  mattbelli/ds41-flash-3x80gb, csrc_ext/fitq (Apache-2.0; lineage Alex Brandes vllm-cmp170hx and Morrowmake
+    vllm-sm80, Apache-2.0): cp.async stage ring over raw tiles, lane -> mma.m16n8k32 fragment map,
+    XOR-swizzled ldmatrix operand rows, register/shuffle Hadamard, single-CTA route plan with row tiles.
+  ashhart/TensorFold, zig/kernels/cuda/fitq_* (Apache-2.0): integer split-K merge through per-part slots and an
+    arrival counter, 4-rows-per-lane output Hadamard.

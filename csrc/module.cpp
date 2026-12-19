@@ -11,6 +11,7 @@
 #include <torch/library.h>
 
 #include <string>
+#include <vector>
 
 int64_t fitq_code_id(std::string code) {
   if (code == "t2") return 0;
@@ -26,6 +27,9 @@ int64_t fitq_code_id(std::string code) {
 int64_t fitq_moe_workspace_size(int64_t max_rows, int64_t hidden, int64_t inter, int64_t topk,
                                 int64_t local_experts);
 
+std::vector<int64_t> fitq_moe_debug_layout(int64_t rows, int64_t hidden, int64_t inter, int64_t topk,
+                                           int64_t local_experts);
+
 void fitq_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::Tensor& topk_w,
                     const at::Tensor& ptrs, const at::Tensor& meta, const at::Tensor& units,
                     const at::Tensor& expert_map, const at::Tensor& shared_gu_sign, int64_t gu_rot_in,
@@ -36,6 +40,8 @@ TORCH_LIBRARY(_fitq_C, m) {
   m.def("fitq_code_id(str code) -> int", &fitq_code_id);
   m.def("fitq_moe_workspace_size(int max_rows, int hidden, int inter, int topk, int local_experts) -> int",
         &fitq_moe_workspace_size);
+  m.def("fitq_moe_debug_layout(int rows, int hidden, int inter, int topk, int local_experts) -> int[]",
+        &fitq_moe_debug_layout);
   m.def(
       "fitq_moe_fused(Tensor x, Tensor topk_ids, Tensor topk_w, Tensor ptrs, Tensor meta, Tensor units, "
       "Tensor expert_map, Tensor shared_gu_sign, int gu_rot_in, int inter, float swiglu_limit, "

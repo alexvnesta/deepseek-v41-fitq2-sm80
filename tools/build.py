@@ -17,7 +17,7 @@ setup(
     name="_fitq_C",
     ext_modules=[CUDAExtension(
         name="_fitq_C",
-        sources=["module.cpp", "fitq_moe.cu"],
+        sources=["module.cpp", "fitq_moe.cu", "fitq_fast.cu"],
         extra_compile_args={"cxx": ["-O3", "-std=c++20"],
                             "nvcc": ["-O3", "-std=c++20", "-lineinfo", "--ptxas-options=-v"]},
     )],
