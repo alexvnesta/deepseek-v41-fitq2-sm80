@@ -22,7 +22,10 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ref"))
-from fitq_ref import decode_syav_tiles, original_weight, rotated_weight, swiglu_limit, tiles_to_matrix, unpack_signs  # noqa
+from fitq_ref import decode_syav_tiles, had_blocks, original_weight, rotated_weight, swiglu_limit, tiles_to_matrix, unpack_signs  # noqa
+import os
+
+A8 = os.environ.get("FITQ_KERNEL", "v2") != "v1"
 
 D, I_FULL, TOPK, LIMIT = 5120, 2304, 6, 10.0
 
@@ -64,6 +67,46 @@ class RefLayer:
             out.append(original_weight(Wt, unpack_signs(si, K), t["rot_in"], unpack_signs(os_, N), t["rot_out"]))
         self.cache[local] = tuple(out)
         return self.cache[local]
+
+    def rotated(self, local: int):
+        """Stored-basis weights and signs: (Wt, sig_in, rot_in, sig_out, rot_out) for gate_up and down."""
+        key = ("rot", local)
+        if key in self.cache:
+            return self.cache[key]
+        e = self.L["experts"][local]
+        out = []
+        for proj in ("gate_up", "down"):
+            t = e[proj]
+            N, K = t["shape"]
+            lf = self.dir / self.L["file"]
+            st = self._part(lf, t["parts"]["streams"], np.uint32).reshape(N // 16, K // 16, 24)
+            sr = self._part(lf, t["parts"]["s_row"], np.float16)
+            os_ = self._part(lf, t["parts"]["out_signs"], np.uint32)
+            si = self._part(self.dir / self.m["signs_file"], self.m["signs_tensors"][t["sign_in"]]["parts"]["bits"], np.uint32)
+            q = tiles_to_matrix(decode_syav_tiles(st, t["code"]), N, K)
+            Wt = rotated_weight(q, t["unit"], sr, t["code"]).astype(np.float64)
+            out.append((Wt, unpack_signs(si, K), t["rot_in"], unpack_signs(os_, N), t["rot_out"]))
+        self.cache[key] = tuple(out)
+        return self.cache[key]
+
+    def expert_out_a8(self, x: np.ndarray, local: int, tp_rank: int, tp_size: int) -> np.ndarray:
+        """FORMAT §9.2 A8 route: whole-vector amax for gate_up input, per-rank-segment amax for down input."""
+        (Wg, sgi, rgi, sgo, rgo), (Wd, sdi, rdi, sdo, rdo) = self.rotated(local)
+        I_loc = I_FULL // tp_size
+        i0, i1 = tp_rank * I_loc, (tp_rank + 1) * I_loc
+
+        def a8(v):
+            amax = max(np.abs(v).max(), 1e-8)
+            return np.clip(np.rint(v * (127.0 / amax)), -127, 127) * (amax / 127.0)
+
+        xr = a8(had_blocks(x * sgi[None, :], rgi, axis=1))
+        rows = np.r_[i0:i1, I_FULL + i0:I_FULL + i1]
+        yt = xr @ Wg[rows].T
+        h = had_blocks(yt, rgo, axis=1) * sgo[rows][None, :]
+        a = swiglu_limit(h, LIMIT)
+        ar = a8(had_blocks(a * sdi[i0:i1][None, :], rdi, axis=1))
+        yd = ar @ Wd[:, i0:i1].T
+        return had_blocks(yd, rdo, axis=1) * sdo[None, :]
 
     def expert_out(self, x: np.ndarray, local: int, tp_rank: int, tp_size: int) -> np.ndarray:
         Wgu, Wdn = self.weights(local)
@@ -119,19 +162,27 @@ def main():
                              dtype=torch.int32, device=dev)
             out = run_kernel(ops, packed, x, ids, w, I_FULL // 2, ws).float().cpu().numpy()
             r = np.zeros((M, D))
+            r16 = np.zeros((M, D))
             for mi in range(M):
                 for k in range(TOPK):
                     gid = int(ids_np[mi, k])
                     if gid < n_fp4:
                         continue  # hot expert: Marlin's job, kernel must ignore it
-                    r[mi] += w_np[mi, k] * ref.expert_out(xf[mi:mi + 1], gid - n_fp4, rank, 2)[0]
+                    r16[mi] += w_np[mi, k] * ref.expert_out(xf[mi:mi + 1], gid - n_fp4, rank, 2)[0]
+                    if A8:
+                        r[mi] += w_np[mi, k] * ref.expert_out_a8(xf[mi:mi + 1], gid - n_fp4, rank, 2)[0]
+            if not A8:
+                r = r16
+            else:
+                tax = float(np.linalg.norm(r - r16) / max(np.linalg.norm(r16), 1e-12))
+                print(f"   A8 reference vs A16 reference (quantization tax): rel {tax:.2e}")
             rel = float(np.linalg.norm(out - r) / max(np.linalg.norm(r), 1e-12))
             cos = float((out * r).sum() / max(np.linalg.norm(out) * np.linalg.norm(r), 1e-12))
             print(f"layer {layer} (n_fp4={n_fp4}) TP2 rank {rank}: rel_err {rel:.2e}  cosine {cos:.6f}")
             results[f"L{layer}_r{rank}"] = (rel, cos)
             full_kernel += out
-            full_ref += r
-        # cross-rank sum vs full (non-TP) reference
+            full_ref += r16
+        # cross-rank sum vs full (non-TP) A16 reference
         fr = np.zeros((M, D))
         for mi in range(M):
             for k in range(TOPK):
@@ -139,7 +190,7 @@ def main():
                 if gid >= n_fp4:
                     fr[mi] += w_np[mi, k] * ref.expert_out(xf[mi:mi + 1], gid - n_fp4, 0, 1)[0]
         rel_full = float(np.linalg.norm(full_kernel - fr) / max(np.linalg.norm(fr), 1e-12))
-        print(f"layer {layer}: rank0+rank1 vs unsplit reference rel_err {rel_full:.2e}")
+        print(f"layer {layer}: rank0+rank1 vs unsplit A16 reference rel_err {rel_full:.2e}")
         results[f"L{layer}_full"] = rel_full
 
     # determinism + CUDA graph + timing on the pure layer, rank 0
@@ -175,9 +226,10 @@ def main():
         print(f"M={M:5d}: deterministic {det}  graph_replay_equal {graph_ok}  {ms:.3f} ms/layer (one TP rank)")
         results[f"M{M}"] = (det, graph_ok, ms)
 
-    ok = all(v[0] < 2e-2 and v[1] > 0.9998 for k, v in results.items() if k.endswith(("_r0", "_r1")))
-    ok &= all(v < 2e-2 for k, v in results.items() if k.endswith("_full"))
+    ok = all(v[0] < 1e-2 and v[1] > 0.9999 for k, v in results.items() if k.endswith(("_r0", "_r1")))
+    ok &= all(v < (5e-2 if A8 else 2e-2) for k, v in results.items() if k.endswith("_full"))
     ok &= all(v[0] and v[1] for k, v in results.items() if k.startswith("M"))
+    print("kernel path:", "v2 A8/dp4a" if A8 else "v1 fp32")
     print("RESULT:", "PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 

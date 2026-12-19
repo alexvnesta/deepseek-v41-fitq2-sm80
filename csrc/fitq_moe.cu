@@ -19,6 +19,8 @@
 #include <torch/extension.h>
 
 #include <cstdint>
+#include <cstdlib>
+#include <string>
 
 namespace {
 
@@ -29,7 +31,8 @@ constexpr int THREADS = 256;
 __constant__ uint32_t kSyavK[4] = {0x229C08B7u, 0x1721C301u, 0x1CBE79B1u, 0xEF93FDEDu};
 
 struct WsLayout {
-  int64_t counts, fill, total, offsets, slot_token, slot_expert, slot_of, xrot, h, y, words;
+  int64_t counts, fill, total, offsets, slot_token, slot_expert, slot_of, xrot, h, y;
+  int64_t active, xq, xs, xsum, aq, as, asum, words;
 };
 
 inline int64_t al64(int64_t n) { return (n + 63) / 64 * 64; }
@@ -39,14 +42,21 @@ WsLayout ws_layout(int64_t R, int64_t D, int64_t I, int64_t T, int64_t E) {
   int64_t o = 0;
   L.counts = o;      o += al64(E);
   L.fill = o;        o += al64(E);
-  L.total = o;       o += 64;
+  L.total = o;       o += 64;                       // [0] = total slots, [1] = number of active experts
   L.offsets = o;     o += al64(E + 1);
   L.slot_token = o;  o += al64(R * T);
   L.slot_expert = o; o += al64(R * T);
   L.slot_of = o;     o += al64(R * T);
-  L.xrot = o;        o += al64(R * D);              // fp32 rotated gate_up input per token
+  L.xrot = o;        o += al64(R * D);              // v1: fp32 rotated gate_up input per token
   L.h = o;           o += al64(R * T * 2 * I);      // fp32 gate_up output per slot; gate half reused for rotated act
   L.y = o;           o += al64((R * T * D + 1) / 2); // bf16 down output per slot
+  L.active = o;      o += al64(E);                  // v2: compacted list of experts with tokens
+  L.xq = o;          o += al64((R * D + 3) / 4);    // v2: int8 A8 gate_up input per token
+  L.xs = o;          o += al64(R);                  //     fp32 amax/127 per token
+  L.xsum = o;        o += al64(R);                  //     int32 sum of int8 activations per token
+  L.aq = o;          o += al64((R * T * I + 3) / 4); // v2: int8 A8 down input per slot
+  L.as = o;          o += al64(R * T);
+  L.asum = o;        o += al64(R * T);
   L.words = o;
   return L;
 }
@@ -62,12 +72,19 @@ __global__ void count_kernel(const int* __restrict__ ids, int MT, int Kl, const 
   if (e >= 0) atomicAdd(counts + e, 1);
 }
 
-__global__ void scan_kernel(const int* __restrict__ counts, int E, int* __restrict__ offsets, int* __restrict__ total) {
+__global__ void scan_kernel(const int* __restrict__ counts, int E, int* __restrict__ offsets, int* __restrict__ total,
+                            int* __restrict__ active) {
   if (threadIdx.x != 0 || blockIdx.x != 0) return;
-  int s = 0;
-  for (int e = 0; e < E; ++e) { offsets[e] = s; s += counts[e]; }
+  int s = 0, na = 0;
+  for (int e = 0; e < E; ++e) {
+    offsets[e] = s;
+    const int c = counts[e];
+    s += c;
+    if (c > 0) active[na++] = e;
+  }
   offsets[E] = s;
-  *total = s;
+  total[0] = s;
+  total[1] = na;
 }
 
 __global__ void scatter_kernel(const int* __restrict__ ids, int MT, int T, int Kl, const int* __restrict__ emap,
@@ -263,6 +280,249 @@ __global__ void act_rot_kernel(float* __restrict__ h, int64_t hstride, int I, co
 __device__ __forceinline__ float to_f(float v) { return v; }
 __device__ __forceinline__ float to_f(__nv_bfloat16 v) { return __bfloat162float(v); }
 
+// ================================================================ v2: A8 integer route (FORMAT §9.2 / §9.3)
+// Block reductions (blockDim multiple of 32, <= 1024).
+__device__ __forceinline__ float block_max(float v, float* red) {
+  for (int o = 16; o > 0; o >>= 1) v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, o));
+  const int w = threadIdx.x >> 5, l = threadIdx.x & 31, nw = blockDim.x >> 5;
+  __syncthreads();
+  if (l == 0) red[w] = v;
+  __syncthreads();
+  v = (l < nw) ? red[l] : 0.f;
+  for (int o = 16; o > 0; o >>= 1) v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, o));
+  return v;
+}
+__device__ __forceinline__ int block_sum(int v, int* red) {
+  for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
+  const int w = threadIdx.x >> 5, l = threadIdx.x & 31, nw = blockDim.x >> 5;
+  __syncthreads();
+  if (l == 0) red[w] = v;
+  __syncthreads();
+  v = (l < nw) ? red[l] : 0;
+  for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
+  return v;
+}
+
+// Quantize a rotated fp32 vector held in shared memory to int8 (whole-vector amax, §9.2 step 2).
+__device__ __forceinline__ void quantize_shared(const float* sv, int n, float pre, int8_t* __restrict__ q,
+                                                float* __restrict__ qs, int* __restrict__ qsum, float* redf, int* redi) {
+  float m = 0.f;
+  for (int i = threadIdx.x; i < n; i += blockDim.x) m = fmaxf(m, fabsf(sv[i] * pre));
+  const float amax = fmaxf(block_max(m, redf), 1e-8f);
+  const float s = 127.f / amax;
+  int sum = 0;
+  for (int i = threadIdx.x; i < n; i += blockDim.x) {
+    int a = __float2int_rn(sv[i] * pre * s);
+    a = max(-127, min(127, a));
+    q[i] = (int8_t)a;
+    sum += a;
+  }
+  sum = block_sum(sum, redi);
+  if (threadIdx.x == 0) { *qs = amax / 127.f; *qsum = sum; }
+}
+
+// xq[m] = A8( had_b(sigma ⊙ x[m]) / sqrt(b) ) over the whole hidden vector.
+__global__ void __launch_bounds__(1024) quant_rot_in_kernel(const __nv_bfloat16* __restrict__ x, int D,
+                                                            const uint32_t* __restrict__ sign, int b,
+                                                            int8_t* __restrict__ xq, float* __restrict__ xs,
+                                                            int* __restrict__ xsum) {
+  extern __shared__ float sv[];
+  __shared__ float redf[32];
+  __shared__ int redi[32];
+  const int m = blockIdx.x;
+  const __nv_bfloat16* xr = x + (int64_t)m * D;
+  for (int i = threadIdx.x; i < D; i += blockDim.x) {
+    float v = __bfloat162float(xr[i]);
+    if (b > 1 && sign_bit(sign, i)) v = -v;
+    sv[i] = v;
+  }
+  __syncthreads();
+  fwht_shared(sv, D, b);
+  quantize_shared(sv, D, rsqrtf((float)b), xq + (int64_t)m * D, xs + m, xsum + m, redf, redi);
+}
+
+// a = swiglu_limit(h); down input rotation; A8 per slot over this rank's share (§9.4 per-card segment amax).
+__global__ void act_rot_q_kernel(const float* __restrict__ h, int64_t hstride, int I, const int* __restrict__ total,
+                                 const int* __restrict__ slot_expert, const int64_t* __restrict__ ptrs,
+                                 const int64_t* __restrict__ meta, float limit, int8_t* __restrict__ aq,
+                                 float* __restrict__ as, int* __restrict__ asum) {
+  extern __shared__ float av[];
+  __shared__ float redf[32];
+  __shared__ int redi[32];
+  const int s = blockIdx.x;
+  if (s >= total[0]) return;
+  const int e = slot_expert[s];
+  const uint32_t* sin = reinterpret_cast<const uint32_t*>(ptrs[((int64_t)e * 2 + 1) * 4 + 2]);
+  const int b = (int)meta[((int64_t)e * 2 + 1) * 6 + 3];
+  const float* row = h + (int64_t)s * hstride;
+  for (int i = threadIdx.x; i < I; i += blockDim.x) {
+    float g = row[i], u = row[I + i];
+    if (limit > 0.f) {
+      g = fminf(g, limit);
+      u = fminf(fmaxf(u, -limit), limit);
+    }
+    float v = g / (1.f + expf(-g)) * u;
+    if (b > 1 && sign_bit(sin, i)) v = -v;
+    av[i] = v;
+  }
+  __syncthreads();
+  fwht_shared(av, I, b);
+  quantize_shared(av, I, rsqrtf((float)b), aq + (int64_t)s * I, as + s, asum + s, redf, redi);
+}
+
+// One block = one active expert x 128 output rows; 8 row-strip warps x NWK split-K warps.
+// Lane l decodes steps l and l+32 of every tile in its strip: rows l/4 and 8+l/4, columns 4*(l%4)..+3.
+// Integer inner product with signed q_s8 = q ^ 0x80 and c256' = c256 - 32768 (§9.3 implementer note).
+constexpr int TOKP = 8;
+template <int KS, int W, bool GU, int NWK>
+__global__ void __launch_bounds__(256 * NWK) expert_gemv_a8_kernel(
+    const int* __restrict__ active, const int* __restrict__ total, const int64_t* __restrict__ ptrs,
+    const int64_t* __restrict__ meta, const float* __restrict__ units, const int* __restrict__ counts,
+    const int* __restrict__ offsets, const int* __restrict__ slot_token, const int8_t* __restrict__ aq,
+    int64_t astride, const float* __restrict__ ascale, const int* __restrict__ asum, float* __restrict__ hout,
+    int64_t hstride, __nv_bfloat16* __restrict__ yout, int64_t ystride) {
+  if ((int)blockIdx.y >= total[1]) return;
+  const int e = active[blockIdx.y];
+  const int cnt = counts[e];
+  constexpr int ST = GU ? 0 : 1;
+  const int64_t* P = ptrs + ((int64_t)e * 2 + ST) * 4;
+  const int64_t* Mt = meta + ((int64_t)e * 2 + ST) * 6;
+  const uint32_t* __restrict__ streams = reinterpret_cast<const uint32_t*>(P[0]);
+  const __half* __restrict__ srow = reinterpret_cast<const __half*>(P[1]);
+  const uint32_t* __restrict__ osign = reinterpret_cast<const uint32_t*>(P[3]);
+  const int K = (int)Mt[1], N = (int)Mt[2], rot_out = (int)Mt[4];
+  const float cprime = ((float)Mt[5] - 32768.f) * (1.0f / 256.0f);  // centre - 128
+  const float unit = units[e * 2 + ST];
+  const int r0 = blockIdx.x * ROWS;
+  if (r0 >= N) return;
+  const int base = offsets[e];
+  const int KT = K / 16;
+  constexpr int B = 32 * W;
+
+  __shared__ int red[NWK][ROWS][TOKP];
+  __shared__ float Ys[TOKP][ROWS];
+  __shared__ int srcrow[TOKP];
+
+  const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
+  const int wr = warp & 7, ws = warp >> 3;
+  const int cg = lane & 3, ra = lane >> 2, rb = 8 + (lane >> 2);
+  int sA = (lane + 1) * KS - 32;
+  if (sA < 0) sA += B;
+  int sB = (lane + 33) * KS - 32;
+  const int wiA = sA >> 5, shA = sA & 31, wiA1 = (wiA + 1 == W) ? 0 : wiA + 1;
+  const int wiB = sB >> 5, shB = sB & 31, wiB1 = (wiB + 1 == W) ? 0 : wiB + 1;
+  const uint32_t kc = kSyavK[lane & 3];
+  const uint32_t* __restrict__ tw = streams + (int64_t)((r0 >> 4) + wr) * KT * W;
+
+  for (int c0 = 0; c0 < cnt; c0 += TOKP) {
+    const int nt = min(TOKP, cnt - c0);
+    if (tid < TOKP) srcrow[tid] = (tid < nt) ? (GU ? slot_token[base + c0 + tid] : base + c0 + tid) : 0;
+    __syncthreads();
+    const int8_t* arow[TOKP];
+#pragma unroll
+    for (int t = 0; t < TOKP; ++t) arow[t] = aq + (int64_t)srcrow[t] * astride + 4 * cg;
+    int accA[TOKP], accB[TOKP];
+#pragma unroll
+    for (int t = 0; t < TOKP; ++t) { accA[t] = 0; accB[t] = 0; }
+
+    for (int j = ws; j < KT; j += NWK) {
+      const uint32_t* tj = tw + j * W;
+      const uint32_t a0 = __ldg(tj + wiA), a1 = __ldg(tj + wiA1);
+      const uint32_t b0 = __ldg(tj + wiB), b1 = __ldg(tj + wiB1);
+      const uint32_t xA = __funnelshift_l(a1, a0, shA), xB = __funnelshift_l(b1, b0, shB);
+      uint32_t r1 = xA * kc;
+      const int qa = (int)(((r1 & 0x87878787u) * 0x11u + r1) ^ 0x80808080u);
+      r1 = xB * kc;
+      const int qb = (int)(((r1 & 0x87878787u) * 0x11u + r1) ^ 0x80808080u);
+#pragma unroll
+      for (int t = 0; t < TOKP; ++t) {
+        if (t < nt) {
+          const int a4 = __ldg(reinterpret_cast<const int*>(arow[t] + j * 16));
+          accA[t] = __dp4a(qa, a4, accA[t]);
+          accB[t] = __dp4a(qb, a4, accB[t]);
+        }
+      }
+    }
+#pragma unroll
+    for (int t = 0; t < TOKP; ++t) {
+      accA[t] += __shfl_xor_sync(0xffffffffu, accA[t], 1);
+      accA[t] += __shfl_xor_sync(0xffffffffu, accA[t], 2);
+      accB[t] += __shfl_xor_sync(0xffffffffu, accB[t], 1);
+      accB[t] += __shfl_xor_sync(0xffffffffu, accB[t], 2);
+    }
+    if (cg == 0) {
+#pragma unroll
+      for (int t = 0; t < TOKP; ++t) {
+        red[ws][wr * 16 + ra][t] = accA[t];
+        red[ws][wr * 16 + rb][t] = accB[t];
+      }
+    }
+    __syncthreads();
+    if (tid < ROWS) {
+      const float sr = unit * __half2float(srow[r0 + tid]);
+#pragma unroll
+      for (int t = 0; t < TOKP; ++t) {
+        float v = 0.f;
+        if (t < nt) {
+          int acc = 0;
+#pragma unroll
+          for (int w = 0; w < NWK; ++w) acc += red[w][tid][t];
+          const int src = srcrow[t];
+          v = ((float)acc - cprime * (float)asum[src]) * ascale[src] * sr;
+        }
+        Ys[t][tid] = v;
+      }
+    }
+    __syncthreads();
+    for (int hh = 1; hh < rot_out; hh <<= 1) {
+      for (int bidx = tid; bidx < TOKP * (ROWS / 2); bidx += blockDim.x) {
+        const int tt = bidx / (ROWS / 2), i = bidx % (ROWS / 2);
+        const int jj = (i / hh) * 2 * hh + (i % hh);
+        const float a = Ys[tt][jj], c = Ys[tt][jj + hh];
+        Ys[tt][jj] = a + c;
+        Ys[tt][jj + hh] = a - c;
+      }
+      __syncthreads();
+    }
+    if (tid < ROWS) {
+      const int grow = r0 + tid;
+      float sg = 1.f;
+      if (rot_out > 1) sg = (sign_bit(osign, grow) ? -1.f : 1.f) * rsqrtf((float)rot_out);
+#pragma unroll
+      for (int t = 0; t < TOKP; ++t) {
+        if (t < nt) {
+          const int64_t slot = base + c0 + t;
+          const float v = Ys[t][tid] * sg;
+          if (GU) hout[slot * hstride + grow] = v;
+          else yout[slot * ystride + grow] = __float2bfloat16(v);
+        }
+      }
+    }
+    __syncthreads();
+  }
+}
+
+template <bool GU>
+void launch_gemv_a8(int64_t code, dim3 grid, cudaStream_t st, const int* active, const int* total,
+                    const int64_t* ptrs, const int64_t* meta, const float* units, const int* counts,
+                    const int* offsets, const int* slot_token, const int8_t* aq, int64_t astride,
+                    const float* ascale, const int* asum, float* hout, int64_t hstride, __nv_bfloat16* yout,
+                    int64_t ystride) {
+  constexpr int NWK = 2;
+#define FITQ_LAUNCH_A8(KS_, W_)                                                                               \
+  expert_gemv_a8_kernel<KS_, W_, GU, NWK><<<grid, 256 * NWK, 0, st>>>(active, total, ptrs, meta, units,      \
+                                                                      counts, offsets, slot_token, aq,       \
+                                                                      astride, ascale, asum, hout, hstride,  \
+                                                                      yout, ystride)
+  switch (code) {
+    case 0: FITQ_LAUNCH_A8(8, 16); break;
+    case 1: FITQ_LAUNCH_A8(10, 20); break;
+    case 2: FITQ_LAUNCH_A8(12, 24); break;
+    default: TORCH_CHECK(false, "_fitq_C v2: unsupported code id ", code);
+  }
+#undef FITQ_LAUNCH_A8
+}
+
 template <typename WT>
 __global__ void reduce_kernel(const __nv_bfloat16* __restrict__ y, const int* __restrict__ slot_of,
                               const WT* __restrict__ w, int T, int D, __nv_bfloat16* __restrict__ out) {
@@ -294,6 +554,15 @@ void launch_gemm(int64_t code, dim3 grid, cudaStream_t st, const int64_t* ptrs, 
 }
 
 bool is_pow2(int64_t v) { return v > 0 && (v & (v - 1)) == 0; }
+
+// FITQ_KERNEL=v1 selects the fp32 reference-style path; default is the v2 A8/dp4a path.
+bool use_v1() {
+  static const bool v = [] {
+    const char* s = std::getenv("FITQ_KERNEL");
+    return s != nullptr && std::string(s) == "v1";
+  }();
+  return v;
+}
 
 }  // namespace
 
@@ -361,21 +630,40 @@ void fitq_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::T
 
   C10_CUDA_CHECK(cudaMemsetAsync(counts, 0, (size_t)(L.offsets - L.counts) * 4, st));
   const int rb = (MT + 255) / 256;
+  int* active = w32 + L.active;
   count_kernel<<<rb, 256, 0, st>>>(ids, MT, Kl, emap, counts);
-  scan_kernel<<<1, 32, 0, st>>>(counts, (int)E, offsets, total);
+  scan_kernel<<<1, 32, 0, st>>>(counts, (int)E, offsets, total, active);
   scatter_kernel<<<rb, 256, 0, st>>>(ids, MT, (int)T, Kl, emap, offsets, fill, slot_token, slot_expert, slot_of);
 
   const int b = (int)gu_rot_in;
-  rot_in_kernel<<<dim3((unsigned)(D / b), (unsigned)M), (unsigned)std::min(b, 1024), (size_t)b * 4, st>>>(
-      reinterpret_cast<const __nv_bfloat16*>(x.data_ptr()), (int)D,
-      reinterpret_cast<const uint32_t*>(shared_gu_sign.data_ptr()), b, xrot);
-
-  launch_gemm<true>(gu_code_id, dim3((unsigned)(2 * I / ROWS), (unsigned)E), st, P, Mt, U, counts, offsets,
-                    slot_token, xrot, D, hbuf, 2 * I, nullptr, 0);
-  act_rot_kernel<<<MT, 256, (size_t)I * 4, st>>>(hbuf, 2 * I, (int)I, total, slot_expert, P, Mt,
-                                                 (float)swiglu_limit);
-  launch_gemm<false>(dn_code_id, dim3((unsigned)(D / ROWS), (unsigned)E), st, P, Mt, U, counts, offsets,
-                     slot_token, hbuf, 2 * I, nullptr, 0, ybuf, D);
+  const uint32_t* gsign = reinterpret_cast<const uint32_t*>(shared_gu_sign.data_ptr());
+  const __nv_bfloat16* xb = reinterpret_cast<const __nv_bfloat16*>(x.data_ptr());
+  if (use_v1()) {
+    rot_in_kernel<<<dim3((unsigned)(D / b), (unsigned)M), (unsigned)std::min(b, 1024), (size_t)b * 4, st>>>(
+        xb, (int)D, gsign, b, xrot);
+    launch_gemm<true>(gu_code_id, dim3((unsigned)(2 * I / ROWS), (unsigned)E), st, P, Mt, U, counts, offsets,
+                      slot_token, xrot, D, hbuf, 2 * I, nullptr, 0);
+    act_rot_kernel<<<MT, 256, (size_t)I * 4, st>>>(hbuf, 2 * I, (int)I, total, slot_expert, P, Mt,
+                                                   (float)swiglu_limit);
+    launch_gemm<false>(dn_code_id, dim3((unsigned)(D / ROWS), (unsigned)E), st, P, Mt, U, counts, offsets,
+                       slot_token, hbuf, 2 * I, nullptr, 0, ybuf, D);
+  } else {
+    int8_t* xq = reinterpret_cast<int8_t*>(w32 + L.xq);
+    float* xs = reinterpret_cast<float*>(w32 + L.xs);
+    int* xsum = w32 + L.xsum;
+    int8_t* aq = reinterpret_cast<int8_t*>(w32 + L.aq);
+    float* as = reinterpret_cast<float*>(w32 + L.as);
+    int* asum = w32 + L.asum;
+    const unsigned ny = (unsigned)std::min<int64_t>(E, MT);  // upper bound on active experts
+    TORCH_CHECK(D * 4 <= 96 * 1024, "_fitq_C v2: hidden too large for quant_rot_in shared memory");
+    quant_rot_in_kernel<<<(unsigned)M, 1024, (size_t)D * 4, st>>>(xb, (int)D, gsign, b, xq, xs, xsum);
+    launch_gemv_a8<true>(gu_code_id, dim3((unsigned)(2 * I / ROWS), ny), st, active, total, P, Mt, U, counts,
+                         offsets, slot_token, xq, D, xs, xsum, hbuf, 2 * I, nullptr, 0);
+    act_rot_q_kernel<<<MT, 256, (size_t)I * 4, st>>>(hbuf, 2 * I, (int)I, total, slot_expert, P, Mt,
+                                                     (float)swiglu_limit, aq, as, asum);
+    launch_gemv_a8<false>(dn_code_id, dim3((unsigned)(D / ROWS), ny), st, active, total, P, Mt, U, counts,
+                          offsets, slot_token, aq, I, as, asum, nullptr, 0, ybuf, D);
+  }
 
   __nv_bfloat16* o = reinterpret_cast<__nv_bfloat16*>(out.data_ptr());
   if (topk_w.scalar_type() == at::kFloat)
