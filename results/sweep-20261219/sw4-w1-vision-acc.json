@@ -1,0 +1,177 @@
+{
+  "label": "sw4-w1-vision-acc",
+  "started_utc": "2026-12-20T07:38:02Z",
+  "url": "http://127.0.0.1:18141",
+  "accuracy_url": "http://127.0.0.1:8012",
+  "model": "deepseek-v4.1-flash",
+  "salt": "sw4-w1-vision-acc-1797752282",
+  "image_px": [
+    1024,
+    1024
+  ],
+  "gpu_idle_before": {
+    "0": {
+      "samples": 4,
+      "used_mib_min": 80105,
+      "used_mib_peak": 80105,
+      "free_mib_min": 1815
+    },
+    "1": {
+      "samples": 4,
+      "used_mib_min": 80693,
+      "used_mib_peak": 80693,
+      "free_mib_min": 1227
+    }
+  },
+  "accuracy": [
+    {
+      "task": "table_read",
+      "effort": "none",
+      "temperature": 0.0,
+      "url": "http://127.0.0.1:8012",
+      "correct": true,
+      "fields": {
+        "batch": true,
+        "units": true,
+        "largest": true
+      },
+      "gold": {
+        "batch": "3HA5-6788",
+        "units": 7955,
+        "largest": "TUNDRA"
+      },
+      "got": {
+        "batch": "3HA5-6788",
+        "units": 7955,
+        "largest": "TUNDRA"
+      },
+      "error": null,
+      "request_bytes": 27896,
+      "finish_reason": "stop",
+      "prompt_tokens": 727,
+      "completion_tokens": 28,
+      "cached_tokens": 0,
+      "ttft_s": 0.282,
+      "total_s": 0.407,
+      "decode_tok_s": null,
+      "reply": "{\"batch\": \"3HA5-6788\", \"units\": 7955, \"largest\": \"TUNDRA\"}"
+    },
+    {
+      "task": "chart_read",
+      "effort": "none",
+      "temperature": 0.0,
+      "url": "http://127.0.0.1:8012",
+      "correct": true,
+      "fields": {
+        "tallest": true,
+        "tallest_value": true,
+        "shortest": true
+      },
+      "gold": {
+        "tallest": "FQL",
+        "tallest_value": 84,
+        "shortest": "HOK"
+      },
+      "got": {
+        "tallest": "FQL",
+        "tallest_value": 84,
+        "shortest": "HOK"
+      },
+      "error": null,
+      "request_bytes": 32132,
+      "finish_reason": "stop",
+      "prompt_tokens": 732,
+      "completion_tokens": 22,
+      "cached_tokens": 0,
+      "ttft_s": 0.272,
+      "total_s": 0.38,
+      "decode_tok_s": null,
+      "reply": "{\"tallest\":\"FQL\",\"tallest_value\":84,\"shortest\":\"HOK\"}"
+    },
+    {
+      "task": "shape_count",
+      "effort": "none",
+      "temperature": 0.0,
+      "url": "http://127.0.0.1:8012",
+      "correct": true,
+      "fields": {
+        "red_squares": true,
+        "blue_circles": true,
+        "green_triangles": true,
+        "yellow_squares": true
+      },
+      "gold": {
+        "red_squares": 2,
+        "blue_circles": 4,
+        "green_triangles": 5,
+        "yellow_squares": 1
+      },
+      "got": {
+        "red_squares": 2,
+        "blue_circles": 4,
+        "green_triangles": 5,
+        "yellow_squares": 1
+      },
+      "error": null,
+      "request_bytes": 19618,
+      "finish_reason": "stop",
+      "prompt_tokens": 703,
+      "completion_tokens": 35,
+      "cached_tokens": 0,
+      "ttft_s": 0.266,
+      "total_s": 0.374,
+      "decode_tok_s": null,
+      "reply": "{\"red_squares\": 2, \"blue_circles\": 4, \"green_triangles\": 5, \"yellow_squares\": 1}"
+    },
+    {
+      "task": "two_image_compare",
+      "effort": "none",
+      "temperature": 0.0,
+      "url": "http://127.0.0.1:8012",
+      "correct": true,
+      "fields": {
+        "larger_site": true,
+        "difference": true
+      },
+      "gold": {
+        "larger_site": "BRAVO",
+        "difference": 3378
+      },
+      "got": {
+        "larger_site": "SITE BRAVO",
+        "difference": 3378
+      },
+      "error": null,
+      "request_bytes": 35477,
+      "finish_reason": "stop",
+      "prompt_tokens": 1371,
+      "completion_tokens": 20,
+      "cached_tokens": 0,
+      "ttft_s": 0.477,
+      "total_s": 0.545,
+      "decode_tok_s": null,
+      "reply": "{\"larger_site\": \"SITE BRAVO\", \"difference\": 3378}"
+    }
+  ],
+  "accuracy_summary": {
+    "tasks_correct": 4,
+    "tasks": 4,
+    "fields_correct": 12,
+    "fields": 12
+  },
+  "gpu_whole_run": {
+    "0": {
+      "samples": 12,
+      "used_mib_min": 80105,
+      "used_mib_peak": 80105,
+      "free_mib_min": 1815
+    },
+    "1": {
+      "samples": 12,
+      "used_mib_min": 80693,
+      "used_mib_peak": 80693,
+      "free_mib_min": 1227
+    }
+  },
+  "finished_utc": "2026-12-20T07:38:05Z"
+}

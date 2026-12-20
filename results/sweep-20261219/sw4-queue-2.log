@@ -1,0 +1,132 @@
+07:24:16 [queue-2] image b1b439d33025; overrides backup of queue 1: ../../scripts/deepseek_hosted_fitq.env.bak-pre-sw4-20261220T070816Z
+07:24:16 [queue-2] stopping deepseek-hosted.service for the GPU checks
+07:24:23 [gpu-wo-a] start (GPUs 0)
+07:24:51 [gpu-wo-a] rc=1: FAIL
+apps left on the GPUs: ''
+07:24:51 GPU-TESTS-DONE
+07:24:51 [queue-2] GPU check wo_a: FAIL
+07:24:51 [sw4-w1-verify] window start; overrides: sweep-envs/sw4-w1-verify.env
+07:24:51 [sw4-w1-verify] stopping deepseek-hosted.service
+07:24:52 [sw4-w1-verify] starting deepseek-hosted.service
+07:29:48 [sw4-w1-verify] engine healthy after 296 s
+07:29:48 [sw4-w1-verify] router healthy
+07:29:48 [sw4-w1-verify] window done (bench skipped)
+07:29:48 [queue-2] WINDOW sw4-w1-verify rc=0
+[sw4-w1v-a] code:30     prompt=29446 cached=0 chars/tok=3.81 ttft=7.209s prefill=4084.9 tok/s engine_prefill=4143.3 tok/s queue=0.0184 engram_rd=65770.5 iops/286.73 MB/s l3_wr=3.4 MB/s cpu=4.0 cores gpu=[57.9, 51.1] foreign_gen=0
+[sw4-w1v] spec solo: {"num_drafts": 730.0, "num_draft_tokens": 3650.0, "num_accepted_tokens": 1572.0, "tokens_per_step": 3.153, "acceptance_rate": 0.4307, "per_position_acceptance": [0.7425, 0.511, 0.3726, 0.2945, 0.2329], "pooled_decode_tok_s": 171.9, "foreign_token_share": 0.002, "ms_per_step": 18.31}
+[sw4-w1v] spec greedy: {"num_drafts": 1319.0, "num_draft_tokens": 6595.0, "num_accepted_tokens": 3267.0, "tokens_per_step": 3.477, "acceptance_rate": 0.4954, "per_position_acceptance": [0.7786, 0.5823, 0.4556, 0.3654, 0.2949], "pooled_decode_tok_s": 206.6, "foreign_token_share": 0.002, "ms_per_step": 16.8}
+[sw4-w1v] c=4: {"agg_tok_s": 453.9, "mean_per_req_tok_s": 124.0, "wall_s": 4.51}
+2
+[sw4-w1v-b] code:30     prompt=29446 cached=0 chars/tok=3.81 ttft=4.999s prefill=5889.9 tok/s engine_prefill=5984.7 tok/s queue=0.0149 engram_rd=59.9 iops/0.26 MB/s l3_wr=4.89 MB/s cpu=3.68 cores gpu=[64.0, 64.0] foreign_gen=0
+      2 shared global top-k verify: compared tables=73020 (graph replays included) traced computed/reused=1065/3930 mismatches=0
+      2 shared global top-k verify: compared tables=70140 (graph replays included) traced computed/reused=1009/3720 mismatches=0
+      2 shared global top-k verify: compared tables=690 (graph replays included) traced computed/reused=183/690 mismatches=0
+      2 shared global top-k verify: compared tables=53700 (graph replays included) traced computed/reused=969/3570 mismatches=0
+      2 shared global top-k verify: compared tables=33990 (graph replays included) traced computed/reused=945/3480 mismatches=0
+      2 shared global top-k verify: compared tables=2250 (graph replays included) traced computed/reused=673/2460 mismatches=0
+      2 shared global top-k verify: compared tables=2220 (graph replays included) traced computed/reused=665/2430 mismatches=0
+      2 shared global top-k verify: compared tables=12480 (graph replays included) traced computed/reused=921/3390 mismatches=0
+      2 shared global top-k verify: compared tables=0 (graph replays included) traced computed/reused=1/0 mismatches=0
+      2 Engram decode-path staging (E1) on: one native call for steps under 64 tokens, pooled probe from 64 rows
+      2 DSV4.1 vision offload: prefetch verified passes=2 stages=72 mismatches=0
+      2 DSV4.1 vision offload: prefetch enabled: two device buffers, 45.0 + 25.0 MiB (stage i in buffer i % 2), one copy per stage on a dedicated stream; verify passes=2.
+      1 Engram fast staging (verification finished): steps=499 rows=633599 read-ahead hit/miss=518952/0 jobs=56 cancelled=0 sync rows=114647 (not cached 52145) host 7.716 ms/step verified steps=500 rows=633599 mismatches=0; steps under 64 tokens=469 (one-call 470) host 2.771 ms/step
+      1 Engram fast staging (verification finished): steps=499 rows=512377 read-ahead hit/miss=401779/0 jobs=56 cancelled=0 sync rows=110598 (not cached 34885) host 6.572 ms/step verified steps=500 rows=512377 mismatches=0; steps under 64 tokens=469 (one-call 470) host 2.712 ms/step
+      1 DSV4.1 vision offload: prefetch active on cuda:1: device buffers 45.0 + 25.0 MiB, allocated for each pass and dropped after its last stage.
+      1 DSV4.1 vision offload: prefetch active on cuda:0: device buffers 45.0 + 25.0 MiB, allocated for each pass and dropped after its last stage.
+      1 DSV4.1 Ampere all-reduce: rank 1 of 2 runs the one-shot Lamport protocol (VLLM_DSV41_AMPERE_ONE_SHOT_TP2=1).
+      1 DSV4.1 Ampere all-reduce: rank 0 of 2 runs the one-shot Lamport protocol (VLLM_DSV41_AMPERE_ONE_SHOT_TP2=1).
+07:31:04 [queue-2] verify gates: E1 finished=2 bad=0 disabled=0 | S3 ok-lines=16 bad=0 | V1 ok=2 bad=0 | S4 one-shot ranks=2 | log errors=0
+07:31:04 [sw4-w1] window start; overrides: sweep-envs/sw4-w1.env
+07:31:04 [sw4-w1] stopping deepseek-hosted.service
+07:31:11 [sw4-w1] starting deepseek-hosted.service
+07:34:13 [sw4-w1] engine healthy after 182 s
+07:34:13 [sw4-w1] router healthy
+07:34:14 [sw4-w1] window done (bench skipped)
+07:34:14 [queue-2] WINDOW sw4-w1 rc=0
+Memory after warmup: 3.31 GiB free, 0.0 GiB committed to the KV cache, 0.72 GiB kept for transient activations (0.66 GiB allocated at peak, 0.96 GiB of torch reservation growth); 14617 KV cache blocks
+Memory after warmup: 3.33 GiB free, 0.0 GiB committed to the KV cache, 0.72 GiB kept for transient activations (0.66 GiB allocated at peak, 0.96 GiB of torch reservation growth); 14796 KV cache blocks
+07:34:14 [queue-2] sw4-w1 GPU KV tokens: 1538611
+07:34:14 [sw4-w1] measure start: decode,prefill,vision,accuracy; image vllm-dsv41-fitq:0.35.0-sm80-vo1-sw4
+[sw4-w1-run1] spec solo: {"num_drafts": 2047.0, "num_draft_tokens": 10235.0, "num_accepted_tokens": 4864.0, "tokens_per_step": 3.376, "acceptance_rate": 0.4752, "per_position_acceptance": [0.7621, 0.5686, 0.4392, 0.3425, 0.2638], "pooled_decode_tok_s": 205.7, "foreign_token_share": 0.003, "ms_per_step": 16.37}
+[sw4-w1-run1] spec greedy: {"num_drafts": 1363.0, "num_draft_tokens": 6815.0, "num_accepted_tokens": 3240.0, "tokens_per_step": 3.377, "acceptance_rate": 0.4754, "per_position_acceptance": [0.7506, 0.5649, 0.4299, 0.347, 0.2847], "pooled_decode_tok_s": 211.5, "foreign_token_share": 0.002, "ms_per_step": 15.93}
+[sw4-w1-run1] c=4: {"agg_tok_s": 421.9, "mean_per_req_tok_s": 118.9, "wall_s": 4.85}
+[sw4-w1] decode: kept results/sw4-w1-bench-run1.json (max foreign_token_share 0.003)
+[sw4-w1] c=4 rep 1: {"agg_tok_s": 511.6, "sum_stream_decode_tok_s": 541.2, "wall_s": 6.26, "completion_tokens": 3200, "tokens_per_step": 3.629, "ms_per_draft_row": 26.82, "foreign_token_share": 0.002}
+[sw4-w1] c=4 rep 2: {"agg_tok_s": 481.1, "sum_stream_decode_tok_s": 508.1, "wall_s": 6.65, "completion_tokens": 3200, "tokens_per_step": 3.415, "ms_per_draft_row": 26.85, "foreign_token_share": 0.002}
+[sw4-w1] c=4 rep 3: {"agg_tok_s": 506.5, "sum_stream_decode_tok_s": 530.9, "wall_s": 6.32, "completion_tokens": 3200, "tokens_per_step": 3.622, "ms_per_draft_row": 27.26, "foreign_token_share": 0.002}
+[sw4-w1] c=4 rep 4: {"agg_tok_s": 497.2, "sum_stream_decode_tok_s": 535.5, "wall_s": 6.44, "completion_tokens": 3200, "tokens_per_step": 3.536, "ms_per_draft_row": 26.37, "foreign_token_share": 0.002}
+[sw4-w1] c=4 median over 4 reps (4 clean): agg=501.85 tok/s, sum of stream decode rates=533.2 tok/s, 26.84 ms per draft row
+[sw4-w1-fresh] code:30     prompt=29406 cached=0 chars/tok=3.61 ttft=5.092s prefill=5774.4 tok/s engine_prefill=5881.3 tok/s queue=0.0214 engram_rd=115882.4 iops/506.33 MB/s l3_wr=4.12 MB/s cpu=4.55 cores gpu=[60.3, 60.2] foreign_gen=0
+[sw4-w1-fresh] code:150    prompt=149356 cached=0 chars/tok=3.77 ttft=26.101s prefill=5722.2 tok/s engine_prefill=5822.3 tok/s queue=0.1045 engram_rd=100857.2 iops/444.88 MB/s l3_wr=5.98 MB/s cpu=5.15 cores gpu=[88.9, 88.6] foreign_gen=0
+[sw4-w1-hot] code:30     prompt=29405 cached=0 chars/tok=3.61 ttft=4.925s prefill=5970.1 tok/s engine_prefill=6061.1 tok/s queue=0.0194 engram_rd=55.7 iops/0.25 MB/s l3_wr=4.8 MB/s cpu=3.7 cores gpu=[64.7, 63.0] foreign_gen=0
+[sw4-w1-hot] code:150    prompt=149355 cached=0 chars/tok=3.77 ttft=26.136s prefill=5714.5 tok/s engine_prefill=5801.4 tok/s queue=0.0892 engram_rd=8.1 iops/0.04 MB/s l3_wr=6.73 MB/s cpu=4.42 cores gpu=[88.2, 90.6] foreign_gen=0
+[sw4-w1-hot2] code:30     prompt=29406 cached=0 chars/tok=3.61 ttft=4.937s prefill=5956.5 tok/s engine_prefill=6041.7 tok/s queue=0.0193 engram_rd=55.8 iops/0.25 MB/s l3_wr=4.59 MB/s cpu=3.78 cores gpu=[64.2, 65.7] foreign_gen=0
+[sw4-w1-hot2] code:150    prompt=149356 cached=0 chars/tok=3.77 ttft=25.932s prefill=5759.5 tok/s engine_prefill=5855.9 tok/s queue=0.1339 engram_rd=7.1 iops/0.03 MB/s l3_wr=6.15 MB/s cpu=4.41 cores gpu=[89.4, 90.8] foreign_gen=0
+[sw4-w1-vision-lat1] latency 1 image(s): ttft=0.5s prompt=684 image_tokens=653 cached=0 decode=241.6 tok/s out=102 total=0.918s other_in_flight=0 gpu={'0': {'samples': 3, 'used_mib_min': 80105, 'used_mib_peak': 80105, 'free_mib_min': 1815}, '1': {'samples': 3, 'used_mib_min': 80693, 'used_mib_peak': 80693, 'free_mib_min': 1227}} error=None
+[sw4-w1-vision-lat1] latency 4 image(s): ttft=0.881s prompt=2643 image_tokens=2612 cached=0 decode=238.3 tok/s out=220 total=1.801s other_in_flight=0 gpu={'0': {'samples': 7, 'used_mib_min': 80105, 'used_mib_peak': 80105, 'free_mib_min': 1815}, '1': {'samples': 7, 'used_mib_min': 80693, 'used_mib_peak': 80693, 'free_mib_min': 1227}} error=None
+[sw4-w1-vision-lat1] latency 8 image(s): ttft=1.68s prompt=5255 image_tokens=5224 cached=0 decode=251.8 tok/s out=220 total=2.55s other_in_flight=0 gpu={'0': {'samples': 10, 'used_mib_min': 80105, 'used_mib_peak': 80105, 'free_mib_min': 1815}, '1': {'samples': 10, 'used_mib_min': 80693, 'used_mib_peak': 80693, 'free_mib_min': 1227}} error=None
+[sw4-w1-vision-lat1] saved results/sw4-w1-vision-lat1.json
+[sw4-w1-vision-lat2] latency 1 image(s): ttft=0.241s prompt=684 image_tokens=653 cached=0 decode=224.7 tok/s out=151 total=0.908s other_in_flight=0 gpu={'0': {'samples': 3, 'used_mib_min': 80105, 'used_mib_peak': 80105, 'free_mib_min': 1815}, '1': {'samples': 3, 'used_mib_min': 80693, 'used_mib_peak': 80693, 'free_mib_min': 1227}} error=None
+[sw4-w1-vision-lat2] latency 4 image(s): ttft=0.848s prompt=2643 image_tokens=2612 cached=0 decode=227.6 tok/s out=220 total=1.81s other_in_flight=0 gpu={'0': {'samples': 7, 'used_mib_min': 80105, 'used_mib_peak': 80105, 'free_mib_min': 1815}, '1': {'samples': 7, 'used_mib_min': 80693, 'used_mib_peak': 80693, 'free_mib_min': 1227}} error=None
+[sw4-w1-vision-lat2] latency 8 image(s): ttft=1.687s prompt=5255 image_tokens=5224 cached=0 decode=234.0 tok/s out=220 total=2.623s other_in_flight=0 gpu={'0': {'samples': 11, 'used_mib_min': 80105, 'used_mib_peak': 80105, 'free_mib_min': 1815}, '1': {'samples': 11, 'used_mib_min': 80693, 'used_mib_peak': 80693, 'free_mib_min': 1227}} error=None
+[sw4-w1-vision-lat2] saved results/sw4-w1-vision-lat2.json
+[sw4-w1-vision-lat3] latency 1 image(s): ttft=0.242s prompt=684 image_tokens=653 cached=0 decode=217.0 tok/s out=144 total=0.901s other_in_flight=0 gpu={'0': {'samples': 3, 'used_mib_min': 80105, 'used_mib_peak': 80105, 'free_mib_min': 1815}, '1': {'samples': 3, 'used_mib_min': 80693, 'used_mib_peak': 80693, 'free_mib_min': 1227}} error=None
+[sw4-w1-vision-lat3] latency 4 image(s): ttft=0.864s prompt=2643 image_tokens=2612 cached=0 decode=227.6 tok/s out=220 total=1.827s other_in_flight=0 gpu={'0': {'samples': 7, 'used_mib_min': 80105, 'used_mib_peak': 80105, 'free_mib_min': 1815}, '1': {'samples': 7, 'used_mib_min': 80693, 'used_mib_peak': 80693, 'free_mib_min': 1227}} error=None
+[sw4-w1-vision-lat3] latency 8 image(s): ttft=1.677s prompt=5255 image_tokens=5224 cached=0 decode=230.4 tok/s out=220 total=2.628s other_in_flight=0 gpu={'0': {'samples': 11, 'used_mib_min': 80105, 'used_mib_peak': 80105, 'free_mib_min': 1815}, '1': {'samples': 11, 'used_mib_min': 80693, 'used_mib_peak': 80693, 'free_mib_min': 1227}} error=None
+[sw4-w1-vision-lat3] saved results/sw4-w1-vision-lat3.json
+[sw4-w1-vision-acc] accuracy table_read effort=none T=0: PASS fields={'batch': True, 'units': True, 'largest': True} gold={'batch': '3HA5-6788', 'units': 7955, 'largest': 'TUNDRA'} got={'batch': '3HA5-6788', 'units': 7955, 'largest': 'TUNDRA'} ttft=0.282s error=None
+[sw4-w1-vision-acc] accuracy chart_read effort=none T=0: PASS fields={'tallest': True, 'tallest_value': True, 'shortest': True} gold={'tallest': 'FQL', 'tallest_value': 84, 'shortest': 'HOK'} got={'tallest': 'FQL', 'tallest_value': 84, 'shortest': 'HOK'} ttft=0.272s error=None
+[sw4-w1-vision-acc] accuracy shape_count effort=none T=0: PASS fields={'red_squares': True, 'blue_circles': True, 'green_triangles': True, 'yellow_squares': True} gold={'red_squares': 2, 'blue_circles': 4, 'green_triangles': 5, 'yellow_squares': 1} got={'red_squares': 2, 'blue_circles': 4, 'green_triangles': 5, 'yellow_squares': 1} ttft=0.266s error=None
+[sw4-w1-vision-acc] accuracy two_image_compare effort=none T=0: PASS fields={'larger_site': True, 'difference': True} gold={'larger_site': 'BRAVO', 'difference': 3378} got={'larger_site': 'SITE BRAVO', 'difference': 3378} ttft=0.477s error=None
+[sw4-w1-vision-acc] accuracy: {'tasks_correct': 4, 'tasks': 4, 'fields_correct': 12, 'fields': 12}
+[sw4-w1-vision-acc] saved results/sw4-w1-vision-acc.json
+[sw4-w1] log errors: 0
+[sw4-w1] engine 200 router 200
+07:38:05 [sw4-w1] MEASURE-DONE
+Engram fast staging (progress): steps=4000 rows=815319 read-ahead hit/miss=0/0 jobs=0 cancelled=0 sync rows=815319 (not cached 296784) host 0.957 ms/step verified steps=0 rows=0 mismatches=0; steps under 64 tokens=3991 (one-call 3991) host 0.932 ms/step
+Engram fast staging (progress): steps=4000 rows=821126 read-ahead hit/miss=0/0 jobs=0 cancelled=0 sync rows=821126 (not cached 467371) host 1.055 ms/step verified steps=0 rows=0 mismatches=0; steps under 64 tokens=3991 (one-call 3991) host 1.030 ms/step
+07:38:05 [sw4-w1b] window start; overrides: sweep-envs/sw4-w1b.env
+07:38:05 [sw4-w1b] stopping deepseek-hosted.service
+07:38:21 [sw4-w1b] starting deepseek-hosted.service
+07:42:43 [sw4-w1b] engine healthy after 262 s
+07:42:43 [sw4-w1b] router healthy
+07:42:43 [sw4-w1b] window done (bench skipped)
+07:42:43 [queue-2] WINDOW sw4-w1b rc=0
+Memory after warmup: 3.31 GiB free, 0.0 GiB committed to the KV cache, 0.72 GiB kept for transient activations (0.66 GiB allocated at peak, 0.96 GiB of torch reservation growth); 14617 KV cache blocks
+Memory after warmup: 3.33 GiB free, 0.0 GiB committed to the KV cache, 0.72 GiB kept for transient activations (0.66 GiB allocated at peak, 0.96 GiB of torch reservation growth); 14796 KV cache blocks
+07:42:43 [queue-2] sw4-w1b GPU KV tokens: 1538611
+07:42:43 [sw4-w1b] measure start: decode,prefill,vision; image vllm-dsv41-fitq:0.35.0-sm80-vo1-sw4
+[sw4-w1b-run1] spec solo: {"num_drafts": 2150.0, "num_draft_tokens": 10750.0, "num_accepted_tokens": 4755.0, "tokens_per_step": 3.212, "acceptance_rate": 0.4423, "per_position_acceptance": [0.7191, 0.5307, 0.3912, 0.3149, 0.2558], "pooled_decode_tok_s": 195.5, "foreign_token_share": 0.002, "ms_per_step": 16.4}
+[sw4-w1b-run1] spec greedy: {"num_drafts": 1364.0, "num_draft_tokens": 6820.0, "num_accepted_tokens": 3223.0, "tokens_per_step": 3.363, "acceptance_rate": 0.4726, "per_position_acceptance": [0.7551, 0.574, 0.4355, 0.3299, 0.2683], "pooled_decode_tok_s": 208.6, "foreign_token_share": 0.002, "ms_per_step": 16.09}
+[sw4-w1b-run1] c=4: {"agg_tok_s": 468.0, "mean_per_req_tok_s": 127.1, "wall_s": 4.38}
+[sw4-w1b] decode: kept results/sw4-w1b-bench-run1.json (max foreign_token_share 0.002)
+[sw4-w1b] c=4 rep 1: {"agg_tok_s": 497.0, "sum_stream_decode_tok_s": 526.0, "wall_s": 6.44, "completion_tokens": 3200, "tokens_per_step": 3.554, "ms_per_draft_row": 27.01, "foreign_token_share": 0.003}
+[sw4-w1b] c=4 rep 2: {"agg_tok_s": 504.0, "sum_stream_decode_tok_s": 533.2, "wall_s": 6.35, "completion_tokens": 3200, "tokens_per_step": 3.607, "ms_per_draft_row": 27.02, "foreign_token_share": 0.003}
+[sw4-w1b] c=4 rep 3: {"agg_tok_s": 497.0, "sum_stream_decode_tok_s": 528.8, "wall_s": 6.44, "completion_tokens": 3200, "tokens_per_step": 3.571, "ms_per_draft_row": 26.96, "foreign_token_share": 0.003}
+[sw4-w1b] c=4 rep 4: {"agg_tok_s": 514.5, "sum_stream_decode_tok_s": 537.6, "wall_s": 6.22, "completion_tokens": 3200, "tokens_per_step": 3.589, "ms_per_draft_row": 26.62, "foreign_token_share": 0.004}
+[sw4-w1b] c=4 median over 4 reps (4 clean): agg=500.5 tok/s, sum of stream decode rates=531.0 tok/s, 26.98 ms per draft row
+[sw4-w1b-fresh] code:30     prompt=29923 cached=0 chars/tok=3.82 ttft=5.182s prefill=5774.7 tok/s engine_prefill=5880.7 tok/s queue=0.0219 engram_rd=92020.9 iops/403.46 MB/s l3_wr=4.57 MB/s cpu=4.34 cores gpu=[64.5, 64.0] foreign_gen=0
+[sw4-w1b-fresh] code:150    prompt=149843 cached=0 chars/tok=3.9 ttft=26.837s prefill=5583.6 tok/s engine_prefill=5795.8 tok/s queue=0.0973 engram_rd=92068.7 iops/407.95 MB/s l3_wr=6.24 MB/s cpu=5.02 cores gpu=[85.1, 85.0] foreign_gen=0
+[sw4-w1b-hot] code:30     prompt=29922 cached=0 chars/tok=3.82 ttft=5.102s prefill=5864.7 tok/s engine_prefill=5963.2 tok/s queue=0.0197 engram_rd=58.2 iops/0.25 MB/s l3_wr=4.91 MB/s cpu=3.72 cores gpu=[64.0, 68.7] foreign_gen=0
+[sw4-w1b-hot] code:150    prompt=149842 cached=0 chars/tok=3.9 ttft=26.262s prefill=5705.8 tok/s engine_prefill=5780.3 tok/s queue=0.0847 engram_rd=8.1 iops/0.04 MB/s l3_wr=6.46 MB/s cpu=4.34 cores gpu=[88.2, 88.3] foreign_gen=0
+[sw4-w1b-hot2] code:30     prompt=29923 cached=0 chars/tok=3.82 ttft=5.061s prefill=5913.0 tok/s engine_prefill=5991.2 tok/s queue=0.017 engram_rd=49.8 iops/0.22 MB/s l3_wr=6.61 MB/s cpu=3.81 cores gpu=[64.2, 64.0] foreign_gen=0
+[sw4-w1b-hot2] code:150    prompt=149843 cached=0 chars/tok=3.9 ttft=26.144s prefill=5731.5 tok/s engine_prefill=5797.7 tok/s queue=0.0749 engram_rd=7.5 iops/0.03 MB/s l3_wr=6.7 MB/s cpu=4.46 cores gpu=[89.0, 89.0] foreign_gen=0
+[sw4-w1b-vision-lat1] latency 1 image(s): ttft=0.467s prompt=684 image_tokens=653 cached=0 decode=238.8 tok/s out=90 total=0.839s other_in_flight=0 gpu={'0': {'samples': 3, 'used_mib_min': 79823, 'used_mib_peak': 79823, 'free_mib_min': 2097}, '1': {'samples': 3, 'used_mib_min': 80465, 'used_mib_peak': 80465, 'free_mib_min': 1455}} error=None
+[sw4-w1b-vision-lat1] latency 4 image(s): ttft=0.928s prompt=2643 image_tokens=2612 cached=0 decode=237.2 tok/s out=220 total=1.851s other_in_flight=0 gpu={'0': {'samples': 7, 'used_mib_min': 79823, 'used_mib_peak': 79823, 'free_mib_min': 2097}, '1': {'samples': 7, 'used_mib_min': 80465, 'used_mib_peak': 80465, 'free_mib_min': 1455}} error=None
+[sw4-w1b-vision-lat1] latency 8 image(s): ttft=1.783s prompt=5255 image_tokens=5224 cached=0 decode=220.7 tok/s out=220 total=2.775s other_in_flight=0 gpu={'0': {'samples': 11, 'used_mib_min': 79823, 'used_mib_peak': 79823, 'free_mib_min': 2097}, '1': {'samples': 11, 'used_mib_min': 80465, 'used_mib_peak': 80465, 'free_mib_min': 1455}} error=None
+[sw4-w1b-vision-lat1] saved results/sw4-w1b-vision-lat1.json
+[sw4-w1b-vision-lat2] latency 1 image(s): ttft=0.253s prompt=684 image_tokens=653 cached=0 decode=202.2 tok/s out=72 total=0.604s other_in_flight=0 gpu={'0': {'samples': 2, 'used_mib_min': 79823, 'used_mib_peak': 79823, 'free_mib_min': 2097}, '1': {'samples': 2, 'used_mib_min': 80465, 'used_mib_peak': 80465, 'free_mib_min': 1455}} error=None
+[sw4-w1b-vision-lat2] latency 4 image(s): ttft=0.903s prompt=2643 image_tokens=2612 cached=0 decode=239.2 tok/s out=220 total=1.818s other_in_flight=0 gpu={'0': {'samples': 7, 'used_mib_min': 79823, 'used_mib_peak': 79823, 'free_mib_min': 2097}, '1': {'samples': 7, 'used_mib_min': 80465, 'used_mib_peak': 80465, 'free_mib_min': 1455}} error=None
+[sw4-w1b-vision-lat2] latency 8 image(s): ttft=1.772s prompt=5255 image_tokens=5224 cached=0 decode=216.5 tok/s out=220 total=2.784s other_in_flight=0 gpu={'0': {'samples': 11, 'used_mib_min': 79823, 'used_mib_peak': 79823, 'free_mib_min': 2097}, '1': {'samples': 11, 'used_mib_min': 80465, 'used_mib_peak': 80465, 'free_mib_min': 1455}} error=None
+[sw4-w1b-vision-lat2] saved results/sw4-w1b-vision-lat2.json
+[sw4-w1b-vision-lat3] latency 1 image(s): ttft=0.256s prompt=684 image_tokens=653 cached=0 decode=212.0 tok/s out=145 total=0.936s other_in_flight=0 gpu={'0': {'samples': 3, 'used_mib_min': 79823, 'used_mib_peak': 79823, 'free_mib_min': 2097}, '1': {'samples': 3, 'used_mib_min': 80465, 'used_mib_peak': 80465, 'free_mib_min': 1455}} error=None
+[sw4-w1b-vision-lat3] latency 4 image(s): ttft=0.91s prompt=2643 image_tokens=2612 cached=0 decode=235.0 tok/s out=220 total=1.842s other_in_flight=0 gpu={'0': {'samples': 7, 'used_mib_min': 79823, 'used_mib_peak': 79823, 'free_mib_min': 2097}, '1': {'samples': 7, 'used_mib_min': 80465, 'used_mib_peak': 80465, 'free_mib_min': 1455}} error=None
+[sw4-w1b-vision-lat3] latency 8 image(s): ttft=1.762s prompt=5255 image_tokens=5224 cached=0 decode=243.9 tok/s out=220 total=2.66s other_in_flight=0 gpu={'0': {'samples': 10, 'used_mib_min': 79823, 'used_mib_peak': 79823, 'free_mib_min': 2097}, '1': {'samples': 10, 'used_mib_min': 80465, 'used_mib_peak': 80465, 'free_mib_min': 1455}} error=None
+[sw4-w1b-vision-lat3] saved results/sw4-w1b-vision-lat3.json
+[sw4-w1b] log errors: 0
+[sw4-w1b] engine 200 router 200
+07:46:34 [sw4-w1b] MEASURE-DONE
+Engram fast staging (progress): steps=4000 rows=771687 read-ahead hit/miss=0/0 jobs=0 cancelled=0 sync rows=771687 (not cached 233983) host 0.896 ms/step verified steps=0 rows=0 mismatches=0; steps under 64 tokens=3991 (one-call 3991) host 0.876 ms/step
+Engram fast staging (progress): steps=4000 rows=778312 read-ahead hit/miss=0/0 jobs=0 cancelled=0 sync rows=778312 (not cached 411519) host 1.021 ms/step verified steps=0 rows=0 mismatches=0; steps under 64 tokens=3991 (one-call 3991) host 1.002 ms/step
+07:46:34 [queue-2] QUEUE-2-DONE

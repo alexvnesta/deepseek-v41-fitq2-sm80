@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+# Decode and vision overlay: vllm-dsv41-fitq:0.35.0-sm80-vo1-sw3 + the 2026-12-20 `-sw4` patches.
+#
+# One thin layer on top of the production image. No network and no GPU; the only
+# compilation is one small C file (gcc is already in the base image). Every patch is
+# sha256-pinned to the file it edits, and the patch sources are pinned by SHA256SUMS.sw4,
+# so a changed base image or a changed patch fails the build instead of producing a
+# silently mispatched image.
+#
+# Every item below is OFF unless its switch is set (through EXTRA_ENV in
+# scripts/deepseek_hosted_fitq.env); with no switch set the image serves as `-sw3` does.
+#
+#   patch_engram_fastio        (E1) refreshes the `-sw3` Engram reader (library ABI 2).
+#                              VLLM_DSV41_ENGRAM_FASTIO_DECODE=1: one native call stages both
+#                              Engram tables of a decode step (plan, scales, rows), and row
+#                              reads of 64 or more rows probe the page cache on the pool.
+#   patch_shared_topk          (S3) VLLM_DSV41_SHARE_GLOBAL_TOPK=1: one global top-k index
+#                              table per index-source group and forward
+#                              (VLLM_DSV41_SHARE_GLOBAL_TOPK_VERIFY=1 recomputes and compares).
+#   patch_wo_a_fp8             (S1) VLLM_DSV41_WO_A_FP8_GEMM=1: grouped FP8 `wo_a` on one
+#                              Triton GEMM, no per-layer BF16 copy (see dsv41_wo_a_fp8.py
+#                              for _KEEP_BF16, _MAX_ROWS, _DEQUANT).
+#   patch_sm80_gemv_hybrid     (S2) VLLM_DSV41_SM80_GEMV_LAYERS=<suffixes>: Marlin plus the
+#                              FP8 GEMV up to VLLM_DSV41_SM80_GEMV_MAX_ROWS rows.
+#   patch_ampere_one_shot_tp2  (S4) VLLM_DSV41_AMPERE_ONE_SHOT_TP2=1: one-shot Lamport
+#                              all-reduce at two TP ranks.
+#   patch_vision_offload       (V1) refreshes the `-sw3` vision offload module.
+#                              VLLM_DSV41_VISION_OFFLOAD_PREFETCH=1: two-buffer H2D prefetch
+#                              on a copy stream (_PREFETCH_VERIFY=N compares N passes).
+#   patch_mm_preprocess_pool   (V2) VLLM_DSV41_MM_PREPROCESS_POOL=1: image preprocessing on
+#                              VLLM_MEDIA_LOADING_THREAD_COUNT threads.
+#
+# The order matters: patch_wo_a_fp8 is pinned to attention.py as patch_shared_topk leaves
+# it, and patch_sm80_gemv_hybrid to quantization.py as patch_wo_a_fp8 leaves it.
+#
+# Build (on ubuntuserver, from the serve/ directory; CPU-only, about a minute):
+#   docker build -f Dockerfile.sw4 -t vllm-dsv41-fitq:0.35.0-sm80-vo1-sw4 .
+#
+# Never build onto the -sw2 or -sw3 tags: they are the rollback images.
+ARG BASE_IMAGE=vllm-dsv41-fitq:0.35.0-sm80-vo1-sw3
+FROM ${BASE_IMAGE}
+
+ARG PATCHES="engram_fastio shared_topk wo_a_fp8 sm80_gemv_hybrid ampere_one_shot_tp2 vision_offload mm_preprocess_pool"
+
+USER root
+COPY SHA256SUMS.sw4 overlay_patch.py \
+     patch_engram_fastio.py dsv41_engram_fastio.py engram_fastio.c \
+     patch_shared_topk.py dsv41_shared_topk.py \
+     patch_wo_a_fp8.py dsv41_wo_a_fp8.py \
+     patch_sm80_gemv_hybrid.py dsv41_gemv_hybrid.py \
+     patch_ampere_one_shot_tp2.py \
+     patch_vision_offload.py dsv41_vision_offload.py \
+     patch_mm_preprocess_pool.py /opt/fitq-serve/sw4/
+
+RUN set -eux; \
+    cd /opt/fitq-serve/sw4; \
+    sha256sum -c SHA256SUMS.sw4; \
+    for p in ${PATCHES}; do \
+        python3 "patch_${p}.py" --apply; \
+        python3 "patch_${p}.py" --check; \
+    done; \
+    python3 -m compileall -q \
+        "$(python3 -c 'import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec("vllm").origin).parent)')"; \
+    echo "${PATCHES}" > /opt/fitq-serve/SW4_PATCHES
+
+ARG PATCHES
+LABEL org.opencontainers.image.title="vllm-dsv41-fitq + vision offload + sweep patches + 2026-12-20 optimization and decode/vision patches" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      bio.orchestrated.fitq.sw4-patches="${PATCHES}"

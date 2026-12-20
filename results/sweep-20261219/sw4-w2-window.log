@@ -1,0 +1,41 @@
+08:08:09 [sw4-w2] window start; overrides: sweep-envs/sw4-w2.env
+08:08:09 [sw4-w2] stopping deepseek-hosted.service
+08:08:16 [sw4-w2] starting deepseek-hosted.service
+08:12:12 [sw4-w2] engine healthy after 236 s
+08:12:12 [sw4-w2] router healthy
+{
+  "container_image": "vllm-dsv41-fitq:0.35.0-sm80-vo1-sw4",
+  "start": "2026-12-20 08:08:40",
+  "ready": "2026-12-20 08:12:08",
+  "boot_total_s": 208.0,
+  "to_fitq_ext_loaded_s": 55.0,
+  "fitq_pack_and_weight_processing_s": 27.0,
+  "model_loading_line": "Model loading took 73.01 GiB memory and 64.152467 seconds",
+  "init_engine_line": "init engine (profile, create kv cache, warmup model) took 37.34 s",
+  "gpu_kv_line": "GPU KV cache size: 2,229,760 tokens, Maximum concurrency for 327,680 tokens per request: 6.80x",
+  "memory_after_warmup": [
+    "Memory after warmup: 4.03 GiB free, 0.0 GiB committed to the KV cache, 0.72 GiB kept for transient activations (0.66 GiB allocated at peak, 0.96 GiB of torch reservation growth); 21183 KV cache blocks (2.31 GiB) fit within the requested 78.11 GiB. Torch may reserve up to 74.94 GiB.",
+    "Memory after warmup: 4.04 GiB free, 0.0 GiB committed to the KV cache, 0.72 GiB kept for transient activations (0.66 GiB allocated at peak, 0.96 GiB of torch reservation growth); 21326 KV cache blocks (2.33 GiB) fit within the requested 78.11 GiB. Torch may reserve up to 74.94 GiB."
+  ],
+  "fastpack": [
+    "FITQ fastpack: rank 1/2 packed 39 layers, 54.61 GiB in 26.6s wall (read 23.9s, h2d 2.4s, 8 threads, pinned staging; 1.14 GiB of pinned host memory still held by torch after release)",
+    "FITQ fastpack: rank 0/2 packed 39 layers, 54.61 GiB in 26.6s wall (read 23.9s, h2d 2.4s, 8 threads, pinned staging; 1.14 GiB of pinned host memory still held by torch after release)"
+  ],
+  "jit_warmup_finished": [
+    "JIT kernel warmup finished in 1.09s.",
+    "JIT kernel warmup finished in 1.22s."
+  ],
+  "graph_capture": [
+    "Graph capturing finished in 9 secs, took 0.79 GiB",
+    "Graph capturing finished in 9 secs, took 0.79 GiB"
+  ],
+  "tilelang_compiles": 0,
+  "jit_during_inference": [],
+  "errors": [],
+  "gpu_kv_tokens": 2229760,
+  "nvidia_smi_idx_memused_eccunc_ecccorr": [
+    "0, 79455 MiB, 0, 0",
+    "1, 79471 MiB, 0, 0"
+  ]
+}
+08:12:13 [sw4-w2] window done (bench skipped)

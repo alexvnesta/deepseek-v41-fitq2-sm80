@@ -1,0 +1,22 @@
+image patches: engram_fastio shared_topk wo_a_fp8 sm80_gemv_hybrid ampere_one_shot_tp2 vision_offload mm_preprocess_pool
+==== [ok] patch_engram_fastio --check (installed image) (0 s): engram_fastio: models/deepseek_v41/common/libengram_fastio.so.src-sha256: ok
+==== [ok] patch_shared_topk --check (installed image) (0 s): shared_topk: models/deepseek_v41/nvidia/specialized_decode/ampere/dsv41_shared_topk.py: ok
+==== [ok] patch_wo_a_fp8 --check (installed image) (0 s): wo_a_fp8: models/deepseek_v41/nvidia/dsv41_wo_a_fp8.py: ok
+==== [ok] patch_sm80_gemv_hybrid --check (installed image) (0 s): sm80_gemv_hybrid: models/deepseek_v41/nvidia/dsv41_gemv_hybrid.py: ok
+==== [ok] patch_ampere_one_shot_tp2 --check (installed image) (0 s): ampere_one_shot_tp2: models/deepseek_v41/nvidia/specialized_decode/ampere/all_reduce.py: ok
+==== [ok] patch_vision_offload --check (installed image) (1 s): patch_vision_offload: patched and consistent: /usr/local/lib/python3.14/dist-packages/vllm/models/deepseek_v41/nvidia/vl_model.py
+==== [ok] patch_mm_preprocess_pool --check (installed image) (0 s): mm_preprocess_pool: models/deepseek_v41/common/mm_preprocess.py: ok
+==== [ok] E1 test_engram_fastio.py (143 s): 51 passed in 139.86s (0:02:19)
+==== [ok] S3 test_shared_topk.py (9 s): 6 passed in 6.32s
+==== [ok] S1 test_wo_a_fp8.py (2 s): 12 passed in 1.43s
+==== [ok] S2 test_sm80_gemv_hybrid.py (3 s): 4 passed in 1.50s
+==== [ok] S4 test_ampere_one_shot_tp2.py (19 s): 27 passed in 17.32s
+==== [ok] S4 GPU harness rehearsal on CPU (36 s): PASS
+==== [ok] V1 test_vision_offload.py (5 s): 85 passed in 4.09s
+==== [ok] V1 GPU script dry run on CPU (3 s): DRY-RUN OK
+==== [ok] V2 test_mm_preprocess_pool.py (11 s): 28 passed in 9.68s
+==== [ok] -sw3 test_indexer_workspace.py (7 s): 27 passed in 5.52s
+==== [ok] -sw3 test_dsv41_toolcalls.py (8 s): 8 passed, 13 skipped in 5.82s
+==== [ok] import smoke, every switch unset (8 s): imported 6 patched modules
+==== [ok] import smoke, every switch set (7 s): imported 9 patched modules
+SW4-CPU-TESTS: PASS

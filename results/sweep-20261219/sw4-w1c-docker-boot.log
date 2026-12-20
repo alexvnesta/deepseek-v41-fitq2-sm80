@@ -1,0 +1,310 @@
+(APIServer pid=1) INFO 12-20 08:02:35 [startup.py:38] 
+(APIServer pid=1) INFO 12-20 08:02:35 [startup.py:38]        █     █     █▄   ▄█
+(APIServer pid=1) INFO 12-20 08:02:35 [startup.py:38]  ▄▄ ▄█ █     █     █ ▀▄▀ █  version 0.35.0
+(APIServer pid=1) INFO 12-20 08:02:35 [startup.py:38]   █▄█▀ █     █     █     █  model   /models/Modcall-DeepSeek-V4.1-Flash-1214-UNCENSORED-F2-FITQ-t3
+(APIServer pid=1) INFO 12-20 08:02:35 [startup.py:38]    ▀▀  ▀▀▀▀▀ ▀▀▀▀▀ ▀     ▀
+(APIServer pid=1) INFO 12-20 08:02:35 [startup.py:38] 
+(APIServer pid=1) INFO 12-20 08:02:35 [startup.py:96] non-default args: {'model_tag': '/models/Modcall-DeepSeek-V4.1-Flash-1214-UNCENSORED-F2-FITQ-t3', 'enable_auto_tool_choice': True, 'tool_call_parser': 'deepseek_v41', 'enable_prompt_tokens_details': True, 'host': '0.0.0.0', 'port': 18141, 'model': '/models/Modcall-DeepSeek-V4.1-Flash-1214-UNCENSORED-F2-FITQ-t3', 'tokenizer_mode': 'deepseek_v41', 'trust_remote_code': True, 'max_model_len': 327680, 'served_model_name': ['deepseek-v4.1-flash'], 'override_generation_config': {'temperature': 0.7, 'top_p': 0.95}, 'reasoning_parser': 'deepseek_v41', 'tensor_parallel_size': 2, 'gpu_memory_utilization': 0.985, 'kv_cache_dtype': 'fp8', 'enable_prefix_caching': True, 'max_num_batched_tokens': 1024, 'max_num_seqs': 8, 'long_prefill_token_threshold': 512, 'prefill_schedule_interval': 4, 'speculative_config': {'method': 'dspark', 'num_speculative_tokens': 5}, 'kv_transfer_config': KVTransferConfig(kv_connector='OffloadingConnector', engine_id='e3cc04f4-41b1-43a8-a81c-ea815e2172f9', kv_buffer_device='cuda', kv_role='kv_both', kv_port=14579, kv_connector_extra_config={'spec_name': 'TieringOffloadingSpec', 'cpu_bytes_to_use': 17179869184, 'eviction_policy': 'lru', 'secondary_tiers': [{'type': 'fs', 'root_dir': '/kv-l3', 'n_read_threads': 16, 'n_write_threads': 8}]}, kv_connector_module_path=None, enable_permute_local_kv=False, kv_load_failure_policy='recompute'), 'engram_config': EngramConfig(cpu_offload=True, disk_offload=True, embedding_across_dp=False, dp_shared_memory=None, use_thp=False, peer_group_size=0, peer_group_transport='nvlink', peer_group_fetch='sync', peer_group_rdma_inflight=8, peer_group_thp_dir=None, peer_group_store=None), 'reasoning_config': ReasoningConfig(reasoning_parser='', reasoning_start_str='<think>', reasoning_end_str='\n\nConsidering the limited time by the user, I have to give the solution based on the thinking directly now.\n</think>\n\n'), 'kernel_config': KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=[], fused_add_rms_norm=[], gelu_and_mul_sparse=[], rotary_embedding=[], rotary_embedding_query_only=[]), enable_flashinfer_autotune=False, enable_flashinfer_mm_encoder_autotune=False, enable_rocm_segmented_attn_autotune=False, enable_rocm_aiter_gemm_warmup=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, monokernel=False, moe_backend='auto', step5_attention_backend='native', sparse_indexer_topk_backend='auto', flashinfer_sparse_mla_kernel='auto', linear_backend='auto', linear_backend_per_quant=None, rdna_hybrid_w4a16_prefill_dequant='disable', b12x_moe_uncompressed_scales=False)}
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_EXTENSIBLE_KV_CACHE_TORCH_RESERVE_SCALE
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_ALLOW_PCIE_P2P
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_ENGRAM_IO_THREADS
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_OFFLOAD_VISION_EMBED
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_FITQ_FASTPACK
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_ENGRAM_FASTIO_MODE
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_ENGRAM_FASTIO_READAHEAD
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_FITQ_EXT
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_SM80_MXFP8_MODE
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_INDEXER_WORKSPACE_ROWS_MULT
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_ENGRAM_FASTIO
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_ENGRAM_FASTIO_THREADS
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_ENGRAM_FASTIO_SCALE_RAM
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_SHARE_GLOBAL_TOPK
+(APIServer pid=1) WARNING 12-20 08:02:35 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_DSV41_VISION_OFFLOAD_PREFETCH
+/usr/local/lib/python3.14/dist-packages/transformers/configuration_utils.py:732: FutureWarning: `rope_scaling` is deprecated and will be removed in a future version. Set `rope_parameters` instead, with `rope_type` and `rope_theta` included.
+  warnings.warn(
+(APIServer pid=1) INFO 12-20 08:02:35 [config.py:1064] Detected quantization_config.scale_fmt=ue8m0; enabling UE8M0 for DeepGEMM.
+(APIServer pid=1) INFO 12-20 08:02:35 [model.py:788] Resolved architecture: DeepseekV41ForCausalLM
+(APIServer pid=1) INFO 12-20 08:02:35 [model.py:2434] Using max model len 327680
+/usr/local/lib/python3.14/dist-packages/transformers/configuration_utils.py:732: FutureWarning: `rope_scaling` is deprecated and will be removed in a future version. Set `rope_parameters` instead, with `rope_type` and `rope_theta` included.
+  warnings.warn(
+(APIServer pid=1) INFO 12-20 08:02:39 [cache.py:517] Using fp8 data type to store kv cache. It reduces the GPU memory footprint and boosts the performance. Meanwhile, it may cause accuracy drop without a proper scaling factor
+(APIServer pid=1) INFO 12-20 08:02:39 [model.py:788] Resolved architecture: DeepseekV41ForCausalLM
+(APIServer pid=1) INFO 12-20 08:02:39 [model.py:2434] Using max model len 1048576
+(APIServer pid=1) INFO 12-20 08:02:39 [speculative.py:1628] Overriding draft model max model len from 1048576 to 327680
+(APIServer pid=1) INFO 12-20 08:02:39 [scheduler.py:394] Chunked prefill is enabled with max_num_batched_tokens=1024.
+(APIServer pid=1) INFO 12-20 08:02:39 [vllm.py:1604] Resolved Engram configuration: EngramConfig(cpu_offload=True, disk_offload=True, embedding_across_dp=False, dp_shared_memory=False, use_thp=False, peer_group_size=0, peer_group_transport='nvlink', peer_group_fetch='sync', peer_group_rdma_inflight=8, peer_group_thp_dir=None, peer_group_store=None)
+(APIServer pid=1) INFO 12-20 08:02:39 [vllm.py:936] Auto-enabling VLLM_USE_BREAKABLE_CUDAGRAPH=1. Set VLLM_USE_BREAKABLE_CUDAGRAPH=0 to opt out.
+(APIServer pid=1) INFO 12-20 08:02:39 [kernel.py:601] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['vllm_c', 'native'], rotary_embedding_query_only=['vllm_c', 'native'])
+(APIServer pid=1) WARNING 12-20 08:02:39 [vllm.py:2496] max_num_scheduled_tokens is set to 1024 based on the speculative decoding settings. This may lead to suboptimal performance. Consider increasing max_num_batched_tokens to accommodate the additional draft token slots, or decrease num_speculative_tokens.
+(APIServer pid=1) INFO 12-20 08:02:39 [vllm.py:3177] EC/KV consumer: accepting pre-computed-embedding inputs, which this role is sent by definition.
+(APIServer pid=1) INFO 12-20 08:02:39 [vllm.py:3181] EC/KV consumer: pre-computed-embedding inputs may omit the embedding tensor.
+(APIServer pid=1) INFO 12-20 08:02:39 [compilation.py:446] Enabled custom fusions: norm_quant, act_quant
+/usr/local/lib/python3.14/dist-packages/transformers/configuration_utils.py:732: FutureWarning: `rope_scaling` is deprecated and will be removed in a future version. Set `rope_parameters` instead, with `rope_type` and `rope_theta` included.
+  warnings.warn(
+(APIServer pid=1) INFO 12-20 08:02:42 [numa_utils.py:575] Automatic NUMA binding unavailable on this host; starting unbound. Enable debug logging for the skip reason.
+(APIServer pid=1) INFO 12-20 08:02:42 [base.py:333] Multi-modal warmup completed in 0.031s
+(EngineCore pid=214) INFO 12-20 08:02:49 [core.py:156] Initializing a V1 LLM engine (v0.35.0) with config: model='/models/Modcall-DeepSeek-V4.1-Flash-1214-UNCENSORED-F2-FITQ-t3', speculative_config=SpeculativeConfig(method='dspark', model='/models/Modcall-DeepSeek-V4.1-Flash-1214-UNCENSORED-F2-FITQ-t3', num_spec_tokens=5), tokenizer='/models/Modcall-DeepSeek-V4.1-Flash-1214-UNCENSORED-F2-FITQ-t3', skip_tokenizer_init=False, tokenizer_mode=deepseek_v41, revision=None, tokenizer_revision=None, trust_remote_code=True, dtype=torch.bfloat16, max_seq_len=327680, download_dir=None, load_format=auto, tensor_parallel_size=2, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=deepseek_v4_fp8, quantization_config=None, enforce_eager=False, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, max_bytes=None), kv_cache_dtype=fp8, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='deepseek_v41', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=deepseek-v4.1-flash, enable_prefix_caching=True, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.NONE: 0>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['+quant_fp8', 'all'], 'ir_enable_torch_wrap': False, 'splitting_ops': [], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_token_budget': 5120, 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [1024], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'use_breakable_cudagraph': True, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4, 6, 8, 12, 16, 18, 24, 32, 36, 40, 42, 48, 56, 64, 72, 80, 88, 96], 'prefill_cudagraph_capture_token_sizes': [1, 2, 4, 6, 8, 12, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96], 'max_prefill_cudagraph_capture_tokens': 96, 'decode_cudagraph_capture_request_sizes': [1, 2, 3, 4, 6, 7, 8], 'max_decode_cudagraph_capture_requests': 8, 'max_decode_cudagraph_capture_tokens': None, 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': True, 'fuse_act_quant': True, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 96, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['vllm_c', 'native'], rotary_embedding_query_only=['vllm_c', 'native']), enable_flashinfer_autotune=False, enable_flashinfer_mm_encoder_autotune=False, enable_rocm_segmented_attn_autotune=False, enable_rocm_aiter_gemm_warmup=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, monokernel=False, moe_backend='auto', step5_attention_backend='native', sparse_indexer_topk_backend='auto', flashinfer_sparse_mla_kernel='auto', linear_backend='auto', linear_backend_per_quant=None, rdna_hybrid_w4a16_prefill_dequant='disable', b12x_moe_uncompressed_scales=False)
+(EngineCore pid=214) INFO 12-20 08:02:49 [multiproc_executor.py:192] DP group leader: node_rank=0, node_rank_within_dp=0, master_addr=127.0.0.1, mq_connect_ip=172.17.0.2 (local), world_size=2, local_world_size=2
+(Worker pid=390) INFO 12-20 08:02:57 [parallel_state.py:1981] world_size=2 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_6f3815e0228145dfac3abc06e711cd05 backend=nccl
+(Worker pid=391) INFO 12-20 08:02:57 [parallel_state.py:1981] world_size=2 rank=1 local_rank=1 distributed_init_method=file:///tmp/vllm_dist_6f3815e0228145dfac3abc06e711cd05 backend=nccl
+(Worker pid=390) INFO 12-20 08:03:00 [pynccl.py:148] vLLM is using nccl==2.31.2
+(Worker pid=390) WARNING 12-20 08:03:01 [symm_mem.py:71] SymmMemCommunicator: Device capability 8.0 not supported, communicator is not available.
+(Worker pid=391) WARNING 12-20 08:03:01 [symm_mem.py:71] SymmMemCommunicator: Device capability 8.0 not supported, communicator is not available.
+(Worker pid=391) WARNING 12-20 08:03:01 [flashinfer_all_reduce.py:467] FlashInfer All Reduce is disabled because it is not supported for world_size=2.
+(Worker pid=390) WARNING 12-20 08:03:01 [flashinfer_all_reduce.py:467] FlashInfer All Reduce is disabled because it is not supported for world_size=2.
+(Worker pid=391) INFO 12-20 08:03:01 [all_reduce_utils.py:429] reading GPU P2P access cache from /root/.cache/vllm/gpu_p2p_access_cache_for_0,1.json
+(Worker pid=390) INFO 12-20 08:03:01 [all_reduce_utils.py:429] reading GPU P2P access cache from /root/.cache/vllm/gpu_p2p_access_cache_for_0,1.json
+(Worker pid=390) INFO 12-20 08:03:01 [cuda_communicator.py:386] Using ['CUSTOM', 'PYNCCL'] all-reduce backends (in dispatch order) for group 'tp:0' out of potential backends: ['FLASHINFER_PCIE_IPC', 'FLASHINFER', 'NCCL_SYMM_MEM', 'QUICK_REDUCE', 'AITER_CUSTOM', 'CUSTOM', 'SYMM_MEM', 'PYNCCL'].
+(Worker pid=390) INFO 12-20 08:03:01 [cuda_communicator.py:386] Using ['PYNCCL'] all-reduce backends (in dispatch order) for group 'ep:0' out of potential backends: ['FLASHINFER_PCIE_IPC', 'FLASHINFER', 'NCCL_SYMM_MEM', 'QUICK_REDUCE', 'AITER_CUSTOM', 'CUSTOM', 'SYMM_MEM', 'PYNCCL'].
+(Worker pid=390) INFO 12-20 08:03:01 [parallel_state.py:2461] rank 0 in world size 2 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank 0, EPLB rank N/A
+(Worker pid=391) INFO 12-20 08:03:01 [cuda.py:240] NVIDIA Confidential Computing not detected via NVML
+(Worker pid=390) INFO 12-20 08:03:01 [cuda.py:240] NVIDIA Confidential Computing not detected via NVML
+(Worker_TP0 pid=390) INFO 12-20 08:03:01 [model_runner.py:421] Loading model from scratch...
+(Worker_TP1 pid=391) INFO 12-20 08:03:04 [all_reduce.py:831] DSV4.1 Ampere all-reduce: rank 1 of 2 runs the two-shot Lamport protocol (VLLM_DSV41_AMPERE_ONE_SHOT_TP2=0).
+(Worker_TP0 pid=390) INFO 12-20 08:03:04 [all_reduce.py:831] DSV4.1 Ampere all-reduce: rank 0 of 2 runs the two-shot Lamport protocol (VLLM_DSV41_AMPERE_ONE_SHOT_TP2=0).
+/usr/local/lib/python3.14/dist-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+(Worker_TP0 pid=390) INFO 12-20 08:03:05 [mhc.py:416] DSV4.1 mHC: CuTe DSL two-shot Lamport all-reduce for up to 128 tokens.
+(Worker_TP0 pid=390) INFO 12-20 08:03:05 [quant_config.py:111] DeepSeek V4 expert_dtype resolved to 'fp4'
+(Worker_TP0 pid=390) WARNING 12-20 08:03:05 [quant_utils.py:388] MarlinMxfp8LinearKernel runs QuantKey(f8e4m3fn,scale(u8,dynamic,GroupShape(row=1, col=32)),symmetric) activations as unquantized. Set VLLM_STRICT_QUANT_SCHEME=1 to forbid this fallback.
+(Worker_TP0 pid=390) INFO 12-20 08:03:05 [quantization.py:227] DeepSeek-V4.1 MXFP8 linear layers: BF16 GEMMs on weights dequantized at load, FP8 GEMV up to 24 rows, in place of MarlinMxfp8LinearKernel
+(Worker_TP0 pid=390) INFO 12-20 08:03:05 [attention.py:256] Using DeepSeek's nvfp4_ds_mla KV cache format.
+(Worker_TP1 pid=391) INFO 12-20 08:03:07 [engram.py:1176] Engram table configured for disk_offload (fp8): 192004428 local rows (heads 12..23, 0 B host table allocated)
+(Worker_TP0 pid=390) INFO 12-20 08:03:07 [engram.py:1176] Engram table configured for disk_offload (fp8): 192001740 local rows (heads 0..11, 0 B host table allocated)
+(Worker_TP0 pid=390) INFO 12-20 08:03:07 [attention.py:1483] Using MXFP4 indexer cache for Lightning Indexer.
+(Worker_TP1 pid=391) INFO 12-20 08:03:07 [engram.py:1176] Engram table configured for disk_offload (fp8): 192009666 local rows (heads 12..23, 0 B host table allocated)
+(Worker_TP0 pid=390) INFO 12-20 08:03:07 [engram.py:1176] Engram table configured for disk_offload (fp8): 192007016 local rows (heads 0..11, 0 B host table allocated)
+/usr/local/lib/python3.14/dist-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+(Worker_TP0 pid=390) INFO 12-20 08:03:08 [model.py:1159] Decoder SWA bounded replay: in eager prefill steps, layer 20 writes its KV for every token, and the rest of it and layers 21-39 run on each request's last 128 tokens only.
+[transformers] You are using a model of type `deepseek_v41` to instantiate a model of type ``. This may be expected if you are loading a checkpoint that shares a subset of the architecture (e.g., loading a `sam2_video` checkpoint into `Sam2Model`), but is otherwise not supported and can yield errors. Please verify that the checkpoint is compatible with the model you are instantiating.
+[transformers] You are using a model of type `deepseek_v41` to instantiate a model of type ``. This may be expected if you are loading a checkpoint that shares a subset of the architecture (e.g., loading a `sam2_video` checkpoint into `Sam2Model`), but is otherwise not supported and can yield errors. Please verify that the checkpoint is compatible with the model you are instantiating.
+(Worker_TP1 pid=391) INFO 12-20 08:03:08 [engram.py:417] Built engram token map (129280 -> 99092 ids) for layers (1, 14)
+(Worker_TP0 pid=390) INFO 12-20 08:03:08 [engram.py:417] Built engram token map (129280 -> 99092 ids) for layers (1, 14)
+(Worker_TP0 pid=390) WARNING 12-20 08:03:09 [compilation.py:1528] Op 'quant_fp8' not present in model, enabling with '+quant_fp8' has no effect
+(Worker_TP0 pid=390) INFO 12-20 08:03:09 [base_loader.py:149] Initializing model took 7.421940 seconds
+(Worker_TP0 pid=390) INFO 12-20 08:03:09 [weight_utils.py:1090] Filesystem type for checkpoints: EXT4. Checkpoint size: 223.61 GiB. Available RAM: 107.68 GiB.
+(Worker_TP0 pid=390) INFO 12-20 08:03:09 [weight_utils.py:1120] Auto-prefetch is disabled because the filesystem (EXT4) is not a recognized network FS (NFS/Lustre) and the checkpoint size (223.61 GiB) exceeds 90% of available RAM (107.68 GiB).
+Loading safetensors checkpoint shards:   0% Completed | 0/6 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards:  17% Completed | 1/6 [00:07<00:35,  7.02s/it]
+Loading safetensors checkpoint shards:  33% Completed | 2/6 [00:15<00:31,  7.87s/it]
+Loading safetensors checkpoint shards:  50% Completed | 3/6 [00:21<00:21,  7.04s/it]
+(Worker_TP0 pid=390) INFO 12-20 08:03:31 [disk_engram.py:333] Bound disk-offloaded Engram weight (fp8): 384006168 rows x 256 B @ /models/Modcall-DeepSeek-V4.1-Flash-1214-UNCENSORED-F2-FITQ-t3/model-00047-of-00048.safetensors+664
+(Worker_TP0 pid=390) INFO 12-20 08:03:31 [disk_engram.py:333] Bound disk-offloaded Engram scale (fp8): 384006168 rows x 8 B @ /models/Modcall-DeepSeek-V4.1-Flash-1214-UNCENSORED-F2-FITQ-t3/model-00047-of-00048.safetensors+98305579672
+Loading safetensors checkpoint shards:  83% Completed | 5/6 [00:21<00:03,  3.15s/it]
+(Worker_TP0 pid=390) INFO 12-20 08:03:31 [disk_engram.py:333] Bound disk-offloaded Engram weight (fp8): 384016682 rows x 256 B @ /models/Modcall-DeepSeek-V4.1-Flash-1214-UNCENSORED-F2-FITQ-t3/model-00048-of-00048.safetensors+672
+(Worker_TP0 pid=390) INFO 12-20 08:03:31 [disk_engram.py:333] Bound disk-offloaded Engram scale (fp8): 384016682 rows x 8 B @ /models/Modcall-DeepSeek-V4.1-Flash-1214-UNCENSORED-F2-FITQ-t3/model-00048-of-00048.safetensors+98308271264
+Loading safetensors checkpoint shards: 100% Completed | 6/6 [00:21<00:00,  2.27s/it]
+Loading safetensors checkpoint shards: 100% Completed | 6/6 [00:21<00:00,  3.66s/it]
+
+(Worker_TP0 pid=390) INFO 12-20 08:03:31 [dsv41_vision_offload.py:681] DSV4.1 vision offload: prefetch enabled: two device buffers, 45.0 + 25.0 MiB (stage i in buffer i % 2), one copy per stage on a dedicated stream; verify passes=0.
+(Worker_TP0 pid=390) INFO 12-20 08:03:31 [dsv41_vision_offload.py:803] DSV4.1 vision offload: 265 tensors in 36 stages, 0.453 GiB in page-locked host memory, 0 B on the GPU at rest; largest per-stage transient 45.0 MiB.
+(Worker_TP0 pid=390) INFO 12-20 08:03:31 [default_loader.py:572] Loading weights took 22.38 seconds
+(Worker_TP1 pid=391) INFO 12-20 08:03:31 [dsv41_vision_offload.py:681] DSV4.1 vision offload: prefetch enabled: two device buffers, 45.0 + 25.0 MiB (stage i in buffer i % 2), one copy per stage on a dedicated stream; verify passes=0.
+(Worker_TP1 pid=391) INFO 12-20 08:03:31 [dsv41_vision_offload.py:803] DSV4.1 vision offload: 265 tensors in 36 stages, 0.453 GiB in page-locked host memory, 0 B on the GPU at rest; largest per-stage transient 45.0 MiB.
+(Worker_TP0 pid=390) WARNING 12-20 08:03:32 [quant_utils.py:388] EmulationMxfp8LinearKernel runs QuantKey(f8e4m3fn,scale(u8,dynamic,GroupShape(row=1, col=32)),symmetric) activations as unquantized. Set VLLM_STRICT_QUANT_SCHEME=1 to forbid this fallback.
+(Worker_TP0 pid=390) INFO 12-20 08:03:32 [base.py:396] Using MoEPrepareAndFinalizeNoDPEPModular
+(Worker_TP0 pid=390) INFO 12-20 08:03:32 [fitq_moe.py:105] Loaded DeepSeek-V4.1 FITQ CUDA extension from /fitq/_fitq_C_best.so
+(Worker_TP1 pid=391) INFO 12-20 08:03:59 [fitq_fastpack.py:416] FITQ fastpack: rank 1/2 packed 39 layers, 54.61 GiB in 26.7s wall (read 24.0s, h2d 2.3s, 8 threads, pinned staging; 1.14 GiB of pinned host memory still held by torch after release)
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [fitq_fastpack.py:416] FITQ fastpack: rank 0/2 packed 39 layers, 54.61 GiB in 26.6s wall (read 23.9s, h2d 2.4s, 8 threads, pinned staging; 1.14 GiB of pinned host memory still held by torch after release)
+(Worker_TP1 pid=391) INFO 12-20 08:03:59 [eagle3_utils.py:30] Using Eagle3 auxiliary layers from config: (37, 38, 39)
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [utils.py:415] Backends selected for DeepseekV41ForCausalLM (/models/Modcall-DeepSeek-V4.1-Flash-1214-UNCENSORED-F2-FITQ-t3):
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [utils.py:415]   layer     | count | backend                                         | modules
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [utils.py:415]   attention |    32 | FLASH_ATTN                                      | vision.blocks.[0-31].attn.attn
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [utils.py:415]   attention |    40 | AMPERE_SPARSE_MLA_DSV41 [kv_cache=nvfp4_ds_mla] | language_model.model.layers.[0-39].attn
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [utils.py:415]   attention |    40 | DEEPSEEK_SPARSE_SWA                             | language_model.model.layers.[0-39].attn.swa_cache_layer
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [utils.py:415]   attention |     4 | DEEPSEEK_V41_INDEXER                            | language_model.model.layers.[2-20 (4)].attn.indexer.k_cache
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [utils.py:415]   attention |     3 | CompressorBackend                               | language_model.model.layers.[2, 8, 14].attn.compressor.state_cache
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [utils.py:415]   linear    |   189 | unquantized [w=bfloat16]                        | vision.patch_embed.proj, vision.blocks.[0-31].attn.{wqkv,wo}, vision.blocks.[0-31].mlp.{w1,w2}, aligner.{w1,w2}, language_model.model.embed_tokens, language_model.model.layers.[0-39].ffn.gate, language_model.model.layers.[2-36 (8)].attn.indexer.weights_proj, language_model.model.layers.[2-20 (4)].attn.indexer.wk, language_model.model.layers.[2-20 (4)].attn.compressor.fused_wkv_wgate, language_model.lm_head
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [utils.py:415]   linear    |   210 | MarlinMxfp8LinearKernel                         | language_model.model.layers.[0-39].attn.{fused_wqa_wkv,wq_b,wo_b}, language_model.model.layers.[0-39].ffn.shared_experts.{gate_up_proj,down_proj}, language_model.model.layers.[1, 14].engram.wkv, language_model.model.layers.[2-36 (8)].attn.indexer.wq_b
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [utils.py:415]   linear    |    40 | EmulationMxfp8LinearKernel                      | language_model.model.layers.[0-39].attn.wo_a
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [utils.py:415]   moe       |    11 | MarlinExperts [w=mxfp4, a=none]                 | language_model.model.layers.[0-38 (11)].ffn.experts.routed_experts
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [utils.py:415]   moe       |    28 | FitqTP2MoEMethod                                | language_model.model.layers.[2-35 (28)].ffn.experts.routed_experts
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [utils.py:415]   moe       |     1 | DeferringMarlinExperts [w=mxfp4, a=none]        | language_model.model.layers.[39].ffn.experts.routed_experts
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [eagle3_utils.py:30] Using Eagle3 auxiliary layers from config: (37, 38, 39)
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [vllm.py:1604] Resolved Engram configuration: EngramConfig(cpu_offload=True, disk_offload=True, embedding_across_dp=False, dp_shared_memory=False, use_thp=False, peer_group_size=0, peer_group_transport='nvlink', peer_group_fetch='sync', peer_group_rdma_inflight=8, peer_group_thp_dir=None, peer_group_store=None)
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [vllm.py:936] Auto-enabling VLLM_USE_BREAKABLE_CUDAGRAPH=1. Set VLLM_USE_BREAKABLE_CUDAGRAPH=0 to opt out.
+(Worker_TP1 pid=391) INFO 12-20 08:03:59 [kernel.py:601] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['vllm_c', 'native'], rotary_embedding_query_only=['vllm_c', 'native'])
+(Worker_TP0 pid=390) INFO 12-20 08:03:59 [kernel.py:601] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['vllm_c', 'native'], rotary_embedding_query_only=['vllm_c', 'native'])
+(Worker_TP0 pid=390) WARNING 12-20 08:03:59 [vllm.py:2496] max_num_scheduled_tokens is set to 1024 based on the speculative decoding settings. This may lead to suboptimal performance. Consider increasing max_num_batched_tokens to accommodate the additional draft token slots, or decrease num_speculative_tokens.
+(Worker_TP0 pid=390) INFO 12-20 08:04:00 [vllm.py:3181] EC/KV consumer: pre-computed-embedding inputs may omit the embedding tensor.
+(Worker_TP0 pid=390) INFO 12-20 08:04:00 [compilation.py:446] Enabled custom fusions: norm_quant, act_quant
+(Worker_TP0 pid=390) INFO 12-20 08:04:00 [base_loader.py:149] Initializing model took 0.034818 seconds
+(Worker_TP0 pid=390) INFO 12-20 08:04:00 [weight_utils.py:1090] Filesystem type for checkpoints: EXT4. Checkpoint size: 223.61 GiB. Available RAM: 103.81 GiB.
+(Worker_TP0 pid=390) INFO 12-20 08:04:00 [weight_utils.py:1120] Auto-prefetch is disabled because the filesystem (EXT4) is not a recognized network FS (NFS/Lustre) and the checkpoint size (223.61 GiB) exceeds 90% of available RAM (103.81 GiB).
+Loading safetensors checkpoint shards:   0% Completed | 0/6 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards:  33% Completed | 2/6 [00:00<00:00, 11.05it/s]
+Loading safetensors checkpoint shards:  67% Completed | 4/6 [00:04<00:02,  1.44s/it]
+Loading safetensors checkpoint shards:  83% Completed | 5/6 [00:05<00:01,  1.06s/it]
+Loading safetensors checkpoint shards: 100% Completed | 6/6 [00:05<00:00,  1.27it/s]
+Loading safetensors checkpoint shards: 100% Completed | 6/6 [00:05<00:00,  1.15it/s]
+
+(Worker_TP0 pid=390) INFO 12-20 08:04:05 [dspark.py:688] DSpark draft model loaded: 99 params
+(Worker_TP0 pid=390) INFO 12-20 08:04:05 [default_loader.py:572] Loading weights took 5.33 seconds
+(Worker_TP0 pid=390) WARNING 12-20 08:04:05 [speculator.py:325] Draft model DSparkDeepseekV4ForCausalLM does not support external multimodal embeddings. Embeddings from the target model will not be passed to the drafter; using text-only draft inputs instead.
+(Worker_TP0 pid=390) INFO 12-20 08:04:05 [utils.py:415] Backends selected for DSparkDeepseekV4ForCausalLM (/models/Modcall-DeepSeek-V4.1-Flash-1214-UNCENSORED-F2-FITQ-t3):
+(Worker_TP0 pid=390) INFO 12-20 08:04:05 [utils.py:415]   layer     | count | backend                                         | modules
+(Worker_TP0 pid=390) INFO 12-20 08:04:05 [utils.py:415]   attention |     3 | AMPERE_SPARSE_MLA_DSV41 [kv_cache=nvfp4_ds_mla] | model.layers.[0-2].attn
+(Worker_TP0 pid=390) INFO 12-20 08:04:05 [utils.py:415]   attention |     3 | DEEPSEEK_SPARSE_SWA                             | model.layers.[0-2].attn.swa_cache_layer
+(Worker_TP0 pid=390) INFO 12-20 08:04:05 [utils.py:415]   linear    |    17 | MarlinMxfp8LinearKernel                         | model.{main_proj,context_wkv_proj}, model.layers.[0-2].attn.{fused_wqa_wkv,wq_b,wo_b}, model.layers.[0-2].ffn.shared_experts.{gate_up_proj,down_proj}
+(Worker_TP0 pid=390) INFO 12-20 08:04:05 [utils.py:415]   linear    |     3 | EmulationMxfp8LinearKernel                      | model.layers.[0-2].attn.wo_a
+(Worker_TP0 pid=390) INFO 12-20 08:04:05 [utils.py:415]   linear    |     6 | unquantized [w=bfloat16]                        | model.layers.[0-2].ffn.gate, model.markov_head.markov_w2, model.embed_tokens, lm_head
+(Worker_TP0 pid=390) INFO 12-20 08:04:05 [utils.py:415]   linear    |     1 | unquantized [w=float32]                         | model.confidence_head.proj
+(Worker_TP0 pid=390) INFO 12-20 08:04:05 [utils.py:415]   moe       |     3 | DeferringMarlinExperts [w=mxfp4, a=none]        | model.layers.[0-2].ffn.experts.routed_experts
+(Worker_TP0 pid=390) INFO 12-20 08:04:06 [model_runner.py:461] Model loading took 73.73 GiB memory and 64.108329 seconds
+(Worker_TP1 pid=391) INFO 12-20 08:04:06 [model_runner.py:461] Model loading took 73.73 GiB memory and 64.118802 seconds
+(Worker_TP0 pid=390) INFO 12-20 08:04:53 [dsv41_engram_fastio.py:353] Engram fast staging on (heads 0..11): mode=buffered, 32 reader threads, scale plane in RAM 2.86 GiB, read-ahead on, verify 0 steps; set up in 47.1 s
+(Worker_TP0 pid=390) INFO 12-20 08:04:53 [breakable_cudagraph.py:302] Breakable CUDA graph enabled
+(Worker_TP0 pid=390) INFO 12-20 08:04:53 [topk_topp_sampler.py:119] Using FlashInfer for top-p & top-k sampling.
+(Worker_TP0 pid=390) INFO 12-20 08:04:53 [torch_utils.py:302] Reducing Torch threads from 32 to 1 for serving. Set OMP_NUM_THREADS in the external environment to override.
+(Worker_TP0 pid=390) INFO 12-20 08:04:53 [interface.py:816] Setting kv cache block size to 128 for AMPERE_SPARSE_MLA_DSV41/DEEPSEEK_SPARSE_SWA/DEEPSEEK_V41_INDEXER/CompressorBackend backend(s).
+(Worker_TP1 pid=391) INFO 12-20 08:05:03 [dsv41_engram_fastio.py:353] Engram fast staging on (heads 12..23): mode=buffered, 32 reader threads, scale plane in RAM 2.86 GiB, read-ahead on, verify 0 steps; set up in 57.5 s
+(Worker_TP1 pid=391) INFO 12-20 08:05:03 [interface.py:816] Setting kv cache block size to 128 for AMPERE_SPARSE_MLA_DSV41/DEEPSEEK_SPARSE_SWA/DEEPSEEK_V41_INDEXER/CompressorBackend backend(s).
+(EngineCore pid=214) INFO 12-20 08:05:03 [torch_utils.py:302] Reducing Torch threads from 32 to 1 for serving. Set OMP_NUM_THREADS in the external environment to override.
+(EngineCore pid=214) WARNING 12-20 08:05:03 [utils.py:419] KV connector cache layout LBHNC does not satisfy every supported set; valid layouts: ['BLHNC', 'BLNHC']. Using BLHNC instead.
+(EngineCore pid=214) INFO 12-20 08:05:03 [utils.py:428] Using BLHNC KV cache layout.
+/usr/local/lib/python3.14/dist-packages/transformers/configuration_utils.py:732: FutureWarning: `rope_scaling` is deprecated and will be removed in a future version. Set `rope_parameters` instead, with `rope_type` and `rope_theta` included.
+  warnings.warn(
+/usr/local/lib/python3.14/dist-packages/transformers/configuration_utils.py:732: FutureWarning: `rope_scaling` is deprecated and will be removed in a future version. Set `rope_parameters` instead, with `rope_type` and `rope_theta` included.
+  warnings.warn(
+(Worker_TP1 pid=391) INFO 12-20 08:05:05 [dsv41_vision_offload.py:469] DSV4.1 vision offload: prefetch active on cuda:1: device buffers 45.0 + 25.0 MiB, allocated for each pass and dropped after its last stage.
+(Worker_TP0 pid=390) INFO 12-20 08:05:05 [encoder_runner.py:133] Encoder cache will be initialized with a budget of 1024 tokens, and profiled with 1 image items of the maximum feature size.
+(Worker_TP0 pid=390) INFO 12-20 08:05:05 [dsv41_vision_offload.py:469] DSV4.1 vision offload: prefetch active on cuda:0: device buffers 45.0 + 25.0 MiB, allocated for each pass and dropped after its last stage.
+(Worker_TP0 pid=390) INFO 12-20 08:05:08 [encoder_runner.py:176] Encoder cache can hold 1024 tokens of image embeddings across requests (0.01 GiB, taken from the KV cache).
+(Worker_TP0 pid=390) INFO 12-20 08:05:09 [marlin_utils.py:626] You are running Marlin kernel with bf16 on GPUs before SM90. You can consider change to fp16 to achieve better performance if possible.
+(Worker_TP0 pid=390) INFO 12-20 08:05:09 [dsv41_shared_topk.py:82] DeepSeek-V4.1 SM80: one global top-k table per index-source group (VLLM_DSV41_SHARE_GLOBAL_TOPK=1)
+(Worker_TP1 pid=391) INFO 12-20 08:05:09 [dsv41_shared_topk.py:82] DeepSeek-V4.1 SM80: one global top-k table per index-source group (VLLM_DSV41_SHARE_GLOBAL_TOPK=1)
+(Worker_TP0 pid=390) INFO 12-20 08:05:10 [gpu_worker.py:866] Available KV cache memory: 3.39 GiB
+(EngineCore pid=214) INFO 12-20 08:05:10 [kv_cache_utils.py:908] kv cache group sizes (32, 32, 32, 32, 32, 32, 32, 32, 128, 8)
+(EngineCore pid=214) INFO 12-20 08:05:10 [kv_cache_utils.py:909] kv lcm block sizes 128
+(Worker_TP0 pid=390) INFO 12-20 08:05:10 [indexer.py:1107] DSA indexer decode path: use_flattening=True supports_varlen=False (next_n=6, use_fp4_cache=False)
+(Worker_TP0 pid=390) INFO 12-20 08:05:10 [indexer_metadata.py:68] DSA indexer on SM80: MXFP4 cache, one decode row per token
+(Worker_TP1 pid=391) INFO 12-20 08:05:10 [kernel_warmup.py:298] JIT kernel warmup starting.
+(Worker_TP0 pid=390) INFO 12-20 08:05:10 [kernel_warmup.py:298] JIT kernel warmup starting.
+JIT kernel warmup (231 compile keys):   0%|          | 0/13 [00:00<?, ?kernel/s]
+Elaborating:   0%|          | 0/8 [00:00<?, ?it/s][AElaborating:   0%|          | 0/8 [00:00<?, ?it/s]
+Elaborating:  25%|██▌       | 2/8 [00:00<00:00, 13.70it/s][AElaborating:  25%|██▌       | 2/8 [00:00<00:00, 11.71it/s]
+Elaborating:  50%|█████     | 4/8 [00:00<00:00, 14.11it/s][AElaborating:  50%|█████     | 4/8 [00:00<00:00, 11.62it/s]
+Elaborating:  75%|███████▌  | 6/8 [00:00<00:00, 14.08it/s][AElaborating:  75%|███████▌  | 6/8 [00:00<00:00, 11.58it/s]
+Elaborating: 100%|██████████| 8/8 [00:00<00:00, 13.93it/s][AElaborating: 100%|██████████| 8/8 [00:00<00:00, 13.95it/s]
+
+Parallel Compiling:   0%|          | 0/8 [00:00<?, ?it/s][AParallel Compiling: 100%|██████████| 8/8 [00:00<00:00, 410.76it/s]
+JIT kernel warmup (231 compile keys): 100%|██████████| 13/13 [00:00<00:00, 14.01kernel/s, MHCPreNormKernel (11 keys)]JIT kernel warmup (231 compile keys): 100%|██████████| 13/13 [00:00<00:00, 14.01kernel/s, MHCPreNormKernel (11 keys)]
+(Worker_TP0 pid=390) INFO 12-20 08:05:11 [kernel_warmup.py:308] JIT kernel warmup finished in 1.00s.
+Elaborating: 100%|██████████| 8/8 [00:00<00:00, 12.25it/s]Elaborating: 100%|██████████| 8/8 [00:00<00:00, 12.01it/s]
+Parallel Compiling:   0%|          | 0/8 [00:00<?, ?it/s]Parallel Compiling: 100%|██████████| 8/8 [00:00<00:00, 401.33it/s]
+(Worker_TP1 pid=391) INFO 12-20 08:05:11 [kernel_warmup.py:308] JIT kernel warmup finished in 1.09s.
+(Worker_TP1 pid=391) INFO 12-20 08:05:12 [flashinfer_sparse_mla_warmup.py:318] Warming up DeepSeek V4 sparse MLA attention for mixed tokens=16.
+(Worker_TP0 pid=390) INFO 12-20 08:05:12 [flashinfer_sparse_mla_warmup.py:318] Warming up DeepSeek V4 sparse MLA attention for mixed tokens=16.
+(Worker_TP0 pid=390) INFO 12-20 08:05:15 [kernel_warmup.py:408] Skipping FlashInfer autotune because it is disabled.
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/17 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   6%|▌         | 1/17 [00:00<00:03,  5.02it/s]Capturing CUDA graphs (PIECEWISE):  12%|█▏        | 2/17 [00:00<00:02,  5.27it/s]Capturing CUDA graphs (PIECEWISE):  18%|█▊        | 3/17 [00:00<00:02,  5.49it/s]Capturing CUDA graphs (PIECEWISE):  24%|██▎       | 4/17 [00:00<00:02,  5.68it/s]Capturing CUDA graphs (PIECEWISE):  29%|██▉       | 5/17 [00:00<00:02,  5.80it/s]Capturing CUDA graphs (PIECEWISE):  35%|███▌      | 6/17 [00:01<00:01,  5.75it/s]Capturing CUDA graphs (PIECEWISE):  41%|████      | 7/17 [00:01<00:01,  5.69it/s]Capturing CUDA graphs (PIECEWISE):  47%|████▋     | 8/17 [00:02<00:03,  2.52it/s]Capturing CUDA graphs (PIECEWISE):  53%|█████▎    | 9/17 [00:02<00:04,  1.89it/s]Capturing CUDA graphs (PIECEWISE):  59%|█████▉    | 10/17 [00:03<00:04,  1.65it/s]Capturing CUDA graphs (PIECEWISE):  65%|██████▍   | 11/17 [00:04<00:03,  1.58it/s]Capturing CUDA graphs (PIECEWISE):  71%|███████   | 12/17 [00:04<00:02,  1.68it/s]Capturing CUDA graphs (PIECEWISE):  76%|███████▋  | 13/17 [00:05<00:01,  2.14it/s]Capturing CUDA graphs (PIECEWISE):  82%|████████▏ | 14/17 [00:05<00:01,  2.64it/s]Capturing CUDA graphs (PIECEWISE):  88%|████████▊ | 15/17 [00:05<00:00,  3.15it/s]Capturing CUDA graphs (PIECEWISE):  94%|█████████▍| 16/17 [00:05<00:00,  3.66it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 17/17 [00:05<00:00,  4.14it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 17/17 [00:05<00:00,  2.94it/s]
+Capturing CUDA graphs (FULL):   0%|          | 0/7 [00:00<?, ?it/s]Capturing CUDA graphs (FULL):  14%|█▍        | 1/7 [00:00<00:02,  2.96it/s]Capturing CUDA graphs (FULL):  29%|██▊       | 2/7 [00:00<00:01,  4.02it/s]Capturing CUDA graphs (FULL):  43%|████▎     | 3/7 [00:00<00:00,  4.65it/s]Capturing CUDA graphs (FULL):  57%|█████▋    | 4/7 [00:00<00:00,  4.86it/s]Capturing CUDA graphs (FULL):  71%|███████▏  | 5/7 [00:01<00:00,  5.05it/s]Capturing CUDA graphs (FULL):  86%|████████▌ | 6/7 [00:01<00:00,  5.17it/s]Capturing CUDA graphs (FULL): 100%|██████████| 7/7 [00:01<00:00,  5.30it/s]Capturing CUDA graphs (FULL): 100%|██████████| 7/7 [00:01<00:00,  4.86it/s]
+Capturing decoder replay CUDA graphs (PIECEWISE):   0%|          | 0/8 [00:00<?, ?it/s]Capturing decoder replay CUDA graphs (PIECEWISE):  25%|██▌       | 2/8 [00:00<00:00, 11.40it/s]Capturing decoder replay CUDA graphs (PIECEWISE):  50%|█████     | 4/8 [00:00<00:00, 11.43it/s]Capturing decoder replay CUDA graphs (PIECEWISE):  75%|███████▌  | 6/8 [00:00<00:00, 11.28it/s]Capturing decoder replay CUDA graphs (PIECEWISE): 100%|██████████| 8/8 [00:00<00:00, 11.45it/s]Capturing decoder replay CUDA graphs (PIECEWISE): 100%|██████████| 8/8 [00:00<00:00, 11.42it/s]
+(Worker_TP1 pid=391) INFO 12-20 08:05:31 [speculator.py:170] Capturing model for DSpark speculator...
+(Worker_TP0 pid=390) INFO 12-20 08:05:31 [speculator.py:170] Capturing model for DSpark speculator...
+Capturing dspark CUDA graphs (FULL):   0%|          | 0/7 [00:00<?, ?it/s]Capturing dspark CUDA graphs (FULL):  71%|███████▏  | 5/7 [00:00<00:00, 45.36it/s]Capturing dspark CUDA graphs (FULL): 100%|██████████| 7/7 [00:00<00:00, 46.15it/s]
+(Worker_TP0 pid=390) INFO 12-20 08:05:32 [model_runner.py:1247] Graph capturing finished in 9 secs, took 0.78 GiB
+(Worker_TP0 pid=390) INFO 12-20 08:05:32 [gpu_worker.py:1237] Free memory on device (78.38/79.3 GiB) on startup. Desired GPU memory utilization is (0.985, 78.11 GiB). Actual usage is 74.2 GiB for consumed memory (weights + non-torch), 0.52 GiB for peak activation, and 0.78 GiB for CUDAGraph memory. Replace gpu_memory_utilization config with `--kv-cache-memory=2644991140` (2.46 GiB) to fit into requested memory, or `--kv-cache-memory=2935622656` (2.73 GiB) to fully utilize gpu memory. Current kv cache memory in use is 3.39 GiB.
+(Worker_TP1 pid=391) INFO 12-20 08:05:32 [model_runner.py:1247] Graph capturing finished in 9 secs, took 0.79 GiB
+(Worker_TP1 pid=391) INFO 12-20 08:05:32 [gpu_worker.py:1237] Free memory on device (78.36/79.3 GiB) on startup. Desired GPU memory utilization is (0.985, 78.11 GiB). Actual usage is 74.2 GiB for consumed memory (weights + non-torch), 0.52 GiB for peak activation, and 0.79 GiB for CUDAGraph memory. Replace gpu_memory_utilization config with `--kv-cache-memory=2642893988` (2.46 GiB) to fit into requested memory, or `--kv-cache-memory=2914651136` (2.71 GiB) to fully utilize gpu memory. Current kv cache memory in use is 3.39 GiB.
+(Worker_TP1 pid=391) INFO 12-20 08:05:32 [jit_monitor.py:87] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(Worker_TP0 pid=390) INFO 12-20 08:05:32 [jit_monitor.py:87] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(Worker_TP0 pid=390) INFO 12-20 08:05:32 [extensible_kv_cache.py:725] Memory after warmup: 3.33 GiB free, 0.0 GiB committed to the KV cache, 0.72 GiB kept for transient activations (0.66 GiB allocated at peak, 0.96 GiB of torch reservation growth); 14814 KV cache blocks (1.62 GiB) fit within the requested 78.11 GiB. Torch may reserve up to 75.65 GiB.
+(Worker_TP1 pid=391) INFO 12-20 08:05:32 [extensible_kv_cache.py:725] Memory after warmup: 3.31 GiB free, 0.0 GiB committed to the KV cache, 0.72 GiB kept for transient activations (0.66 GiB allocated at peak, 0.96 GiB of torch reservation growth); 14635 KV cache blocks (1.6 GiB) fit within the requested 78.11 GiB. Torch may reserve up to 75.65 GiB.
+(EngineCore pid=214) INFO 12-20 08:05:32 [kv_cache_utils.py:1218] GPU KV cache size: 1,540,506 tokens, Maximum concurrency for 327,680 tokens per request: 4.70x
+(Worker_TP0 pid=390) INFO 12-20 08:05:32 [factory.py:71] Creating v1 connector with name: OffloadingConnector and engine_id: e3cc04f4-41b1-43a8-a81c-ea815e2172f9
+(Worker_TP1 pid=391) INFO 12-20 08:05:32 [factory.py:71] Creating v1 connector with name: OffloadingConnector and engine_id: e3cc04f4-41b1-43a8-a81c-ea815e2172f9
+(Worker_TP0 pid=390) WARNING 12-20 08:05:32 [base.py:272] Initializing KVConnectorBase_V1. This API is experimental and subject to change in the future as we iterate the design.
+(Worker_TP1 pid=391) WARNING 12-20 08:05:32 [base.py:272] Initializing KVConnectorBase_V1. This API is experimental and subject to change in the future as we iterate the design.
+(Worker_TP0 pid=390) INFO 12-20 08:05:32 [kv_cache_utils.py:908] kv cache group sizes (32, 32, 32, 32, 32, 32, 32, 32, 128, 8)
+(Worker_TP0 pid=390) INFO 12-20 08:05:32 [kv_cache_utils.py:909] kv lcm block sizes 128
+(Worker_TP1 pid=391) INFO 12-20 08:05:32 [factory.py:57] Creating offloading spec with name: TieringOffloadingSpec
+(Worker_TP0 pid=390) INFO 12-20 08:05:32 [factory.py:57] Creating offloading spec with name: TieringOffloadingSpec
+(Worker_TP1 pid=391) INFO 12-20 08:05:32 [extensible_kv_cache.py:558] Extended KV cache to 14635 blocks (1.60 GiB).
+(Worker_TP0 pid=390) INFO 12-20 08:05:32 [extensible_kv_cache.py:558] Extended KV cache to 14635 blocks (1.60 GiB).
+(Worker_TP0 pid=390) INFO 12-20 08:05:32 [shared_offload_region.py:238] Created mmap file /dev/shm/vllm_offload_e3cc04f4-41b1-43a8-a81c-ea815e2172f9.mmap (17.18 GB)
+(Worker_TP1 pid=391) INFO 12-20 08:05:32 [shared_offload_region.py:217] Opened existing mmap file /dev/shm/vllm_offload_e3cc04f4-41b1-43a8-a81c-ea815e2172f9.mmap
+(Worker_TP1 pid=391) INFO 12-20 08:05:38 [gpu_worker.py:852] Allocating 1 CPU tensors...
+(Worker_TP1 pid=391) INFO 12-20 08:05:38 [gpu_worker.py:257] Registering full CPU offload region rank=0 (row=118784, slot=117216 bytes): less than 3145728 bytes saved per row
+(Worker_TP0 pid=390) INFO 12-20 08:05:38 [gpu_worker.py:852] Allocating 1 CPU tensors...
+(Worker_TP0 pid=390) INFO 12-20 08:05:38 [gpu_worker.py:257] Registering full CPU offload region rank=0 (row=118784, slot=117216 bytes): less than 3145728 bytes saved per row
+(Worker_TP0 pid=390) WARNING 12-20 08:05:42 [host_register.py:61] cudaHostRegister failed (code=1) — transfers will still work but may be slower (unpinned DMA)
+(Worker_TP0 pid=390) WARNING 12-20 08:05:42 [gpu_worker.py:280] host_register failed for rank=0 at 0.00 of 17.18 GB; the offload region stays pageable
+(EngineCore pid=214) INFO 12-20 08:06:05 [core.py:452] init engine (profile, create kv cache, warmup model) took 61.24 s
+/usr/local/lib/python3.14/dist-packages/transformers/configuration_utils.py:732: FutureWarning: `rope_scaling` is deprecated and will be removed in a future version. Set `rope_parameters` instead, with `rope_type` and `rope_theta` included.
+  warnings.warn(
+(EngineCore pid=214) INFO 12-20 08:06:07 [factory.py:71] Creating v1 connector with name: OffloadingConnector and engine_id: e3cc04f4-41b1-43a8-a81c-ea815e2172f9
+(EngineCore pid=214) WARNING 12-20 08:06:07 [base.py:272] Initializing KVConnectorBase_V1. This API is experimental and subject to change in the future as we iterate the design.
+(EngineCore pid=214) INFO 12-20 08:06:07 [factory.py:57] Creating offloading spec with name: TieringOffloadingSpec
+(EngineCore pid=214) INFO 12-20 08:06:07 [shared_offload_region.py:217] Opened existing mmap file /dev/shm/vllm_offload_e3cc04f4-41b1-43a8-a81c-ea815e2172f9.mmap
+(EngineCore pid=214) INFO 12-20 08:06:07 [spec.py:449] Created secondary tier #0 (fs)
+(EngineCore pid=214) INFO 12-20 08:06:07 [spec.py:492] Created TieringOffloadingManager with primary tier (lru, 144631 chunks) and 1 secondary tier(s)
+(EngineCore pid=214) INFO 12-20 08:06:07 [vllm.py:1604] Resolved Engram configuration: EngramConfig(cpu_offload=True, disk_offload=True, embedding_across_dp=False, dp_shared_memory=False, use_thp=False, peer_group_size=0, peer_group_transport='nvlink', peer_group_fetch='sync', peer_group_rdma_inflight=8, peer_group_thp_dir=None, peer_group_store=None)
+(EngineCore pid=214) INFO 12-20 08:06:07 [vllm.py:936] Auto-enabling VLLM_USE_BREAKABLE_CUDAGRAPH=1. Set VLLM_USE_BREAKABLE_CUDAGRAPH=0 to opt out.
+(EngineCore pid=214) INFO 12-20 08:06:07 [kernel.py:601] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['vllm_c', 'native'], rotary_embedding_query_only=['vllm_c', 'native'])
+(EngineCore pid=214) WARNING 12-20 08:06:07 [vllm.py:2496] max_num_scheduled_tokens is set to 1024 based on the speculative decoding settings. This may lead to suboptimal performance. Consider increasing max_num_batched_tokens to accommodate the additional draft token slots, or decrease num_speculative_tokens.
+(EngineCore pid=214) INFO 12-20 08:06:07 [vllm.py:3181] EC/KV consumer: pre-computed-embedding inputs may omit the embedding tensor.
+(EngineCore pid=214) INFO 12-20 08:06:07 [compilation.py:446] Enabled custom fusions: norm_quant, act_quant
+(APIServer pid=1) INFO 12-20 08:06:07 [entry.py:135] Supported tasks: ['generate']
+(APIServer pid=1) INFO 12-20 08:06:07 [factories.py:109] Scale-out endpoints are disabled. Restart vllm serve with --enable-scale-out to enable them.
+(APIServer pid=1) INFO 12-20 08:06:08 [parser_manager.py:36] "auto" tool choice has been enabled.
+/usr/local/lib/python3.14/dist-packages/transformers/configuration_utils.py:732: FutureWarning: `rope_scaling` is deprecated and will be removed in a future version. Set `rope_parameters` instead, with `rope_type` and `rope_theta` included.
+  warnings.warn(
+(APIServer pid=1) WARNING 12-20 08:06:08 [model.py:2156] Default vLLM sampling parameters have been overridden by the model's `generation_config.json`: `{'temperature': 0.7, 'top_p': 0.95}`. If this is not intended, please relaunch vLLM instance with `--generation-config vllm`.
+(APIServer pid=1) INFO 12-20 08:06:08 [entry.py:139] Starting vLLM server on http://0.0.0.0:18141
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:189] Available routes are:
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /openapi.json, Methods: GET, HEAD
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /docs, Methods: GET, HEAD
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /docs/oauth2-redirect, Methods: GET, HEAD
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /redoc, Methods: GET, HEAD
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /load, Methods: GET
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /version, Methods: GET
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /kv_event_sources, Methods: GET
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /health, Methods: GET
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /health_generate, Methods: GET
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /metrics, Methods: GET
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /tokenize, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /detokenize, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/models, Methods: GET
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/systemone, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/decisions, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /ping, Methods: GET
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /ping, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /invocations, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/chat/completions, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/chat/completions/batch, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/responses, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/responses/{response_id}, Methods: GET
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/responses/{response_id}/cancel, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/completions, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/messages, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/messages/count_tokens, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /generative_scoring, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /scale_elastic_ep, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /is_scaling_elastic_ep, Methods: POST
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/chat/completions/render, Methods: POST (disabled)
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/messages/render, Methods: POST (disabled)
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/completions/render, Methods: POST (disabled)
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/responses/render, Methods: POST (disabled)
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/chat/completions/derender, Methods: POST (disabled)
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /v1/completions/derender, Methods: POST (disabled)
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /inference/v1/generate, Methods: POST (disabled)
+(APIServer pid=1) INFO 12-20 08:06:08 [launcher.py:199] Route: /inference/v1/abort_requests, Methods: POST (disabled)
+INFO:     Started server process [1]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     172.17.0.1:46416 - "GET /health HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46422 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46416 - "GET /health HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46438 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46416 - "GET /health HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46440 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46416 - "GET /health HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46448 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46416 - "GET /health HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46458 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46416 - "GET /health HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46460 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46466 - "GET /v1/models HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46480 - "GET /health HTTP/1.1" 200 OK
+INFO:     172.17.0.1:46416 - "GET /health HTTP/1.1" 200 OK

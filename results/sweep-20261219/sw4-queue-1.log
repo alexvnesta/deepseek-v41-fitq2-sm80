@@ -1,0 +1,53 @@
+07:08:16 [queue-1] overrides backed up to deepseek_hosted_fitq.env.bak-pre-sw4-20261220T070816Z
+07:08:16 [queue-1] stopping deepseek-hosted.service for the GPU checks
+07:08:23 [gpu-gemv] start (GPUs 1)
+07:08:23 [gpu-wo-a] start (GPUs 0)
+07:08:36 [gpu-wo-a] rc=1: FileNotFoundError: [Errno 2] No such file or directory: '/m/model-00047-of-00048.safetensors'
+07:08:51 [gpu-gemv] rc=0: PASS
+07:08:51 [gpu-vision] start (GPUs 0)
+07:09:05 [gpu-vision] rc=0: PASS
+07:09:05 [gpu-s4] start (GPUs 0,1)
+07:09:25 [gpu-s4] rc=0: PASS
+apps left on the GPUs: ''
+07:09:26 GPU-TESTS-DONE
+07:09:26 [queue-1] GPU checks: wo_a=FileNotFoundError: [Errno 2] No such file or directory: '/m/model-00047-of-00048.safetensors' gemv=PASS vision=PASS s4=PASS
+07:09:26 [sw4-w1-verify] window start; overrides: sweep-envs/sw4-w1-verify.env
+07:09:26 [sw4-w1-verify] stopping deepseek-hosted.service
+07:09:26 [sw4-w1-verify] starting deepseek-hosted.service
+07:13:58 [sw4-w1-verify] engine healthy after 272 s
+07:13:58 [sw4-w1-verify] router healthy
+07:13:58 [sw4-w1-verify] window done (bench skipped)
+07:13:58 [queue-1] WINDOW sw4-w1-verify rc=0
+[sw4-w1v-a] code:30     prompt=29446 cached=0 chars/tok=3.81 ttft=7.158s prefill=4113.9 tok/s engine_prefill=4168.9 tok/s queue=0.0081 engram_rd=62888.1 iops/274.42 MB/s l3_wr=3.69 MB/s cpu=3.84 cores gpu=[54.4, 48.2] foreign_gen=0
+[sw4-w1v] spec solo: {"num_drafts": 718.0, "num_draft_tokens": 3590.0, "num_accepted_tokens": 1586.0, "tokens_per_step": 3.209, "acceptance_rate": 0.4418, "per_position_acceptance": [0.7326, 0.5209, 0.3997, 0.3036, 0.2521], "pooled_decode_tok_s": 187.1, "foreign_token_share": 0.003, "ms_per_step": 17.1}
+[sw4-w1v] spec greedy: {"num_drafts": 1402.0, "num_draft_tokens": 7010.0, "num_accepted_tokens": 3200.0, "tokens_per_step": 3.282, "acceptance_rate": 0.4565, "per_position_acceptance": [0.7525, 0.5514, 0.4101, 0.3195, 0.2489], "pooled_decode_tok_s": 203.3, "foreign_token_share": 0.002, "ms_per_step": 16.12}
+[sw4-w1v] c=4: {"agg_tok_s": 437.1, "mean_per_req_tok_s": 117.0, "wall_s": 4.69}
+2
+[sw4-w1v-b] code:30     prompt=29446 cached=0 chars/tok=3.81 ttft=4.965s prefill=5931.3 tok/s engine_prefill=6015.2 tok/s queue=0.007 engram_rd=59.4 iops/0.25 MB/s l3_wr=5.15 MB/s cpu=3.63 cores gpu=[64.0, 66.3] foreign_gen=0
+      2 shared global top-k verify: compared tables=0 (graph replays included) traced computed/reused=873/0 mismatches=0
+      2 shared global top-k verify: compared tables=0 (graph replays included) traced computed/reused=4995/0 mismatches=0
+      2 shared global top-k verify: compared tables=0 (graph replays included) traced computed/reused=4729/0 mismatches=0
+      2 shared global top-k verify: compared tables=0 (graph replays included) traced computed/reused=4539/0 mismatches=0
+      2 shared global top-k verify: compared tables=0 (graph replays included) traced computed/reused=4425/0 mismatches=0
+      2 shared global top-k verify: compared tables=0 (graph replays included) traced computed/reused=4311/0 mismatches=0
+      2 shared global top-k verify: compared tables=0 (graph replays included) traced computed/reused=3133/0 mismatches=0
+      2 shared global top-k verify: compared tables=0 (graph replays included) traced computed/reused=3095/0 mismatches=0
+      2 shared global top-k verify: compared tables=0 (graph replays included) traced computed/reused=1/0 mismatches=0
+      2 Engram decode-path staging (E1) on: one native call for steps under 64 tokens, pooled probe from 64 rows
+      2 DSV4.1 vision offload: prefetch verified passes=2 stages=72 mismatches=0
+      2 DSV4.1 vision offload: prefetch enabled: two device buffers, 45.0 + 25.0 MiB (stage i in buffer i % 2), one copy per stage on a dedicated stream; verify passes=2.
+      1 Engram fast staging (verification finished): steps=499 rows=633624 read-ahead hit/miss=518952/0 jobs=56 cancelled=0 sync rows=114672 (not cached 51593) host 7.742 ms/step verified steps=500 rows=633624 mismatches=0; steps under 64 tokens=469 (one-call 470) host 2.816 ms/step
+      1 Engram fast staging (verification finished): steps=499 rows=512433 read-ahead hit/miss=401779/0 jobs=56 cancelled=0 sync rows=110654 (not cached 33503) host 6.833 ms/step verified steps=500 rows=512433 mismatches=0; steps under 64 tokens=469 (one-call 470) host 2.713 ms/step
+      1 DSV4.1 vision offload: prefetch active on cuda:1: device buffers 45.0 + 25.0 MiB, allocated for each pass and dropped after its last stage.
+      1 DSV4.1 vision offload: prefetch active on cuda:0: device buffers 45.0 + 25.0 MiB, allocated for each pass and dropped after its last stage.
+      1 DSV4.1 Ampere all-reduce: rank 1 of 2 runs the one-shot Lamport protocol (VLLM_DSV41_AMPERE_ONE_SHOT_TP2=1).
+      1 DSV4.1 Ampere all-reduce: rank 0 of 2 runs the one-shot Lamport protocol (VLLM_DSV41_AMPERE_ONE_SHOT_TP2=1).
+07:15:14 [queue-1] verify gates: E1 finished=2 bad=0 disabled=0 | S3 ok-lines=0 bad=0 | V1 ok=2 bad=0 | S4 one-shot ranks=2 | log errors=0
+07:15:14 [queue-1] ROLLBACK: a verification gate failed
+07:15:27 [sw4-rollback] window start; overrides: sweep-envs/opt-sw3-all.env
+07:15:27 [sw4-rollback] stopping deepseek-hosted.service
+07:15:27 [sw4-rollback] starting deepseek-hosted.service
+07:19:19 [sw4-rollback] engine healthy after 232 s
+07:19:19 [sw4-rollback] router healthy
+07:19:19 [sw4-rollback] window done (bench skipped)
+07:19:19 [queue-1] QUEUE-1-ROLLED-BACK (window rc=0)

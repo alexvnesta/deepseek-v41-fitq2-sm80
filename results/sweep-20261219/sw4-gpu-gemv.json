@@ -1,0 +1,293 @@
+{
+ "gpu": "NVIDIA A100 80GB PCIe",
+ "shapes": {
+  "fused_wqa_wkv": {
+   "shape": [
+    1792,
+    5120
+   ],
+   "rows": {
+    "1": {
+     "marlin_max_error_ulps": 0.5,
+     "gemv_max_error_ulps": 0.5,
+     "marlin_eager_us": 94.88,
+     "marlin_graph_us": 15.98,
+     "gemv_eager_us": 66.25,
+     "gemv_graph_us": 7.65,
+     "gemv_over_marlin_graph": 0.479
+    },
+    "6": {
+     "marlin_max_error_ulps": 0.57,
+     "gemv_max_error_ulps": 1.78,
+     "marlin_eager_us": 86.85,
+     "marlin_graph_us": 16.02,
+     "gemv_eager_us": 63.15,
+     "gemv_graph_us": 8.69,
+     "gemv_over_marlin_graph": 0.542
+    },
+    "12": {
+     "marlin_max_error_ulps": 2.6,
+     "gemv_max_error_ulps": 2.6,
+     "marlin_eager_us": 86.73,
+     "marlin_graph_us": 16.0,
+     "gemv_eager_us": 63.06,
+     "gemv_graph_us": 10.09,
+     "gemv_over_marlin_graph": 0.631
+    },
+    "24": {
+     "marlin_max_error_ulps": 120.9,
+     "gemv_max_error_ulps": 135.1,
+     "marlin_eager_us": 87.53,
+     "marlin_graph_us": 18.3,
+     "gemv_eager_us": 63.69,
+     "gemv_graph_us": 11.36,
+     "gemv_over_marlin_graph": 0.621
+    },
+    "48": {
+     "marlin_max_error_ulps": 3.02,
+     "gemv_max_error_ulps": 1.98,
+     "marlin_eager_us": 87.42,
+     "marlin_graph_us": 21.78,
+     "gemv_eager_us": 64.0,
+     "gemv_graph_us": 19.46,
+     "gemv_over_marlin_graph": 0.893
+    }
+   },
+   "packed_mib_per_layer": 8.78
+  },
+  "down_proj": {
+   "shape": [
+    5120,
+    1152
+   ],
+   "rows": {
+    "1": {
+     "marlin_max_error_ulps": 1.56,
+     "gemv_max_error_ulps": 2.56,
+     "marlin_eager_us": 68.95,
+     "marlin_graph_us": 10.82,
+     "gemv_eager_us": 62.23,
+     "gemv_graph_us": 4.85,
+     "gemv_over_marlin_graph": 0.448
+    },
+    "6": {
+     "marlin_max_error_ulps": 0.96,
+     "gemv_max_error_ulps": 1.36,
+     "marlin_eager_us": 68.66,
+     "marlin_graph_us": 10.97,
+     "gemv_eager_us": 62.29,
+     "gemv_graph_us": 5.26,
+     "gemv_over_marlin_graph": 0.479
+    },
+    "12": {
+     "marlin_max_error_ulps": 1.21,
+     "gemv_max_error_ulps": 22.3,
+     "marlin_eager_us": 69.11,
+     "marlin_graph_us": 11.97,
+     "gemv_eager_us": 62.3,
+     "gemv_graph_us": 6.55,
+     "gemv_over_marlin_graph": 0.547
+    },
+    "24": {
+     "marlin_max_error_ulps": 0.64,
+     "gemv_max_error_ulps": 2.97,
+     "marlin_eager_us": 69.01,
+     "marlin_graph_us": 13.36,
+     "gemv_eager_us": 62.11,
+     "gemv_graph_us": 7.87,
+     "gemv_over_marlin_graph": 0.589
+    },
+    "48": {
+     "marlin_max_error_ulps": 6.18,
+     "gemv_max_error_ulps": 5.05,
+     "marlin_eager_us": 70.05,
+     "marlin_graph_us": 16.63,
+     "gemv_eager_us": 64.55,
+     "gemv_graph_us": 14.94,
+     "gemv_over_marlin_graph": 0.898
+    }
+   },
+   "packed_mib_per_layer": 5.65
+  },
+  "gate_up_proj": {
+   "shape": [
+    2304,
+    5120
+   ],
+   "rows": {
+    "1": {
+     "marlin_max_error_ulps": 0.51,
+     "gemv_max_error_ulps": 0.5,
+     "marlin_eager_us": 68.67,
+     "marlin_graph_us": 15.89,
+     "gemv_eager_us": 63.37,
+     "gemv_graph_us": 11.16,
+     "gemv_over_marlin_graph": 0.702
+    },
+    "6": {
+     "marlin_max_error_ulps": 18.76,
+     "gemv_max_error_ulps": 17.24,
+     "marlin_eager_us": 68.92,
+     "marlin_graph_us": 15.93,
+     "gemv_eager_us": 63.77,
+     "gemv_graph_us": 11.67,
+     "gemv_over_marlin_graph": 0.733
+    },
+    "12": {
+     "marlin_max_error_ulps": 2.62,
+     "gemv_max_error_ulps": 1.15,
+     "marlin_eager_us": 68.79,
+     "marlin_graph_us": 16.13,
+     "gemv_eager_us": 63.65,
+     "gemv_graph_us": 12.48,
+     "gemv_over_marlin_graph": 0.774
+    },
+    "24": {
+     "marlin_max_error_ulps": 6.54,
+     "gemv_max_error_ulps": 0.82,
+     "marlin_eager_us": 69.11,
+     "marlin_graph_us": 17.98,
+     "gemv_eager_us": 63.37,
+     "gemv_graph_us": 14.57,
+     "gemv_over_marlin_graph": 0.81
+    },
+    "48": {
+     "marlin_max_error_ulps": 14.49,
+     "gemv_max_error_ulps": 2.14,
+     "marlin_eager_us": 69.01,
+     "marlin_graph_us": 21.5,
+     "gemv_eager_us": 63.87,
+     "gemv_graph_us": 24.95,
+     "gemv_over_marlin_graph": 1.16
+    }
+   },
+   "packed_mib_per_layer": 11.29
+  },
+  "wq_b": {
+   "shape": [
+    16384,
+    1280
+   ],
+   "rows": {
+    "1": {
+     "marlin_max_error_ulps": 0.5,
+     "gemv_max_error_ulps": 0.91,
+     "marlin_eager_us": 68.52,
+     "marlin_graph_us": 15.75,
+     "gemv_eager_us": 62.51,
+     "gemv_graph_us": 15.03,
+     "gemv_over_marlin_graph": 0.954
+    },
+    "6": {
+     "marlin_max_error_ulps": 2.98,
+     "gemv_max_error_ulps": 3.98,
+     "marlin_eager_us": 69.02,
+     "marlin_graph_us": 15.76,
+     "gemv_eager_us": 63.01,
+     "gemv_graph_us": 15.48,
+     "gemv_over_marlin_graph": 0.982
+    },
+    "12": {
+     "marlin_max_error_ulps": 8.01,
+     "gemv_max_error_ulps": 3.41,
+     "marlin_eager_us": 68.56,
+     "marlin_graph_us": 16.13,
+     "gemv_eager_us": 62.38,
+     "gemv_graph_us": 16.5,
+     "gemv_over_marlin_graph": 1.023
+    },
+    "24": {
+     "marlin_max_error_ulps": 23.33,
+     "gemv_max_error_ulps": 7.44,
+     "marlin_eager_us": 69.04,
+     "marlin_graph_us": 20.12,
+     "gemv_eager_us": 63.92,
+     "gemv_graph_us": 21.18,
+     "gemv_over_marlin_graph": 1.053
+    },
+    "48": {
+     "marlin_max_error_ulps": 11.95,
+     "gemv_max_error_ulps": 22.5,
+     "marlin_eager_us": 69.44,
+     "marlin_graph_us": 24.58,
+     "gemv_eager_us": 64.0,
+     "gemv_graph_us": 29.35,
+     "gemv_over_marlin_graph": 1.194
+    }
+   },
+   "packed_mib_per_layer": 20.08
+  },
+  "wo_b": {
+   "shape": [
+    5120,
+    4096
+   ],
+   "rows": {
+    "1": {
+     "marlin_max_error_ulps": 0.5,
+     "gemv_max_error_ulps": 0.55,
+     "marlin_eager_us": 68.84,
+     "marlin_graph_us": 19.07,
+     "gemv_eager_us": 62.34,
+     "gemv_graph_us": 14.84,
+     "gemv_over_marlin_graph": 0.778
+    },
+    "6": {
+     "marlin_max_error_ulps": 2.07,
+     "gemv_max_error_ulps": 1.27,
+     "marlin_eager_us": 69.34,
+     "marlin_graph_us": 19.03,
+     "gemv_eager_us": 64.69,
+     "gemv_graph_us": 16.15,
+     "gemv_over_marlin_graph": 0.849
+    },
+    "12": {
+     "marlin_max_error_ulps": 1.03,
+     "gemv_max_error_ulps": 1.73,
+     "marlin_eager_us": 68.83,
+     "marlin_graph_us": 20.12,
+     "gemv_eager_us": 63.79,
+     "gemv_graph_us": 20.12,
+     "gemv_over_marlin_graph": 1.0
+    },
+    "24": {
+     "marlin_max_error_ulps": 16.93,
+     "gemv_max_error_ulps": 4.93,
+     "marlin_eager_us": 69.44,
+     "marlin_graph_us": 21.5,
+     "gemv_eager_us": 63.72,
+     "gemv_graph_us": 22.81,
+     "gemv_over_marlin_graph": 1.061
+    },
+    "48": {
+     "marlin_max_error_ulps": 20.19,
+     "gemv_max_error_ulps": 68.19,
+     "marlin_eager_us": 69.64,
+     "marlin_graph_us": 26.46,
+     "gemv_eager_us": 64.17,
+     "gemv_graph_us": 38.12,
+     "gemv_over_marlin_graph": 1.441
+    }
+   },
+   "packed_mib_per_layer": 20.08
+  }
+ },
+ "failed": 0,
+ "note": "43 calls over 4 distinct weights per sample, median of 30; microseconds per call",
+ "hybrid_paths": {
+  "max_rows": 24,
+  "checks": {
+   "1": true,
+   "24": true,
+   "25": true,
+   "300": true,
+   "3-D input goes to Marlin": true
+  },
+  "stats": {
+   "layers": 1,
+   "refused": 0,
+   "packed_bytes": 9211328
+  }
+ },
+ "verdict": "PASS"
+}

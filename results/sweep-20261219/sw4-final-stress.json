@@ -1,0 +1,103 @@
+{
+  "label": "sw4-final-stress",
+  "started_utc": "2026-12-20T08:31:07Z",
+  "wall_s": 59.5,
+  "long": {
+    "ok": true,
+    "prompt_tokens": 175449,
+    "cached_tokens": 0,
+    "completion_tokens": 400,
+    "ttft_s": 56.457,
+    "prefill_tok_s": 3107.6,
+    "decode_tok_s": 131.9,
+    "finish_reason": "length"
+  },
+  "long_needle_ok": true,
+  "side": [
+    {
+      "ok": true,
+      "prompt_tokens": 12054,
+      "cached_tokens": 0,
+      "completion_tokens": 529,
+      "ttft_s": 15.909,
+      "prefill_tok_s": 757.7,
+      "decode_tok_s": 39.9,
+      "finish_reason": "stop"
+    },
+    {
+      "ok": true,
+      "prompt_tokens": 12054,
+      "cached_tokens": 0,
+      "completion_tokens": 393,
+      "ttft_s": 4.141,
+      "prefill_tok_s": 2911.0,
+      "decode_tok_s": 36.6,
+      "finish_reason": "stop"
+    },
+    {
+      "ok": true,
+      "prompt_tokens": 12054,
+      "cached_tokens": 0,
+      "completion_tokens": 523,
+      "ttft_s": 4.476,
+      "prefill_tok_s": 2693.3,
+      "decode_tok_s": 34.6,
+      "finish_reason": "stop"
+    },
+    {
+      "ok": true,
+      "prompt_tokens": 12054,
+      "cached_tokens": 0,
+      "completion_tokens": 445,
+      "ttft_s": 10.575,
+      "prefill_tok_s": 1139.8,
+      "decode_tok_s": 34.4,
+      "finish_reason": "stop"
+    },
+    {
+      "ok": true,
+      "prompt_tokens": 12054,
+      "cached_tokens": 0,
+      "completion_tokens": 473,
+      "ttft_s": 9.797,
+      "prefill_tok_s": 1230.4,
+      "decode_tok_s": 34.2,
+      "finish_reason": "stop"
+    },
+    {
+      "ok": true,
+      "prompt_tokens": 12054,
+      "cached_tokens": 0,
+      "completion_tokens": 468,
+      "ttft_s": 17.003,
+      "prefill_tok_s": 708.9,
+      "decode_tok_s": 40.4,
+      "finish_reason": "stop"
+    },
+    {
+      "ok": true,
+      "prompt_tokens": 12054,
+      "cached_tokens": 0,
+      "completion_tokens": 552,
+      "ttft_s": 22.482,
+      "prefill_tok_s": 536.2,
+      "decode_tok_s": 47.5,
+      "finish_reason": "stop"
+    }
+  ],
+  "all_ok": true,
+  "vision_ok": true,
+  "gpu_mem_mib_idle_used": [
+    79821,
+    80463
+  ],
+  "gpu_mem_mib_peak_used": [
+    80437,
+    80463
+  ],
+  "gpu_mem_mib_min_free": [
+    1483,
+    1457
+  ],
+  "log_errors": []
+}

@@ -1,0 +1,57 @@
+module   /tmp/serve/dsv41_vision_offload.py sha256 0c3bc4c0f9c05f058b02578e8d5b674ec56ae2ad4763a564de776070aeedd73e
+torch    2.14.0+cu132, device cuda:0 (NVIDIA A100 80GB PCIe)
+tower    264 tensors in 36 stages, 455.6 MiB, largest stage 45.0 MiB, arena page-locked; prefetch buffers 45.0 + 25.0 MiB
+
+checks
+  [ok] 576 patches: the reference output is finite and non-zero
+  [ok] 576 patches: the shipped path repeats itself bit for bit (7 passes)
+  [ok] 576 patches: prefetch output bit-identical to the shipped path (7/7 passes)
+  [info] 576 patches: resident (no offload) output bit-identical to the shipped path
+  [ok] 5472 patches: the reference output is finite and non-zero
+  [ok] 5472 patches: the shipped path repeats itself bit for bit (7 passes)
+  [ok] 5472 patches: prefetch output bit-identical to the shipped path (7/7 passes)
+  [info] 5472 patches: resident (no offload) output bit-identical to the shipped path
+  [ok] the host arena is page-locked
+  [ok] every stage of every prefetch pass ran from a buffer, all but the first copied ahead (buffered 720, ahead 700, uploads 720)
+  [ok] buffer sizes: largest even and largest odd stage
+  [ok] 576 patches: peak GPU memory beyond the activations is 70.8 MiB, within the two buffers (70.0 MiB) + 16 MiB (shipped path: 35.2 MiB)
+  [ok] 576 patches: nothing left on the GPU after a prefetch pass (0 B)
+  [ok] 5472 patches: peak GPU memory beyond the activations is 71.7 MiB, within the two buffers (70.0 MiB) + 16 MiB (shipped path: 11.4 MiB)
+  [ok] 5472 patches: nothing left on the GPU after a prefetch pass (0 B)
+  [ok] 5472 patches: 16 passes queued without a synchronize, allocator churn between them: 16/16 bit-identical
+  [ok] 576 patches: output with VERIFY=2 bit-identical (7/7 passes)
+  [ok] 5472 patches: output with VERIFY=2 bit-identical (7/7 passes)
+  [ok] verify log line: DSV4.1 vision offload: prefetch verified passes=2 stages=72 mismatches=0
+  [ok] pageable arena: prefetch is refused, the shipped path runs, same output
+  [ok] VLLM_DSV41_VISION_OFFLOAD_PREFETCH_MAX_MB below the two buffers: prefetch is refused, same output
+  [info] control without the ordering waits: 16/16 passes differ; this run would have noticed a broken schedule
+
+log lines from the module
+  INFO    DSV4.1 vision offload: prefetch enabled: two device buffers, 45.0 + 25.0 MiB (stage i in buffer i % 2), one copy per stage on a dedicated stream; verify passes=0.
+  INFO    DSV4.1 vision offload: prefetch active on cuda:0: device buffers 45.0 + 25.0 MiB, allocated for each pass and dropped after its last stage.
+  INFO    DSV4.1 vision offload: prefetch enabled: two device buffers, 45.0 + 25.0 MiB (stage i in buffer i % 2), one copy per stage on a dedicated stream; verify passes=2.
+  INFO    DSV4.1 vision offload: prefetch active on cuda:0: device buffers 45.0 + 25.0 MiB, allocated for each pass and dropped after its last stage.
+  INFO    DSV4.1 vision offload: prefetch verified passes=2 stages=72 mismatches=0
+  WARNING DSV4.1 vision offload: prefetch not used: the host arena is not page-locked, so every copy would block the host; per-tensor uploads instead.
+  WARNING DSV4.1 vision offload: prefetch not used: the two buffers need 45.0 + 25.0 MiB, above VLLM_DSV41_VISION_OFFLOAD_PREFETCH_MAX_MB=35.0073; per-tensor uploads instead.
+  INFO    DSV4.1 vision offload: prefetch enabled: two device buffers, 45.0 + 25.0 MiB (stage i in buffer i % 2), one copy per stage on a dedicated stream; verify passes=0.
+  INFO    DSV4.1 vision offload: prefetch active on cuda:0: device buffers 45.0 + 25.0 MiB, allocated for each pass and dropped after its last stage.
+
+timing (median of 7 passes; python = time until the pass returned, before any synchronize)
+   patches path         pass ms  python ms  peak MiB  rest B
+       576 resident        9.49       9.45      12.2       0
+       576 shipped        24.45      12.88      47.4       0
+       576 prefetch       18.47      14.51      83.0       0
+       576 verify         18.44      14.12      83.0       0
+       576 pageable       46.21      46.16      47.4       0
+       576 prefetch saves 5.98 ms per pass (24%)
+      5472 resident       24.29       9.45      92.7       0
+      5472 shipped        43.05      13.89     104.1       0
+      5472 prefetch       27.58      14.20     164.4       0
+      5472 verify         27.68      14.18     164.4       0
+      5472 pageable       56.10      56.04     104.1       0
+      5472 prefetch saves 15.47 ms per pass (36%)
+  (verify synchronizes at every stage and uploads every stage twice more: it is slow)
+
+8.8 s, 0 failed check(s)
+PASS

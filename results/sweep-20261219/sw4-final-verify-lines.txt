@@ -1,0 +1,19 @@
+      2 shared global top-k verify: compared tables=75450 (graph replays included) traced computed/reused=1073/3960 mismatches=0
+      2 shared global top-k verify: compared tables=72810 (graph replays included) traced computed/reused=1017/3750 mismatches=0
+      2 shared global top-k verify: compared tables=690 (graph replays included) traced computed/reused=183/690 mismatches=0
+      2 shared global top-k verify: compared tables=55650 (graph replays included) traced computed/reused=977/3600 mismatches=0
+      2 shared global top-k verify: compared tables=34860 (graph replays included) traced computed/reused=953/3510 mismatches=0
+      2 shared global top-k verify: compared tables=2250 (graph replays included) traced computed/reused=673/2460 mismatches=0
+      2 shared global top-k verify: compared tables=12990 (graph replays included) traced computed/reused=929/3420 mismatches=0
+      2 shared global top-k verify: compared tables=0 (graph replays included) traced computed/reused=1/0 mismatches=0
+      2 Engram decode-path staging (E1) on: one native call for steps under 64 tokens, pooled probe from 64 rows
+      2 DSV4.1 vision offload: prefetch verified passes=2 stages=72 mismatches=0
+      2 DSV4.1 vision offload: prefetch enabled: two device buffers, 45.0 + 25.0 MiB (stage i in buffer i % 2), one copy per stage on a dedicated stream; verify passes=2.
+      1 shared global top-k verify: compared tables=2220 (graph replays included) traced computed/reused=665/2430 mismatches=0
+      1 shared global top-k verify: compared tables=2193 (graph replays included) traced computed/reused=656/2403 mismatches=0
+      1 Engram fast staging (verification finished): steps=499 rows=659193 read-ahead hit/miss=546411/0 jobs=58 cancelled=0 sync rows=112782 (not cached 53147) host 9.838 ms/step verified steps=500 rows=659193 mismatches=0; steps under 64 tokens=468 (one-call 469) host 4.658 ms/step
+      1 Engram fast staging (verification finished): steps=499 rows=541662 read-ahead hit/miss=433679/0 jobs=58 cancelled=0 sync rows=107983 (not cached 36471) host 8.709 ms/step verified steps=500 rows=541662 mismatches=0; steps under 64 tokens=468 (one-call 469) host 4.598 ms/step
+      1 DSV4.1 vision offload: prefetch active on cuda:1: device buffers 45.0 + 25.0 MiB, allocated for each pass and dropped after its last stage.
+      1 DSV4.1 vision offload: prefetch active on cuda:0: device buffers 45.0 + 25.0 MiB, allocated for each pass and dropped after its last stage.
+      1 DSV4.1 Ampere all-reduce: rank 1 of 2 runs the two-shot Lamport protocol (VLLM_DSV41_AMPERE_ONE_SHOT_TP2=0).
+      1 DSV4.1 Ampere all-reduce: rank 0 of 2 runs the two-shot Lamport protocol (VLLM_DSV41_AMPERE_ONE_SHOT_TP2=0).

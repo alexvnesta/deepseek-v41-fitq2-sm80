@@ -1,0 +1,22 @@
+[ok] A decode asm: all codes x scale codes 10..246: 0 of 1048576 elements differ
+[ok] A decode lut: all codes x scale codes 10..246: 0 of 1048576 elements differ
+[info] asm decode differs from the shipped dequantization at scale codes [0] (the module admits 10..246)
+[ok] A guard: no admitted scale code differs
+[ok] B layer 0 asm: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..116
+[ok] B layer 0 lut: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..116
+[ok] B layer 3 asm: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..117
+[ok] B layer 3 lut: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..117
+[ok] B layer 20 asm: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..116
+[ok] B layer 20 lut: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..116
+Traceback (most recent call last):
+  File "/tmp/serve/test_wo_a_fp8_gpu.py", line 414, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/tmp/serve/test_wo_a_fp8_gpu.py", line 202, in main
+    loaded = real_wo_a(args.model_dir, layer, device)
+  File "/tmp/serve/test_wo_a_fp8_gpu.py", line 93, in real_wo_a
+    w = read_tensor(model_dir, f"layers.{layer}.attn.wo_a.weight")
+  File "/tmp/serve/test_wo_a_fp8_gpu.py", line 79, in read_tensor
+    with open(path, "rb") as fh:
+         ~~~~^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/m/model-00047-of-00048.safetensors'

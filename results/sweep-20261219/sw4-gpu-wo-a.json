@@ -1,0 +1,792 @@
+{
+ "checks": [
+  {
+   "name": "A decode asm: all codes x scale codes 10..246",
+   "ok": true,
+   "detail": "0 of 1048576 elements differ"
+  },
+  {
+   "name": "A decode lut: all codes x scale codes 10..246",
+   "ok": true,
+   "detail": "0 of 1048576 elements differ"
+  },
+  {
+   "name": "A guard: no admitted scale code differs",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "B layer 0 asm: dequantized codes equal the shipped BF16 weight",
+   "ok": true,
+   "detail": "0 differ; scale codes 114..116"
+  },
+  {
+   "name": "B layer 0 lut: dequantized codes equal the shipped BF16 weight",
+   "ok": true,
+   "detail": "0 differ; scale codes 114..116"
+  },
+  {
+   "name": "B layer 3 asm: dequantized codes equal the shipped BF16 weight",
+   "ok": true,
+   "detail": "0 differ; scale codes 114..117"
+  },
+  {
+   "name": "B layer 3 lut: dequantized codes equal the shipped BF16 weight",
+   "ok": true,
+   "detail": "0 differ; scale codes 114..117"
+  },
+  {
+   "name": "B layer 20 asm: dequantized codes equal the shipped BF16 weight",
+   "ok": true,
+   "detail": "0 differ; scale codes 114..116"
+  },
+  {
+   "name": "B layer 20 lut: dequantized codes equal the shipped BF16 weight",
+   "ok": true,
+   "detail": "0 differ; scale codes 114..116"
+  },
+  {
+   "name": "B layer 39 asm: dequantized codes equal the shipped BF16 weight",
+   "ok": true,
+   "detail": "0 differ; scale codes 114..118"
+  },
+  {
+   "name": "B layer 39 lut: dequantized codes equal the shipped BF16 weight",
+   "ok": true,
+   "detail": "0 differ; scale codes 114..118"
+  },
+  {
+   "name": "C GEMM T=1 normal",
+   "ok": true,
+   "detail": "kernel within 1 ulp 1.000000 max 0.51 ulp | bmm within 1 ulp 1.000000 max 0.51 ulp | equal to bmm 0.9993"
+  },
+  {
+   "name": "C GEMM T=1 mixed",
+   "ok": true,
+   "detail": "kernel within 1 ulp 1.000000 max 0.81 ulp | bmm within 1 ulp 1.000000 max 0.50 ulp | equal to bmm 0.9993"
+  },
+  {
+   "name": "C GEMM T=6 normal",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999919 max 2.08 ulp | bmm within 1 ulp 0.999919 max 1.13 ulp | equal to bmm 0.9995"
+  },
+  {
+   "name": "C GEMM T=6 mixed",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999878 max 94.16 ulp | bmm within 1 ulp 0.999919 max 70.16 ulp | equal to bmm 0.9996"
+  },
+  {
+   "name": "C GEMM T=12 normal",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999939 max 1.76 ulp | bmm within 1 ulp 1.000000 max 0.81 ulp | equal to bmm 0.9997"
+  },
+  {
+   "name": "C GEMM T=12 mixed",
+   "ok": true,
+   "detail": "kernel within 1 ulp 1.000000 max 0.71 ulp | bmm within 1 ulp 1.000000 max 0.58 ulp | equal to bmm 0.9997"
+  },
+  {
+   "name": "C GEMM T=24 normal",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999919 max 6.73 ulp | bmm within 1 ulp 0.999949 max 14.81 ulp | equal to bmm 0.9996"
+  },
+  {
+   "name": "C GEMM T=24 mixed",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999939 max 33.66 ulp | bmm within 1 ulp 0.999969 max 6.34 ulp | equal to bmm 0.9996"
+  },
+  {
+   "name": "C GEMM T=48 normal",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999939 max 12.04 ulp | bmm within 1 ulp 0.999964 max 9.50 ulp | equal to bmm 0.9996"
+  },
+  {
+   "name": "C GEMM T=48 mixed",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999919 max 4.14 ulp | bmm within 1 ulp 0.999959 max 2.15 ulp | equal to bmm 0.9997"
+  },
+  {
+   "name": "C GEMM T=64 normal",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999939 max 7.16 ulp | bmm within 1 ulp 0.999966 max 5.16 ulp | equal to bmm 0.9997"
+  },
+  {
+   "name": "C GEMM T=64 mixed",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999958 max 28.93 ulp | bmm within 1 ulp 0.999954 max 20.93 ulp | equal to bmm 0.9996"
+  },
+  {
+   "name": "C GEMM T=65 normal",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999951 max 169.47 ulp | bmm within 1 ulp 0.999977 max 143.47 ulp | equal to bmm 0.9996"
+  },
+  {
+   "name": "C GEMM T=65 mixed",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999944 max 461.50 ulp | bmm within 1 ulp 0.999962 max 109.50 ulp | equal to bmm 0.9997"
+  },
+  {
+   "name": "C GEMM T=256 normal",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999945 max 107.00 ulp | bmm within 1 ulp 0.999944 max 123.00 ulp | equal to bmm 0.9999"
+  },
+  {
+   "name": "C GEMM T=256 mixed",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999958 max 104.75 ulp | bmm within 1 ulp 0.999958 max 40.75 ulp | equal to bmm 0.9999"
+  },
+  {
+   "name": "C GEMM T=1024 normal",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999942 max 181.38 ulp | bmm within 1 ulp 0.999943 max 199.38 ulp | equal to bmm 0.9999"
+  },
+  {
+   "name": "C GEMM T=1024 mixed",
+   "ok": true,
+   "detail": "kernel within 1 ulp 0.999950 max 742.00 ulp | bmm within 1 ulp 0.999947 max 742.00 ulp | equal to bmm 0.9999"
+  },
+  {
+   "name": "D project phase A T=64 (kernel)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "D project phase A T=65 (shipped bmm, bit for bit)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "D project phase A T=1024 (shipped bmm, bit for bit)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "D project phase B T=64 (kernel)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "D project phase B T=65 (shipped bmm, bit for bit)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "D project phase B T=1024 (shipped bmm, bit for bit)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "E phase B: weight is the loaded FP8 storage, BF16 copy freed",
+   "ok": true,
+   "detail": "allocated +0.00 MiB after load"
+  },
+  {
+   "name": "E phase B: large step on the scratch equals the shipped bmm",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "E phase A: BF16 weight kept, codes adopted",
+   "ok": true,
+   "detail": "allocated +32.0 MiB"
+  },
+  {
+   "name": "E negative control: one flipped BF16 bit is refused, layer stays BF16",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "E negative control: a scale code outside the exact range is refused",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "failed": 0,
+ "torch": "2.14.0+cu132",
+ "gpu": "NVIDIA A100 80GB PCIe",
+ "module_defaults": {
+  "MAX_ROWS": 16,
+  "DEQUANT": "asm",
+  "WARMUP_ROWS": [
+   1,
+   17,
+   33,
+   49,
+   65,
+   257
+  ]
+ },
+ "asm_scale_codes_that_differ": [
+  0
+ ],
+ "real_layers": [
+  0,
+  3,
+  20,
+  39
+ ],
+ "gemm": {
+  "1": {
+   "normal": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9990234375,
+     "share_within_1_ulp": 1.0,
+     "max_error_ulps": 0.5052032470703125,
+     "within_bound": true,
+     "max_error_over_bound": 0.3261656479218133,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.999267578125
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.999755859375,
+     "share_within_1_ulp": 1.0,
+     "max_error_ulps": 0.5052032470703125,
+     "within_bound": true,
+     "max_error_over_bound": 0.3261656479218133
+    }
+   },
+   "mixed": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.999267578125,
+     "share_within_1_ulp": 1.0,
+     "max_error_ulps": 0.809814453125,
+     "within_bound": true,
+     "max_error_over_bound": 0.35019288846299834,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.999267578125
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 1.0,
+     "share_within_1_ulp": 1.0,
+     "max_error_ulps": 0.4999365210533142,
+     "within_bound": true,
+     "max_error_over_bound": 0.35019288846299834
+    }
+   }
+  },
+  "6": {
+   "normal": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9991861979166666,
+     "share_within_1_ulp": 0.9999186197916666,
+     "max_error_ulps": 2.078125,
+     "within_bound": true,
+     "max_error_over_bound": 0.35764023662340466,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.99951171875
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.9995524088541666,
+     "share_within_1_ulp": 0.9999186197916666,
+     "max_error_ulps": 1.1337890625,
+     "within_bound": true,
+     "max_error_over_bound": 0.35764023662340466
+    }
+   },
+   "mixed": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.99951171875,
+     "share_within_1_ulp": 0.9998779296875,
+     "max_error_ulps": 94.15625,
+     "within_bound": true,
+     "max_error_over_bound": 0.3571291080604422,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.9996337890625
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.999755859375,
+     "share_within_1_ulp": 0.9999186197916666,
+     "max_error_ulps": 70.15625,
+     "within_bound": true,
+     "max_error_over_bound": 0.3571291080604422
+    }
+   }
+  },
+  "12": {
+   "normal": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9994099934895833,
+     "share_within_1_ulp": 0.99993896484375,
+     "max_error_ulps": 1.763671875,
+     "within_bound": true,
+     "max_error_over_bound": 0.3593475868733902,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.99969482421875
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.9996134440104166,
+     "share_within_1_ulp": 1.0,
+     "max_error_ulps": 0.8095703125,
+     "within_bound": true,
+     "max_error_over_bound": 0.3593475868733902
+    }
+   },
+   "mixed": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9993693033854166,
+     "share_within_1_ulp": 1.0,
+     "max_error_ulps": 0.70751953125,
+     "within_bound": true,
+     "max_error_over_bound": 0.35131321873009347,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.9996744791666666
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.9996134440104166,
+     "share_within_1_ulp": 1.0,
+     "max_error_ulps": 0.576171875,
+     "within_bound": true,
+     "max_error_over_bound": 0.35131321873009347
+    }
+   }
+  },
+  "24": {
+   "normal": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.99932861328125,
+     "share_within_1_ulp": 0.9999186197916666,
+     "max_error_ulps": 6.734375,
+     "within_bound": true,
+     "max_error_over_bound": 0.33879914029957353,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.9996236165364583
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.99957275390625,
+     "share_within_1_ulp": 0.9999491373697916,
+     "max_error_ulps": 14.810546875,
+     "within_bound": true,
+     "max_error_over_bound": 0.33879914029957353
+    }
+   },
+   "mixed": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9994608561197916,
+     "share_within_1_ulp": 0.99993896484375,
+     "max_error_ulps": 33.65625,
+     "within_bound": true,
+     "max_error_over_bound": 0.3716965175444416,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.9996439615885416
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.999725341796875,
+     "share_within_1_ulp": 0.999969482421875,
+     "max_error_ulps": 6.34375,
+     "within_bound": true,
+     "max_error_over_bound": 0.3716965175444416
+    }
+   }
+  },
+  "48": {
+   "normal": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9993082682291666,
+     "share_within_1_ulp": 0.99993896484375,
+     "max_error_ulps": 12.037109375,
+     "within_bound": true,
+     "max_error_over_bound": 0.35783039027691627,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.9996083577473958
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.9996236165364583,
+     "share_within_1_ulp": 0.9999643961588541,
+     "max_error_ulps": 9.5,
+     "within_bound": true,
+     "max_error_over_bound": 0.35783039027691627
+    }
+   },
+   "mixed": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.999420166015625,
+     "share_within_1_ulp": 0.9999186197916666,
+     "max_error_ulps": 4.13671875,
+     "within_bound": true,
+     "max_error_over_bound": 0.36874055601277617,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.999664306640625
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.9996439615885416,
+     "share_within_1_ulp": 0.9999593098958333,
+     "max_error_ulps": 2.150390625,
+     "within_bound": true,
+     "max_error_over_bound": 0.36874055601277617
+    }
+   }
+  },
+  "64": {
+   "normal": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9993438720703125,
+     "share_within_1_ulp": 0.99993896484375,
+     "max_error_ulps": 7.1640625,
+     "within_bound": true,
+     "max_error_over_bound": 0.35808747347227154,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.9996566772460938
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.9995498657226562,
+     "share_within_1_ulp": 0.9999656677246094,
+     "max_error_ulps": 5.1640625,
+     "within_bound": true,
+     "max_error_over_bound": 0.35808747347227154
+    }
+   },
+   "mixed": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9994392395019531,
+     "share_within_1_ulp": 0.9999580383300781,
+     "max_error_ulps": 28.9296875,
+     "within_bound": true,
+     "max_error_over_bound": 0.3692286715261659,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.9996261596679688
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.9996910095214844,
+     "share_within_1_ulp": 0.9999542236328125,
+     "max_error_ulps": 20.9296875,
+     "within_bound": true,
+     "max_error_over_bound": 0.3692286715261659
+    }
+   }
+  },
+  "65": {
+   "normal": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9993426983173077,
+     "share_within_1_ulp": 0.999951171875,
+     "max_error_ulps": 169.46875,
+     "within_bound": true,
+     "max_error_over_bound": 0.35928266349386967,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.999628155048077
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.9996394230769231,
+     "share_within_1_ulp": 0.9999774639423078,
+     "max_error_ulps": 143.46875,
+     "within_bound": true,
+     "max_error_over_bound": 0.35928266349386967
+    }
+   },
+   "mixed": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9994140625000001,
+     "share_within_1_ulp": 0.9999436598557693,
+     "max_error_ulps": 461.5,
+     "within_bound": true,
+     "max_error_over_bound": 0.3604556407428116,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.9996544471153846
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.9996619591346154,
+     "share_within_1_ulp": 0.9999624399038463,
+     "max_error_ulps": 109.5,
+     "within_bound": true,
+     "max_error_over_bound": 0.3604556407428116
+    }
+   }
+  },
+  "256": {
+   "normal": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9993648529052734,
+     "share_within_1_ulp": 0.9999446868896484,
+     "max_error_ulps": 107.0,
+     "within_bound": true,
+     "max_error_over_bound": 0.3597789995193027,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.9999103546142578
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.9993686676025391,
+     "share_within_1_ulp": 0.999943733215332,
+     "max_error_ulps": 123.0,
+     "within_bound": true,
+     "max_error_over_bound": 0.3597789995193027
+    }
+   },
+   "mixed": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9994573593139648,
+     "share_within_1_ulp": 0.9999580383300781,
+     "max_error_ulps": 104.75,
+     "within_bound": true,
+     "max_error_over_bound": 0.3675416003659622,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.9999313354492188
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.9994678497314453,
+     "share_within_1_ulp": 0.9999580383300781,
+     "max_error_ulps": 40.75,
+     "within_bound": true,
+     "max_error_over_bound": 0.3675416003659622
+    }
+   }
+  },
+  "1024": {
+   "normal": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9993517398834229,
+     "share_within_1_ulp": 0.9999423027038574,
+     "max_error_ulps": 181.375,
+     "within_bound": true,
+     "max_error_over_bound": 0.36073054433016777,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.9999103546142578
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.9993555545806885,
+     "share_within_1_ulp": 0.9999432563781738,
+     "max_error_ulps": 199.375,
+     "within_bound": true,
+     "max_error_over_bound": 0.36073054433016777
+    }
+   },
+   "mixed": {
+    "kernel": {
+     "finite": true,
+     "share_correctly_rounded": 0.9994289875030518,
+     "share_within_1_ulp": 0.9999496936798096,
+     "max_error_ulps": 742.0,
+     "within_bound": true,
+     "max_error_over_bound": 0.376487279781116,
+     "guard_rows_intact": true,
+     "deterministic": true,
+     "elements_equal_to_bmm": 0.999920129776001
+    },
+    "bmm": {
+     "finite": true,
+     "share_correctly_rounded": 0.999422550201416,
+     "share_within_1_ulp": 0.9999473094940186,
+     "max_error_ulps": 742.0,
+     "within_bound": true,
+     "max_error_over_bound": 0.376487279781116
+    }
+   }
+  }
+ },
+ "timing_us_per_call": {
+  "1": {
+   "bmm_bf16": {
+    "eager_us_per_call": 35.17,
+    "graph_us_per_call": 21.62
+   },
+   "fp8_kernel": {
+    "eager_us_per_call": 50.58,
+    "graph_us_per_call": 48.72
+   },
+   "dequant_asm_bmm": {
+    "eager_us_per_call": 70.01,
+    "graph_us_per_call": 53.35
+   },
+   "dequant_lut_bmm": {
+    "eager_us_per_call": 80.8,
+    "graph_us_per_call": 77.85
+   }
+  },
+  "6": {
+   "bmm_bf16": {
+    "eager_us_per_call": 52.1,
+    "graph_us_per_call": 24.91
+   },
+   "fp8_kernel": {
+    "eager_us_per_call": 52.26,
+    "graph_us_per_call": 50.33
+   },
+   "dequant_asm_bmm": {
+    "eager_us_per_call": 89.49,
+    "graph_us_per_call": 56.75
+   },
+   "dequant_lut_bmm": {
+    "eager_us_per_call": 88.61,
+    "graph_us_per_call": 80.9
+   }
+  },
+  "12": {
+   "bmm_bf16": {
+    "eager_us_per_call": 52.32,
+    "graph_us_per_call": 25.29
+   },
+   "fp8_kernel": {
+    "eager_us_per_call": 53.67,
+    "graph_us_per_call": 51.76
+   },
+   "dequant_asm_bmm": {
+    "eager_us_per_call": 89.12,
+    "graph_us_per_call": 57.1
+   },
+   "dequant_lut_bmm": {
+    "eager_us_per_call": 86.74,
+    "graph_us_per_call": 81.15
+   }
+  },
+  "24": {
+   "bmm_bf16": {
+    "eager_us_per_call": 47.35,
+    "graph_us_per_call": 25.85
+   },
+   "fp8_kernel": {
+    "eager_us_per_call": 77.41,
+    "graph_us_per_call": 75.54
+   },
+   "dequant_asm_bmm": {
+    "eager_us_per_call": 81.76,
+    "graph_us_per_call": 57.73
+   },
+   "dequant_lut_bmm": {
+    "eager_us_per_call": 86.65,
+    "graph_us_per_call": 81.79
+   }
+  },
+  "48": {
+   "bmm_bf16": {
+    "eager_us_per_call": 47.58,
+    "graph_us_per_call": 26.82
+   },
+   "fp8_kernel": {
+    "eager_us_per_call": 104.74,
+    "graph_us_per_call": 102.96
+   },
+   "dequant_asm_bmm": {
+    "eager_us_per_call": 90.4,
+    "graph_us_per_call": 59.06
+   },
+   "dequant_lut_bmm": {
+    "eager_us_per_call": 92.62,
+    "graph_us_per_call": 83.01
+   }
+  },
+  "64": {
+   "bmm_bf16": {
+    "eager_us_per_call": 52.12,
+    "graph_us_per_call": 27.35
+   },
+   "fp8_kernel": {
+    "eager_us_per_call": 117.51,
+    "graph_us_per_call": 115.59
+   },
+   "dequant_asm_bmm": {
+    "eager_us_per_call": 89.41,
+    "graph_us_per_call": 60.19
+   },
+   "dequant_lut_bmm": {
+    "eager_us_per_call": 89.09,
+    "graph_us_per_call": 83.23
+   }
+  },
+  "65": {
+   "bmm_bf16": {
+    "eager_us_per_call": 52.75,
+    "graph_us_per_call": 39.95
+   },
+   "fp8_kernel": {
+    "eager_us_per_call": 169.15,
+    "graph_us_per_call": 167.94
+   },
+   "dequant_asm_bmm": {
+    "eager_us_per_call": 82.96,
+    "graph_us_per_call": 71.7
+   },
+   "dequant_lut_bmm": {
+    "eager_us_per_call": 98.46,
+    "graph_us_per_call": 93.16
+   }
+  },
+  "256": {
+   "bmm_bf16": {
+    "eager_us_per_call": 67.2,
+    "graph_us_per_call": 63.81
+   },
+   "fp8_kernel": {
+    "eager_us_per_call": 325.01,
+    "graph_us_per_call": 322.17
+   },
+   "dequant_asm_bmm": {
+    "eager_us_per_call": 101.17,
+    "graph_us_per_call": 97.89
+   },
+   "dequant_lut_bmm": {
+    "eager_us_per_call": 122.52,
+    "graph_us_per_call": 117.5
+   }
+  },
+  "1024": {
+   "bmm_bf16": {
+    "eager_us_per_call": 222.13,
+    "graph_us_per_call": 218.34
+   },
+   "fp8_kernel": {
+    "eager_us_per_call": 878.35,
+    "graph_us_per_call": 876.62
+   },
+   "dequant_asm_bmm": {
+    "eager_us_per_call": 257.94,
+    "graph_us_per_call": 251.05
+   },
+   "dequant_lut_bmm": {
+    "eager_us_per_call": 279.5,
+    "graph_us_per_call": 274.22
+   }
+  }
+ },
+ "timing_note": "43 calls over 8 distinct weights per sample, median of 30; graph = CUDA graph replay",
+ "verdict": "PASS"
+}

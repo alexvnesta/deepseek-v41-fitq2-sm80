@@ -1,0 +1,81 @@
+[s4] started rank 0 (pid 12) and rank 1 (pid 13), one GPU each
+/usr/local/lib/python3.14/dist-packages/torch/distributed/c10d_logger.py:83: UserWarning: barrier(): using the device under current context. You can specify `device_id` in `init_process_group` to mute this warning.
+  return func(*args, **kwargs)
+[s4] rank 0 | ok   | setup | NVIDIA A100 80GB PCIe, sm_80, 124 SMs, peer access yes; two-shot and one-shot AmpereAllReduce built, 124 CTAs a call
+[s4] rank 1 | ok   | setup | NVIDIA A100 80GB PCIe, sm_80, 128 SMs, peer access yes; two-shot and one-shot AmpereAllReduce built, 124 CTAs a call
+[s4] rank 0 | ok   | eager rows=1 finite | 13 outputs bit-identical to the two-shot, 256 integer sums exact
+[s4] rank 1 | ok   | eager rows=1 finite | 13 outputs bit-identical to the two-shot, 256 integer sums exact
+[s4] both   | ok   | eager rows=1 finite | the two ranks' outputs agree bit for bit (two-shot, one-shot)
+[s4] rank 1 | ok   | eager rows=1 specials | 13 outputs bit-identical to the two-shot, NaN outputs of the special pairs: 0x7fff
+[s4] rank 0 | ok   | eager rows=1 specials | 13 outputs bit-identical to the two-shot, NaN outputs of the special pairs: 0x7fff
+[s4] both   | ok   | eager rows=1 specials | the two ranks' outputs agree bit for bit (two-shot, one-shot)
+[s4] rank 0 | ok   | eager rows=5 finite | 13 outputs bit-identical to the two-shot, 1280 integer sums exact
+[s4] rank 1 | ok   | eager rows=5 finite | 13 outputs bit-identical to the two-shot, 1280 integer sums exact
+[s4] both   | ok   | eager rows=5 finite | the two ranks' outputs agree bit for bit (two-shot, one-shot)
+[s4] rank 0 | ok   | eager rows=5 specials | 13 outputs bit-identical to the two-shot, NaN outputs of the special pairs: 0x7fff
+[s4] rank 1 | ok   | eager rows=5 specials | 13 outputs bit-identical to the two-shot, NaN outputs of the special pairs: 0x7fff
+[s4] both   | ok   | eager rows=5 specials | the two ranks' outputs agree bit for bit (two-shot, one-shot)
+[s4] rank 0 | ok   | eager rows=6 finite | 13 outputs bit-identical to the two-shot, 1536 integer sums exact; fused collapse == all-reduce then PostCollapse: yes
+[s4] rank 1 | ok   | eager rows=6 finite | 13 outputs bit-identical to the two-shot, 1536 integer sums exact; fused collapse == all-reduce then PostCollapse: yes
+[s4] both   | ok   | eager rows=6 finite | the two ranks' outputs agree bit for bit (two-shot, one-shot)
+[s4] rank 0 | ok   | eager rows=6 specials | 13 outputs bit-identical to the two-shot, NaN outputs of the special pairs: 0x7fff; fused collapse == all-reduce then PostCollapse: yes
+[s4] rank 1 | ok   | eager rows=6 specials | 13 outputs bit-identical to the two-shot, NaN outputs of the special pairs: 0x7fff; fused collapse == all-reduce then PostCollapse: yes
+[s4] both   | ok   | eager rows=6 specials | the two ranks' outputs agree bit for bit (two-shot, one-shot)
+[s4] rank 0 | ok   | eager rows=24 finite | 13 outputs bit-identical to the two-shot, 6144 integer sums exact
+[s4] rank 1 | ok   | eager rows=24 finite | 13 outputs bit-identical to the two-shot, 6144 integer sums exact
+[s4] both   | ok   | eager rows=24 finite | the two ranks' outputs agree bit for bit (two-shot, one-shot)
+[s4] rank 0 | ok   | eager rows=24 specials | 13 outputs bit-identical to the two-shot, NaN outputs of the special pairs: 0x7fff
+[s4] rank 1 | ok   | eager rows=24 specials | 13 outputs bit-identical to the two-shot, NaN outputs of the special pairs: 0x7fff
+[s4] both   | ok   | eager rows=24 specials | the two ranks' outputs agree bit for bit (two-shot, one-shot)
+[s4] rank 0 | ok   | eager rows=128 finite | 13 outputs bit-identical to the two-shot, 32768 integer sums exact
+[s4] rank 1 | ok   | eager rows=128 finite | 13 outputs bit-identical to the two-shot, 32768 integer sums exact
+[s4] both   | ok   | eager rows=128 finite | the two ranks' outputs agree bit for bit (two-shot, one-shot)
+[s4] rank 0 | ok   | eager rows=128 specials | 13 outputs bit-identical to the two-shot, NaN outputs of the special pairs: 0x7fff
+[s4] rank 1 | ok   | eager rows=128 specials | 13 outputs bit-identical to the two-shot, NaN outputs of the special pairs: 0x7fff
+[s4] both   | ok   | eager rows=128 specials | the two ranks' outputs agree bit for bit (two-shot, one-shot)
+[s4] rank 0 | ok   | graphs capture | graphs of 4 reductions at 6, 24, 128 rows for both protocols; two-shot references for 4 input sets each, integer sums exact
+[s4] rank 1 | ok   | graphs capture | graphs of 4 reductions at 6, 24, 128 rows for both protocols; two-shot references for 4 input sets each, integer sums exact
+[s4] rank 0 | ..   | graphs replay | 500/5000 replays, 0 outputs differing so far
+[s4] rank 1 | ..   | graphs replay | 500/5000 replays, 0 outputs differing so far
+[s4] rank 0 | ..   | graphs replay | 1000/5000 replays, 0 outputs differing so far
+[s4] rank 1 | ..   | graphs replay | 1000/5000 replays, 0 outputs differing so far
+[s4] rank 0 | ..   | graphs replay | 1500/5000 replays, 0 outputs differing so far
+[s4] rank 1 | ..   | graphs replay | 1500/5000 replays, 0 outputs differing so far
+[s4] rank 0 | ..   | graphs replay | 2000/5000 replays, 0 outputs differing so far
+[s4] rank 1 | ..   | graphs replay | 2000/5000 replays, 0 outputs differing so far
+[s4] rank 0 | ..   | graphs replay | 2500/5000 replays, 0 outputs differing so far
+[s4] rank 1 | ..   | graphs replay | 2500/5000 replays, 0 outputs differing so far
+[s4] rank 0 | ..   | graphs replay | 3000/5000 replays, 0 outputs differing so far
+[s4] rank 1 | ..   | graphs replay | 3000/5000 replays, 0 outputs differing so far
+[s4] rank 0 | ..   | graphs replay | 3500/5000 replays, 0 outputs differing so far
+[s4] rank 1 | ..   | graphs replay | 3500/5000 replays, 0 outputs differing so far
+[s4] rank 0 | ..   | graphs replay | 4000/5000 replays, 0 outputs differing so far
+[s4] rank 1 | ..   | graphs replay | 4000/5000 replays, 0 outputs differing so far
+[s4] rank 0 | ..   | graphs replay | 4500/5000 replays, 0 outputs differing so far
+[s4] rank 1 | ..   | graphs replay | 4500/5000 replays, 0 outputs differing so far
+[s4] rank 0 | ..   | graphs replay | 5000/5000 replays, 0 outputs differing so far
+[s4] rank 1 | ..   | graphs replay | 5000/5000 replays, 0 outputs differing so far
+[s4] rank 1 | ok   | graphs replay | 5000 one-shot replays (2240 at 6 rows, 2251 at 24 rows, 509 at 128 rows), every output of every replay equal to the two-shot's; final full check of 12 replays equal
+[s4] rank 0 | ok   | graphs replay | 5000 one-shot replays (2240 at 6 rows, 2251 at 24 rows, 509 at 128 rows), every output of every replay equal to the two-shot's; final full check of 12 replays equal
+[s4] both   | ok   | graphs replay | the two ranks' outputs agree bit for bit (one-shot)
+[s4] rank 0 | ok   | eager after graphs rows=5 finite | 13 outputs bit-identical to the two-shot, 1280 integer sums exact
+[s4] rank 1 | ok   | eager after graphs rows=5 finite | 13 outputs bit-identical to the two-shot, 1280 integer sums exact
+[s4] both   | ok   | eager after graphs rows=5 finite | the two ranks' outputs agree bit for bit (two-shot, one-shot)
+[s4] rank 0 | ok   | eager after graphs rows=24 specials | 13 outputs bit-identical to the two-shot, NaN outputs of the special pairs: 0x7fff
+[s4] rank 1 | ok   | eager after graphs rows=24 specials | 13 outputs bit-identical to the two-shot, NaN outputs of the special pairs: 0x7fff
+[s4] both   | ok   | eager after graphs rows=24 specials | the two ranks' outputs agree bit for bit (two-shot, one-shot)
+[s4] rank 0 | ok   | timing rows=6 | all_reduce/two-shot 6.6 us, all_reduce/one-shot 5.5 us, post_collapse/two-shot 9.2 us, post_collapse/one-shot 8.0 us, finalize_post_collapse/two-shot 10.4 us, finalize_post_collapse/one-shot 9.1 us
+[s4] rank 1 | ok   | timing rows=6 | all_reduce/two-shot 6.6 us, all_reduce/one-shot 5.5 us, post_collapse/two-shot 9.2 us, post_collapse/one-shot 8.0 us, finalize_post_collapse/two-shot 10.4 us, finalize_post_collapse/one-shot 9.1 us
+[s4] rank 0 | ok   | timing rows=24 | all_reduce/two-shot 15.0 us, all_reduce/one-shot 14.7 us, post_collapse/two-shot 16.9 us, post_collapse/one-shot 17.1 us, finalize_post_collapse/two-shot 18.1 us, finalize_post_collapse/one-shot 18.4 us
+[s4] rank 1 | ok   | timing rows=24 | all_reduce/two-shot 15.0 us, all_reduce/one-shot 14.7 us, post_collapse/two-shot 16.9 us, post_collapse/one-shot 17.1 us, finalize_post_collapse/two-shot 18.1 us, finalize_post_collapse/one-shot 18.4 us
+[s4] rank 0 | ok   | rank mismatch guard | raised: VLLM_DSV41_AMPERE_ONE_SHOT_TP2 differs across the TP ranks (this rank, 0, has 1); set it identically on all of them.
+[s4] rank 1 | ok   | rank mismatch guard | raised: VLLM_DSV41_AMPERE_ONE_SHOT_TP2 differs across the TP ranks (this rank, 1, has 0); set it identically on all of them.
+[s4] timing: median microseconds per call (300 replays of a CUDA graph of 64 calls), rank 0 / rank 1
+[s4] timing | rows=6   | all_reduce             | two-shot   6.60 /   6.60 | one-shot   5.54 /   5.54 | -16.0%
+[s4] timing | rows=6   | post_collapse          | two-shot   9.22 /   9.22 | one-shot   7.99 /   7.99 | -13.4%
+[s4] timing | rows=6   | finalize_post_collapse | two-shot  10.44 /  10.44 | one-shot   9.09 /   9.09 | -13.0%
+[s4] timing | rows=24  | all_reduce             | two-shot  15.00 /  15.00 | one-shot  14.71 /  14.71 | -2.0%
+[s4] timing | rows=24  | post_collapse          | two-shot  16.93 /  16.93 | one-shot  17.14 /  17.15 | +1.2%
+[s4] timing | rows=24  | finalize_post_collapse | two-shot  18.15 /  18.15 | one-shot  18.42 /  18.42 | +1.5%
+[s4] 18 phases passed on rank 0, 18 on rank 1, 0 failures, 18 s
+PASS

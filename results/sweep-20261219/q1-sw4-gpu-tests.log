@@ -1,0 +1,10 @@
+07:08:23 [gpu-gemv] start (GPUs 1)
+07:08:23 [gpu-wo-a] start (GPUs 0)
+07:08:36 [gpu-wo-a] rc=1: FileNotFoundError: [Errno 2] No such file or directory: '/m/model-00047-of-00048.safetensors'
+07:08:51 [gpu-gemv] rc=0: PASS
+07:08:51 [gpu-vision] start (GPUs 0)
+07:09:05 [gpu-vision] rc=0: PASS
+07:09:05 [gpu-s4] start (GPUs 0,1)
+07:09:25 [gpu-s4] rc=0: PASS
+apps left on the GPUs: ''
+07:09:26 GPU-TESTS-DONE

@@ -1,0 +1,4 @@
+07:24:23 [gpu-wo-a] start (GPUs 0)
+07:24:51 [gpu-wo-a] rc=1: FAIL
+apps left on the GPUs: ''
+07:24:51 GPU-TESTS-DONE

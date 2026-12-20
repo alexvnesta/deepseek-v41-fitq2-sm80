@@ -39,6 +39,26 @@ Environment (read once per stager):
   VLLM_DSV41_ENGRAM_FASTIO_READAHEAD=1  0 turns the next-chunk read-ahead off
   VLLM_DSV41_ENGRAM_FASTIO_VERIFY=0     compare this many steps against the shipped reader
   VLLM_DSV41_ENGRAM_FASTIO_LIB=<path>   library path (default: next to this file)
+  VLLM_DSV41_ENGRAM_FASTIO_DECODE=0     1 = decode-path staging (below); needs the RAM scale plane
+  VLLM_DSV41_ENGRAM_FASTIO_DECODE_MAX_TOKENS=64    steps below this many tokens are "small"
+  VLLM_DSV41_ENGRAM_FASTIO_DECODE_PAR_MIN_ROWS=64  reads of this many rows or more use the pool
+  VLLM_DSV41_ENGRAM_FASTIO_LOG_EVERY=20000         steps between two progress lines
+
+Decode-path staging (`-sw4`, item E1). A decode step stages `tokens x heads` rows per
+table after the step's one stream sync, with the GPU idle. Three changes shorten that
+window and none of them changes a byte:
+
+- E1a: a read of 64 rows or more is probed by the pool threads instead of one
+  `preadv2` per row on the calling thread (which left the pool idle on decode steps).
+- E1b: both tables of a small step are staged by one native call, their reads in the
+  pool together.
+- E1c: that call also builds the unique-row plan (sorted distinct owned ids and the row
+  map) that `prepare_unique_plan` builds with eight small torch CPU operations.
+
+The plan is a function of the ids alone and a row is a fixed byte range of a read-only
+file, so the host buffers hold the same bytes; `..._VERIFY` also compares the native
+plan with `prepare_unique_plan`. The uploads and the row-decode launch are the shipped
+`_decode_to_staged_rows`, unchanged.
 
 Any error on the fast path is logged once, the fast path is switched off for the life of
 the process, and the step is staged again by the shipped code.
@@ -65,12 +85,30 @@ except Exception:  # noqa: BLE001  (unit tests outside a vLLM install)
 
 ENV_ENABLE = "VLLM_DSV41_ENGRAM_FASTIO"
 MODES = {"buffered": 0, "direct": 1, "hybrid": 2}
-ABI_VERSION = 1
+ABI_VERSION = 2
 READAHEAD_MIN_TOKENS = 64   # shorter chunks are not worth predicting
 PROBE_MAX_ROWS = 2048       # up to this many rows are probed on the calling thread first
 SYNC_BATCH = 8              # rows a thread claims at a time (urgent reads)
 READAHEAD_BATCH = 8         # the same for read-ahead jobs
 LOG_EVERY_STEPS = 20000
+DECODE_MAX_TOKENS = 64      # E1: steps below this many tokens take the one-call staging
+DECODE_PAR_MIN_ROWS = 64    # E1: reads of this many rows or more are probed by the pool
+
+
+class _EioTable(ctypes.Structure):
+    """`eio_table` of engram_fastio.c (one Engram table of a small step)."""
+
+    _fields_ = [
+        ("ids", ctypes.c_void_p), ("ids_row_stride", ctypes.c_int64),
+        ("scale", ctypes.c_void_p), ("scale_bytes", ctypes.c_int64),
+        ("row0", ctypes.c_int64), ("row_end", ctypes.c_int64),
+        ("w_base", ctypes.c_int64), ("w_bytes", ctypes.c_int64),
+        ("dst_w", ctypes.c_void_p), ("dst_w_stride", ctypes.c_int64),
+        ("dst_s", ctypes.c_void_p), ("dst_s_stride", ctypes.c_int64),
+        ("row_map", ctypes.c_void_p), ("unique", ctypes.c_void_p),
+        ("fd", ctypes.c_int32), ("dfd", ctypes.c_int32),
+        ("num_unique", ctypes.c_int64), ("misses", ctypes.c_int64),
+    ]
 
 
 def _env_int(name: str, default: int) -> int:
@@ -110,7 +148,16 @@ def load_library(path: str | None = None) -> ctypes.CDLL:
     lib.eio_read.argtypes = [
         ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p,
         ctypes.c_int64, ctypes.c_int64, ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64,
-        ctypes.c_int64, c_i64p,
+        ctypes.c_int64, ctypes.c_int64, c_i64p,
+    ]
+    lib.eio_table_size.restype = ctypes.c_int
+    if lib.eio_table_size() != ctypes.sizeof(_EioTable):
+        raise RuntimeError(f"{lib_path}: eio_table is {lib.eio_table_size()} bytes, "
+                           f"expected {ctypes.sizeof(_EioTable)}")
+    lib.eio_stage_tables.restype = ctypes.c_int
+    lib.eio_stage_tables.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(_EioTable), ctypes.c_int, ctypes.c_int64,
+        ctypes.c_int64, ctypes.c_int64, ctypes.c_int, ctypes.c_int64, ctypes.c_int64,
     ]
     lib.eio_gather.restype = None
     lib.eio_gather.argtypes = [
@@ -136,9 +183,11 @@ class RowReader:
             self.pool = None
 
     def read(self, fd: int, dfd: int, mode: int, offsets: np.ndarray, row_bytes: int,
-             dst: np.ndarray, batch: int = SYNC_BATCH, probe_max: int = PROBE_MAX_ROWS) -> int:
+             dst: np.ndarray, batch: int = SYNC_BATCH, probe_max: int = PROBE_MAX_ROWS,
+             par_min: int = 0) -> int:
         """Read len(offsets) rows into dst[:n] (blocking). Returns the number of rows
-        that were not in the page cache when probed (0 when no probe ran)."""
+        that were not in the page cache when probed (0 when no probe ran). With
+        `par_min` > 0 the pool threads probe a read of that many rows or more."""
         n = int(offsets.size)
         if n == 0:
             return 0
@@ -147,7 +196,7 @@ class RowReader:
         misses = ctypes.c_int64(0)
         err = self.lib.eio_read(
             self.pool, fd, dfd, mode, offsets.ctypes.data, n, row_bytes, dst.ctypes.data,
-            dst.strides[0], batch, probe_max, ctypes.byref(misses),
+            dst.strides[0], batch, probe_max, par_min, ctypes.byref(misses),
         )
         if err:
             raise OSError(err, f"engram_fastio read failed: {os.strerror(err)}")
@@ -255,6 +304,18 @@ class FastStaging:
         self.readahead = _env_int("VLLM_DSV41_ENGRAM_FASTIO_READAHEAD", 1) == 1
         self.verify_left = _env_int("VLLM_DSV41_ENGRAM_FASTIO_VERIFY", 0)
         self.reader = RowReader(lib, _env_int("VLLM_DSV41_ENGRAM_FASTIO_THREADS", 16))
+        # E1, decode-path staging: off unless asked for.
+        self.decode_fast = _env_int("VLLM_DSV41_ENGRAM_FASTIO_DECODE", 0) == 1
+        self.decode_max_tokens = _env_int(
+            "VLLM_DSV41_ENGRAM_FASTIO_DECODE_MAX_TOKENS", DECODE_MAX_TOKENS)
+        self.par_min = (
+            max(_env_int("VLLM_DSV41_ENGRAM_FASTIO_DECODE_PAR_MIN_ROWS", DECODE_PAR_MIN_ROWS), 1)
+            if self.decode_fast else 0
+        )
+        self.log_every = max(_env_int("VLLM_DSV41_ENGRAM_FASTIO_LOG_EVERY", LOG_EVERY_STEPS), 1)
+        self._tabs: Any = None                     # eio_table array of the small-step call
+        self._small_unique: list[np.ndarray] = []
+        self._valid_heads = 0
         self.active = True
         self.layers: list[_Layer] | None = None   # built on the first step (tables bound)
         self.host_ids_next: torch.Tensor | None = None
@@ -264,6 +325,7 @@ class FastStaging:
             "steps": 0, "rows": 0, "ra_hit_rows": 0, "ra_miss_rows": 0, "ra_jobs": 0,
             "ra_cancelled": 0, "sync_rows": 0, "probe_miss_rows": 0, "host_s": 0.0,
             "verified_steps": 0, "verified_rows": 0, "verify_mismatch_rows": 0,
+            "small_steps": 0, "small_host_s": 0.0, "small_fast_steps": 0,
         }
         try:  # tables are normally bound by now; otherwise the first step sets up
             self._build_layers()
@@ -286,6 +348,8 @@ class FastStaging:
             device="cpu", pin_memory=pinned,
         )
         ram = sum(layer.scale.nbytes for layer in self.layers if layer.scale is not None)
+        if self.decode_fast:
+            self._build_small_tables(tables)
         logger.info(
             "Engram fast staging on (heads %d..%d): mode=%s, %d reader threads, scale plane "
             "in RAM %.2f GiB, read-ahead %s, verify %d steps; set up in %.1f s",
@@ -293,7 +357,63 @@ class FastStaging:
             self.reader.threads, ram / 2**30, "on" if self.readahead else "off",
             self.verify_left, time.perf_counter() - t0,
         )
+        if self.decode_fast:
+            logger.info(
+                "Engram decode-path staging (E1) %s: one native call for steps under %d "
+                "tokens, pooled probe from %d rows",
+                "on" if self._tabs is not None else "partly on (pooled probe only)",
+                self.decode_max_tokens, self.par_min,
+            )
         return True
+
+    def _build_small_tables(self, tables: list[Any]) -> None:
+        """The fixed arguments of `eio_stage_tables`: every pointer is into a buffer that
+        the stager or this object keeps for its whole life."""
+        st = self.stager
+        assert self.layers is not None
+        heads = int(st.part_n_hash_cols)
+        valid = {min(int(t.part_n_hash_cols), int(t.n_hash_cols) - int(t.head_start)) for t in tables}
+        same_heads = all(int(t.part_n_hash_cols) == heads for t in tables)
+        ids = st._host_ids
+        if (
+            len(valid) != 1 or not same_heads or len(tables) > 8
+            or any(layer.scale is None for layer in self.layers)
+            or ids.dtype != torch.int32 or not ids.is_contiguous()
+            or tuple(ids.shape[1:]) != (len(tables), heads)
+        ):
+            logger.warning(
+                "Engram decode-path staging: the one-call path needs the RAM scale plane "
+                "and uniform tables; small steps keep the per-table loop"
+            )
+            return
+        self._valid_heads = valid.pop()
+        cap = max(self.decode_max_tokens, 1) * heads
+        tabs = (_EioTable * len(tables))()
+        for idx, layer in enumerate(self.layers):
+            host_w, host_s, host_map = st._host_weight[idx], st._host_scale[idx], st._host_row_map[idx]
+            assert host_w.dtype == torch.uint8 and host_s.dtype == torch.uint8
+            assert host_map.dtype == torch.int32 and host_map.is_contiguous()
+            assert layer.scale is not None and layer.scale.flags.c_contiguous
+            unique = np.empty(cap, dtype=np.int64)
+            self._small_unique.append(unique)
+            tab = tabs[idx]
+            tab.ids = ids.data_ptr() + idx * heads * 4
+            tab.ids_row_stride = len(tables) * heads * 4
+            tab.scale = layer.scale.ctypes.data
+            tab.scale_bytes = layer.s_bytes
+            tab.row0 = layer.row0
+            tab.row_end = int(layer.table.vocab_end_idx)
+            tab.w_base = layer.w_base
+            tab.w_bytes = layer.w_bytes
+            tab.dst_w = host_w.data_ptr()
+            tab.dst_w_stride = host_w.stride(0)
+            tab.dst_s = host_s.data_ptr()
+            tab.dst_s_stride = host_s.stride(0)
+            tab.row_map = host_map.data_ptr()
+            tab.unique = unique.ctypes.data
+            tab.fd = layer.w_fd
+            tab.dfd = layer.w_dfd
+        self._tabs = tabs
 
     def disable(self, reason: str) -> None:
         """Switch the fast path off for good; the shipped code stages from now on."""
@@ -388,23 +508,29 @@ class FastStaging:
         num_rows = num_tokens * st.part_n_hash_cols
         stats = self.stats
         verify = self.verify_left > 0
-        for idx, engram in enumerate(st.engrams):
-            layer = self.layers[idx]
-            unique_ids_np, row_map = layer.table.prepare_unique_plan(host_ids[:, idx, :])
-            num_unique = int(unique_ids_np.size)
-            host_w = st._host_weight[idx]
-            host_s = st._host_scale[idx]
-            host_map = st._host_row_map[idx]
-            if num_unique > 0:
-                self._fill_scale(layer, unique_ids_np, host_s.numpy())
-                self._fill_weight(layer, unique_ids_np, host_w.numpy())
-                if verify and not self._verify(idx, layer, unique_ids_np, host_w, host_s):
-                    return False
-                host_map[:num_rows].copy_(row_map)
-                stats["rows"] += num_unique
-            st._decode_to_staged_rows(engram, num_tokens, num_unique, host_w, host_s, host_map)
-            if num_tokens_after_padding > num_tokens:
-                engram.staged_rows[num_tokens:num_tokens_after_padding].zero_()
+        small = num_tokens < self.decode_max_tokens
+        if small and self._tabs is not None:
+            if not self._stage_small(host_ids, num_tokens, num_tokens_after_padding, verify):
+                return False
+            stats["small_fast_steps"] += 1
+        else:
+            for idx, engram in enumerate(st.engrams):
+                layer = self.layers[idx]
+                unique_ids_np, row_map = layer.table.prepare_unique_plan(host_ids[:, idx, :])
+                num_unique = int(unique_ids_np.size)
+                host_w = st._host_weight[idx]
+                host_s = st._host_scale[idx]
+                host_map = st._host_row_map[idx]
+                if num_unique > 0:
+                    self._fill_scale(layer, unique_ids_np, host_s.numpy())
+                    self._fill_weight(layer, unique_ids_np, host_w.numpy())
+                    if verify and not self._verify(idx, layer, unique_ids_np, host_w, host_s):
+                        return False
+                    host_map[:num_rows].copy_(row_map)
+                    stats["rows"] += num_unique
+                st._decode_to_staged_rows(engram, num_tokens, num_unique, host_w, host_s, host_map)
+                if num_tokens_after_padding > num_tokens:
+                    engram.staged_rows[num_tokens:num_tokens_after_padding].zero_()
         if verify:
             self.verify_left -= 1
             stats["verified_steps"] += 1
@@ -414,10 +540,66 @@ class FastStaging:
         if num_next > 0:
             self._submit_readahead(num_next)
         stats["steps"] += 1
-        stats["host_s"] += time.perf_counter() - t0
-        if stats["steps"] % LOG_EVERY_STEPS == 0:
+        spent = time.perf_counter() - t0
+        stats["host_s"] += spent
+        if small:
+            stats["small_steps"] += 1
+            stats["small_host_s"] += spent
+        if stats["steps"] % self.log_every == 0:
             self._log_stats("progress")
         return True
+
+    def _stage_small(self, host_ids: torch.Tensor, num_tokens: int,
+                     num_tokens_after_padding: int, verify: bool) -> bool:
+        """E1: plan, scale rows and weight rows of every table in one native call, then
+        the shipped upload and row decode per table. False after a failed verification."""
+        st = self.stager
+        stats = self.stats
+        tabs = self._tabs
+        assert self.layers is not None
+        err = self.reader.lib.eio_stage_tables(
+            self.reader.pool, tabs, len(self.layers), num_tokens, st.part_n_hash_cols,
+            self._valid_heads, self.mode, SYNC_BATCH, self.par_min,
+        )
+        if err:
+            raise OSError(err, f"engram_fastio small-step staging failed: {os.strerror(err)}")
+        num_rows = num_tokens * st.part_n_hash_cols
+        for idx, engram in enumerate(st.engrams):
+            num_unique = int(tabs[idx].num_unique)
+            host_w = st._host_weight[idx]
+            host_s = st._host_scale[idx]
+            host_map = st._host_row_map[idx]
+            if verify and not self._verify_small(idx, host_ids, num_unique, num_rows,
+                                                 host_w, host_s, host_map):
+                return False
+            stats["rows"] += num_unique
+            stats["sync_rows"] += num_unique
+            stats["probe_miss_rows"] += int(tabs[idx].misses)
+            st._decode_to_staged_rows(engram, num_tokens, num_unique, host_w, host_s, host_map)
+            if num_tokens_after_padding > num_tokens:
+                engram.staged_rows[num_tokens:num_tokens_after_padding].zero_()
+        return True
+
+    def _verify_small(self, idx: int, host_ids: torch.Tensor, num_unique: int, num_rows: int,
+                      host_w: torch.Tensor, host_s: torch.Tensor, host_map: torch.Tensor) -> bool:
+        """The native plan against `prepare_unique_plan`, then the rows against the
+        shipped reader."""
+        assert self.layers is not None
+        layer = self.layers[idx]
+        ref_ids, ref_map = layer.table.prepare_unique_plan(host_ids[:, idx, :])
+        n = int(ref_ids.size)
+        if (
+            n != num_unique
+            or not np.array_equal(ref_ids, self._small_unique[idx][:n])
+            or (n > 0 and not torch.equal(ref_map, host_map[:num_rows]))
+        ):
+            self.stats["verify_mismatch_rows"] += max(abs(n - num_unique), 1)
+            self.disable(f"verification mismatch in layer {idx}: the native unique-row plan "
+                         f"({num_unique} rows) differs from prepare_unique_plan ({n} rows)")
+            return False
+        if n == 0:
+            return True
+        return self._verify(idx, layer, ref_ids, host_w, host_s)
 
     # ---- pieces ----------------------------------------------------------------
 
@@ -438,7 +620,8 @@ class FastStaging:
             np.take(layer.scale, ids - layer.row0, axis=0, out=host_s[:n])
             return
         offsets = layer.s_base + ids * layer.s_bytes
-        self.reader.read(layer.s_fd, layer.s_dfd, self.mode, offsets, layer.s_bytes, host_s)
+        self.reader.read(layer.s_fd, layer.s_dfd, self.mode, offsets, layer.s_bytes, host_s,
+                         par_min=self.par_min)
 
     def _fill_weight(self, layer: _Layer, ids: np.ndarray, host_w: np.ndarray) -> None:
         n = int(ids.size)
@@ -476,7 +659,8 @@ class FastStaging:
 
     def _read_weight(self, layer: _Layer, ids: np.ndarray, dst: np.ndarray) -> None:
         offsets = layer.w_base + ids * layer.w_bytes
-        missed = self.reader.read(layer.w_fd, layer.w_dfd, self.mode, offsets, layer.w_bytes, dst)
+        missed = self.reader.read(layer.w_fd, layer.w_dfd, self.mode, offsets, layer.w_bytes, dst,
+                                  par_min=self.par_min)
         self.stats["sync_rows"] += int(ids.size)
         self.stats["probe_miss_rows"] += missed
 
@@ -571,11 +755,13 @@ class FastStaging:
         logger.info(
             "Engram fast staging (%s): steps=%d rows=%d read-ahead hit/miss=%d/%d jobs=%d "
             "cancelled=%d sync rows=%d (not cached %d) host %.3f ms/step verified steps=%d "
-            "rows=%d mismatches=%d",
+            "rows=%d mismatches=%d; steps under %d tokens=%d (one-call %d) host %.3f ms/step",
             why, s["steps"], s["rows"], s["ra_hit_rows"], s["ra_miss_rows"], s["ra_jobs"],
             s["ra_cancelled"], s["sync_rows"], s["probe_miss_rows"],
             1000.0 * s["host_s"] / max(s["steps"], 1), s["verified_steps"],
-            s["verified_rows"], s["verify_mismatch_rows"],
+            s["verified_rows"], s["verify_mismatch_rows"], self.decode_max_tokens,
+            s["small_steps"], s["small_fast_steps"],
+            1000.0 * s["small_host_s"] / max(s["small_steps"], 1),
         )
 
 

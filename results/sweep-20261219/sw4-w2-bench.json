@@ -1,0 +1,187 @@
+{
+  "label": "sw4-w2-run1",
+  "started_utc": "2026-12-20T08:12:13Z",
+  "warmup": {
+    "ttft_s": 0.052,
+    "total_s": 0.075,
+    "completion_tokens": 2
+  },
+  "solo": {
+    "prose": {
+      "median_decode_tok_s": 121.6,
+      "runs": [
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.045,
+          "decode_s": 5.747,
+          "decode_tok_s": 121.6,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.05,
+          "decode_s": 5.24,
+          "decode_tok_s": 133.4,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.041,
+          "decode_s": 5.897,
+          "decode_tok_s": 118.5,
+          "finish_reason": "length"
+        }
+      ]
+    },
+    "coding_lru": {
+      "median_decode_tok_s": 286.2,
+      "runs": [
+        {
+          "completion_tokens": 900,
+          "ttft_s": 0.039,
+          "decode_s": 3.141,
+          "decode_tok_s": 286.2,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 900,
+          "ttft_s": 0.05,
+          "decode_s": 3.191,
+          "decode_tok_s": 281.7,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 900,
+          "ttft_s": 0.05,
+          "decode_s": 3.118,
+          "decode_tok_s": 288.3,
+          "finish_reason": "length"
+        }
+      ]
+    },
+    "math": {
+      "median_decode_tok_s": 193.8,
+      "runs": [
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.067,
+          "decode_s": 3.382,
+          "decode_tok_s": 206.7,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.071,
+          "decode_s": 3.626,
+          "decode_tok_s": 192.8,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.069,
+          "decode_s": 3.608,
+          "decode_tok_s": 193.8,
+          "finish_reason": "length"
+        }
+      ]
+    }
+  },
+  "spec_decode_solo": {
+    "num_drafts": 2125.0,
+    "num_draft_tokens": 10625.0,
+    "num_accepted_tokens": 4781.0,
+    "tokens_per_step": 3.25,
+    "acceptance_rate": 0.45,
+    "per_position_acceptance": [
+      0.7336,
+      0.5299,
+      0.4019,
+      0.3214,
+      0.2631
+    ],
+    "pooled_decode_tok_s": 186.5,
+    "foreign_token_share": 0.002,
+    "ms_per_step": 17.39
+  },
+  "greedy": {
+    "prose": {
+      "median_decode_tok_s": 131.05,
+      "runs": [
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.04,
+          "decode_s": 5.556,
+          "decode_tok_s": 125.8,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.041,
+          "decode_s": 5.128,
+          "decode_tok_s": 136.3,
+          "finish_reason": "length"
+        }
+      ]
+    },
+    "coding_lru": {
+      "median_decode_tok_s": 283.85,
+      "runs": [
+        {
+          "completion_tokens": 900,
+          "ttft_s": 0.049,
+          "decode_s": 3.159,
+          "decode_tok_s": 284.6,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 900,
+          "ttft_s": 0.047,
+          "decode_s": 3.176,
+          "decode_tok_s": 283.1,
+          "finish_reason": "length"
+        }
+      ]
+    },
+    "math": {
+      "median_decode_tok_s": 218.8,
+      "runs": [
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.067,
+          "decode_s": 3.46,
+          "decode_tok_s": 202.0,
+          "finish_reason": "length"
+        },
+        {
+          "completion_tokens": 700,
+          "ttft_s": 0.066,
+          "decode_s": 2.966,
+          "decode_tok_s": 235.6,
+          "finish_reason": "length"
+        }
+      ]
+    }
+  },
+  "spec_decode_greedy": {
+    "num_drafts": 1368.0,
+    "num_draft_tokens": 6840.0,
+    "num_accepted_tokens": 3241.0,
+    "tokens_per_step": 3.369,
+    "acceptance_rate": 0.4738,
+    "per_position_acceptance": [
+      0.7522,
+      0.5607,
+      0.4386,
+      0.3406,
+      0.277
+    ],
+    "pooled_decode_tok_s": 195.9,
+    "foreign_token_share": 0.003,
+    "ms_per_step": 17.14
+  },
+  "concurrent_c4": {
+    "agg_tok_s": 402.4,
+    "mean_per_req_tok_s": 107.1,
+    "wall_s": 5.09
+  }
+}

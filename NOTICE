@@ -11,3 +11,18 @@ Technique references (studied, no code copied from unlicensed or AGPL sources)
     XOR-swizzled ldmatrix operand rows, register/shuffle Hadamard, single-CTA route plan with row tiles.
   ashhart/TensorFold, zig/kernels/cuda/fitq_* (Apache-2.0): integer split-K merge through per-part slots and an
     arrival counter, 4-rows-per-lane output Hadamard.
+
+Adapted code (serving overlay, serve/)
+  serve/dsv41_wo_a_fp8.py, kernel section (CONFIGS, the in-register E4M3 decode, the grouped tile loop,
+    config_for / supports / grid_for / wo_a_grouped): adapted from Morrowmake/vllm-cmp170hx
+    (https://github.com/Morrowmake/vllm-cmp170hx, tag dsv41-flash-recipe-1.0.2-plugin, e11b375, Apache-2.0),
+    vllm_sm80/models/deepseek_v41/ops/sm80_wo_a_grouped.py, lines 85-278. That project's NOTICE reads:
+      vllm-cmp170hx
+      Portions Copyright 2026 Morrowmake
+      This product is a fork of vLLM (https://github.com/vllm-project/vllm),
+      Copyright contributors to the vLLM project, licensed under the Apache License, Version 2.0.
+      NVIDIA CMP 170HX (sm_80) support - the vllm_sm80 package, its kernels and the
+      related engine changes - was developed by Morrowmake:
+      https://github.com/Morrowmake/vllm-cmp170hx
+    The same portions derive from GNmac-lab/deepseek-v41-flash-1017-cmp170hx at bbaf367,
+    patches/dsv41_wo_a.py (MIT, Copyright (c) 2026 GNmac-lab); the full MIT notice is in the file header.

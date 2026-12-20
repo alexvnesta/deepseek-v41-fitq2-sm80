@@ -1,0 +1,80 @@
+{
+  "label": "sw4-w1v-a",
+  "started_utc": "2026-12-20T07:13:59Z",
+  "max_model_len": 327680,
+  "kv_capacity_tokens": 1487770,
+  "arms": [
+    {
+      "arm": "code:30",
+      "kind": "code",
+      "prompt_tokens": 29446,
+      "cached_tokens": 0,
+      "chars_per_token": 3.81,
+      "ttft_s": 7.158,
+      "prefill_tok_s": 4113.9,
+      "engine_prefill_s": 7.0633,
+      "engine_queue_s": 0.0081,
+      "engine_prefill_tok_s": 4168.9,
+      "foreign_prompt_tokens": 0,
+      "foreign_generation_tokens": 0,
+      "host": {
+        "samples": 8,
+        "seconds": 7.3,
+        "engram_dev": "nvme0n1p7",
+        "engram_read_iops": 62888.1,
+        "engram_read_mb_s": 274.42,
+        "engram_write_iops": 0.0,
+        "engram_write_mb_s": 0.0,
+        "kv_l3_dev": "dm-1",
+        "kv_l3_read_iops": 208.6,
+        "kv_l3_read_mb_s": 0.85,
+        "kv_l3_write_iops": 89.5,
+        "kv_l3_write_mb_s": 3.69,
+        "container_cpu_cores": 3.84,
+        "gpu_util_mean": [
+          54.4,
+          48.2
+        ],
+        "gpu_mem_peak_mib": [
+          79779,
+          79797
+        ],
+        "kv_usage_peak": 0.0534,
+        "cpu_tier_usage_peak": 0.0002,
+        "running_peak": 1.0,
+        "waiting_peak": 0.0,
+        "preemptions": 0.0
+      },
+      "error": null,
+      "kv_offload": {
+        "kv_offload_total_bytes_total{transfer_type=\"GPU_to_CPU\"}": 26959680.0,
+        "kv_offload_total_time_total{transfer_type=\"GPU_to_CPU\"}": 0.0033,
+        "kv_offload_cpu_cache_usage_perc": 0.0001,
+        "kv_offload_cpu_cache_read_usage_perc": 0.0001,
+        "kv_offload_tiering_lookup_sync_delay_seconds_count{tier=\"0:primary\"}": 230.0,
+        "kv_offload_tiering_lookup_sync_delay_seconds_sum{tier=\"0:primary\"}": 0.0,
+        "kv_offload_tiering_lookup_sync_delay_seconds_count{tier=\"1:fs\"}": 1.0,
+        "kv_offload_tiering_lookup_sync_delay_seconds_sum{tier=\"1:fs\"}": 0.0,
+        "kv_offload_tiering_lookup_async_delay_seconds_count{tier=\"1:fs\"}": 1.0,
+        "kv_offload_tiering_lookup_async_delay_seconds_sum{tier=\"1:fs\"}": 0.0078,
+        "kv_offload_tiering_write_bytes_total{tier=\"1:fs\"}": 25657344.0,
+        "kv_offload_tiering_write_time_total{tier=\"1:fs\"}": 0.1059,
+        "kv_offload_tiering_chunk_queries_total{tier=\"0:primary\"}": 230.0,
+        "kv_offload_tiering_chunk_queries_total{tier=\"1:fs\"}": 1.0,
+        "kv_offload_tiering_primary_read_usage_perc{tier=\"1:fs\"}": 0.0001,
+        "kv_offload_tiering_active_cascade_jobs{tier=\"1:fs\"}": 2.0,
+        "kv_offload_store_bytes_total": 26959680.0,
+        "kv_offload_store_time_total": 0.0033,
+        "kv_offload_lookup_sync_delay_seconds_count": 4.0,
+        "kv_offload_lookup_sync_delay_seconds_sum": 0.0029,
+        "kv_offload_lookup_async_delay_seconds_count": 1.0,
+        "kv_offload_lookup_async_delay_seconds_sum": 0.0079
+      }
+    }
+  ],
+  "devices": {
+    "engram": "nvme0n1p7",
+    "kv_l3": "dm-1"
+  },
+  "finished_utc": "2026-12-20T07:14:09Z"
+}

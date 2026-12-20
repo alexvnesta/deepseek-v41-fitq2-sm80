@@ -541,6 +541,236 @@ def test_real_shard_rows(lib, half):
         reader.close()
 
 
+# ---- E1: decode-path staging (VLLM_DSV41_ENGRAM_FASTIO_DECODE=1) -------------------------
+
+
+def decode_steps(sim, reqs, rows_per_req, count, prompt=300):
+    """`count` pure decode steps of len(reqs) * rows_per_req rows, after each request's
+    prompt went through in one prefill step."""
+    steps = []
+    for req in reqs:
+        sim.add(req, prompt)
+        sim.all_ids[req, prompt : prompt + count * rows_per_req + 8] = torch.from_numpy(
+            sim.rng.integers(0, 50_000, count * rows_per_req + 8).astype(np.int32)
+        )
+        steps.append(([(req, prompt)], 0))
+    for i in range(count):
+        steps.append(([(req, rows_per_req) for req in reqs], i % 3))
+    return steps
+
+
+@pytest.mark.parametrize("rows", [6, 24, 100, 1024])
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("verify", [0, 1000])
+def test_decode_path_parity(lib, table_file, monkeypatch, rows, mode, verify):
+    """E1 on: steps of 6 rows (one stream with five drafts), 24 rows (four streams),
+    100 rows (pooled probe on the per-table path) and 1,024 rows (a prefill chunk) leave
+    the shipped stager's bytes in every host buffer and in staged_rows."""
+    if mode != "buffered" and not direct_ok(table_file):
+        pytest.skip("filesystem without O_DIRECT")
+    sim = Sim(seed=20 + rows)
+    if rows == 6:
+        steps, small = decode_steps(sim, [0], 6, 40), 40
+    elif rows == 24:
+        steps, small = decode_steps(sim, [0, 1, 2, 3], 6, 40), 40
+    elif rows == 100:
+        sim.add(0, 2000)
+        steps, small = prefill_steps(0, 2000, 100), 0
+    else:
+        sim.add(0, 5000, image_at=(7, 2047))
+        steps, small = prefill_steps(0, 5000, 1024), 0
+    env = dict(MODE=mode, DECODE=1, VERIFY=verify)
+    if rows == 100:
+        env["READAHEAD"] = 0          # every row is a synchronous read of 64 to 2,048 rows
+    stats = run_sequence(table_file, lib, monkeypatch, steps, sim, **env)
+    assert stats["small_fast_steps"] == small
+    assert stats["verify_mismatch_rows"] == 0
+    if verify:
+        assert stats["verified_steps"] == len(steps) and stats["verified_rows"] == stats["rows"]
+    if small:
+        # 72 or 288 slots per table and step: every row of a small step is a direct read
+        assert stats["small_steps"] == small and stats["sync_rows"] > 0
+    if rows == 100:
+        # the shipped stager read the same rows a moment earlier, so the probe finds them
+        # cached; test_pooled_probe_reads_match covers the miss count on cold rows
+        assert stats["sync_rows"] == stats["rows"]
+
+
+def test_decode_path_is_off_by_default(lib, table_file, monkeypatch):
+    monkeypatch.delenv("VLLM_DSV41_ENGRAM_FASTIO_DECODE", raising=False)
+    sim = Sim(seed=31)
+    stats = run_sequence(table_file, lib, monkeypatch, decode_steps(sim, [0, 1], 6, 10), sim)
+    assert stats["small_fast_steps"] == 0 and stats["small_steps"] == 10
+    stager = make_stager(table_file, FakeHash(), fast=True, lib=lib, monkeypatch=monkeypatch)
+    try:
+        assert stager._fastio._tabs is None and stager._fastio.par_min == 0
+    finally:
+        stager._fastio.close()
+
+
+def test_decode_path_without_ram_scale_plane(lib, table_file, monkeypatch):
+    """No RAM scale plane: small steps keep the per-table loop, with the pooled probe."""
+    sim = Sim(seed=32)
+    stats = run_sequence(table_file, lib, monkeypatch, decode_steps(sim, [0, 1, 2, 3], 6, 12), sim,
+                         DECODE=1, SCALE_RAM=0)
+    assert stats["small_fast_steps"] == 0 and stats["small_steps"] == 12
+
+
+@pytest.mark.parametrize("head_start,valid", [(0, 12), (18, 6)])
+def test_native_unique_plan_matches_shipped(lib, table_file, head_start, valid):
+    """eio_stage_tables against prepare_unique_plan and read_unique_rows on random ids:
+    duplicates, ids outside the owned range, dead slots (-1), a short last head group."""
+    rng = np.random.default_rng(77 + head_start)
+    reader = fio.RowReader(lib, 4)
+    tables = [make_table(table_file, head_start=head_start) for _ in range(LAYERS)]
+    layers = [fio._Layer(t, fio.MODES["buffered"], True, MAX_TOKENS * COLS) for t in tables]
+    try:
+        for tokens in (1, 2, 5, 6, 24, 63, 200):
+            pool_ids = rng.integers(OWN_LO - 500, OWN_HI + 500, 40 if tokens < 24 else 3000)
+            ids = rng.choice(pool_ids, (tokens, LAYERS, COLS)).astype(np.int32)
+            ids[rng.random(ids.shape) < 0.1] = -1
+            if tokens == 2:
+                ids[:] = -1                                   # nothing owned
+            ids_t = torch.from_numpy(ids)
+            slots = tokens * COLS
+            tabs = (fio._EioTable * LAYERS)()
+            bufs = []
+            for idx, layer in enumerate(layers):
+                w = np.full((slots, DIM + 16), 0xEE, dtype=np.uint8)     # stride wider than a row
+                sc = np.full((slots, SCALE_DIM), 0xEE, dtype=np.uint8)
+                row_map = np.full(slots, 12345, dtype=np.int32)
+                unique = np.full(slots, -7, dtype=np.int64)
+                bufs.append((w, sc, row_map, unique))
+                tab = tabs[idx]
+                tab.ids = ids.ctypes.data + idx * COLS * 4
+                tab.ids_row_stride = LAYERS * COLS * 4
+                tab.scale, tab.scale_bytes = layer.scale.ctypes.data, layer.s_bytes
+                tab.row0, tab.row_end = layer.row0, int(tables[idx].vocab_end_idx)
+                tab.w_base, tab.w_bytes = layer.w_base, layer.w_bytes
+                tab.dst_w, tab.dst_w_stride = w.ctypes.data, w.strides[0]
+                tab.dst_s, tab.dst_s_stride = sc.ctypes.data, sc.strides[0]
+                tab.row_map, tab.unique = row_map.ctypes.data, unique.ctypes.data
+                tab.fd, tab.dfd = layer.w_fd, -1
+            for par_min in (0, 1, 64):
+                if par_min == 64:
+                    evict(table_file)
+                assert lib.eio_stage_tables(reader.pool, tabs, LAYERS, tokens, COLS, valid,
+                                            fio.MODES["buffered"], 8, par_min) == 0
+                for idx, table in enumerate(tables):
+                    w, sc, row_map, unique = bufs[idx]
+                    ref_ids, ref_map = table.prepare_unique_plan(ids_t[:, idx, :])
+                    n = int(ref_ids.size)
+                    assert int(tabs[idx].num_unique) == n, (tokens, par_min, idx)
+                    assert np.array_equal(unique[:n], ref_ids)
+                    assert np.array_equal(row_map, ref_map.numpy())
+                    assert (unique[n:] == -7).all() and (w[n:] == 0xEE).all() and (sc[n:] == 0xEE).all()
+                    assert (w[:, DIM:] == 0xEE).all()            # nothing past a row's bytes
+                    if n:
+                        ref_w = torch.empty((n, DIM), dtype=torch.uint8)
+                        ref_s = torch.empty((n, SCALE_DIM), dtype=torch.uint8)
+                        table.read_unique_rows(ref_ids, ref_w, ref_s, executor=None)
+                        assert np.array_equal(w[:n, :DIM], ref_w.numpy())
+                        assert np.array_equal(sc[:n], ref_s.numpy())
+                    if valid < COLS:
+                        assert (row_map.reshape(tokens, COLS)[:, valid:] == -1).all()
+    finally:
+        for layer in layers:
+            layer.close()
+        reader.close()
+
+
+def test_native_staging_rejects_bad_arguments(lib, table_file):
+    reader = fio.RowReader(lib, 2)
+    try:
+        tabs = (fio._EioTable * 1)()
+        assert lib.eio_stage_tables(reader.pool, tabs, 0, 1, COLS, COLS, 0, 8, 64) != 0
+        assert lib.eio_stage_tables(reader.pool, tabs, 1, 1, COLS, COLS, 7, 8, 64) != 0
+        assert lib.eio_stage_tables(reader.pool, tabs, 1, 1, COLS, COLS, 0, 8, 64) != 0   # no scale plane
+        assert lib.eio_stage_tables(reader.pool, tabs, 1, 0, COLS, COLS, 0, 8, 64) == 0   # no tokens
+    finally:
+        reader.close()
+
+
+@pytest.mark.parametrize("par_min", [1, 64])
+def test_pooled_probe_reads_match(lib, table_file, par_min):
+    """E1a: RowReader.read with par_min, cached and evicted, equals the shipped rows."""
+    table = make_table(table_file, own=(0, ROWS))
+    reader = fio.RowReader(lib, 8)
+    layer = fio._Layer(table, fio.MODES["buffered"], scale_ram=False, max_rows=MAX_TOKENS * COLS)
+    rng = np.random.default_rng(5)
+    try:
+        # Does this filesystem answer preadv2(RWF_NOWAIT) from the page cache? (overlayfs
+        # does not: every probe then counts as a miss and the row is read normally.)
+        warm = np.arange(8, dtype=np.int64)
+        scratch = np.zeros((8, DIM), dtype=np.uint8)
+        offs = layer.w_base + warm * layer.w_bytes
+        reader.read(layer.w_fd, -1, fio.MODES["buffered"], offs, layer.w_bytes, scratch)
+        nowait_ok = reader.read(layer.w_fd, -1, fio.MODES["buffered"], offs, layer.w_bytes, scratch) == 0
+        for n in (63, 64, 72, 288, 2048, 2049):
+            ids = np.unique(rng.integers(0, ROWS, n * 2))[:n].astype(np.int64)
+            n = int(ids.size)
+            ref_w = torch.empty((n, DIM), dtype=torch.uint8)
+            ref_s = torch.empty((n, SCALE_DIM), dtype=torch.uint8)
+            table.read_unique_rows(ids, ref_w, ref_s, executor=None)
+            for cold in (True, False):
+                if cold:
+                    evict(table_file)
+                got = np.zeros((n, DIM), dtype=np.uint8)
+                missed = reader.read(layer.w_fd, -1, fio.MODES["buffered"],
+                                     layer.w_base + ids * layer.w_bytes, layer.w_bytes, got,
+                                     par_min=par_min)
+                assert np.array_equal(got, ref_w.numpy()), (n, cold)
+                if not cold and nowait_ok and n <= fio.PROBE_MAX_ROWS:
+                    assert missed == 0
+                if cold and nowait_ok and n <= fio.PROBE_MAX_ROWS:
+                    assert missed > 0
+    finally:
+        layer.close()
+        reader.close()
+
+
+def test_decode_path_verify_catches_corruption(lib, table_file, monkeypatch):
+    """A wrong byte or a wrong plan from the native call is caught by the verification:
+    the fast path goes off and the shipped code stages the step."""
+    for what in ("byte", "plan"):
+        sim = Sim(seed=40)
+        steps = decode_steps(sim, [0, 1, 2, 3], 6, 6)
+        hasher = FakeHash()
+        shipped = make_stager(table_file, hasher, fast=False)
+        fast = make_stager(table_file, hasher, fast=True, lib=lib, monkeypatch=monkeypatch,
+                           DECODE=1, VERIFY=1000)
+        f = fast._fastio
+        real = f.reader.lib.eio_stage_tables
+        calls = {"n": 0}
+
+        def broken(*args, _f=f, _real=real, _what=what, _calls=calls, _fast=fast):
+            err = _real(*args)
+            _calls["n"] += 1
+            if _calls["n"] == 3:
+                if _what == "byte":
+                    _fast._host_weight[1][2, 9] ^= 0x01
+                else:
+                    _f._small_unique[0][1] += 1
+            return err
+
+        try:
+            monkeypatch.setattr(f.reader.lib, "eio_stage_tables", broken)
+            outcomes = []
+            for i, (parts, pad) in enumerate(steps):
+                args, kwargs, ctx = sim.batch(parts, pad)
+                shipped_step(shipped, *args, **kwargs)
+                fast._fastio_ctx = ctx
+                outcomes.append(fast_step(fast, *args, **kwargs))
+                assert_same(shipped, fast, kwargs, f"{what} step {i}")
+            # four prefill steps (per-table loop), two small steps on the native call,
+            # the third is caught
+            assert outcomes == ["fast"] * 6 + ["shipped"] * 4, (what, outcomes)
+            assert not f.active and f.stats["verify_mismatch_rows"] >= 1
+        finally:
+            monkeypatch.setattr(f.reader.lib, "eio_stage_tables", real)
+            f.close()
+
+
 def test_patch_apply_check_revert(tmp_path):
     """patch_engram_fastio.py on a copy of the installed files: apply, check, apply again,
     revert to the pristine bytes. Never touches the installed package."""

@@ -1,0 +1,53 @@
+[ok] A decode asm: all codes x scale codes 10..246: 0 of 1048576 elements differ
+[ok] A decode lut: all codes x scale codes 10..246: 0 of 1048576 elements differ
+[info] asm decode differs from the shipped dequantization at scale codes [0] (the module admits 10..246)
+[ok] A guard: no admitted scale code differs
+[ok] B layer 0 asm: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..116
+[ok] B layer 0 lut: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..116
+[ok] B layer 3 asm: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..117
+[ok] B layer 3 lut: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..117
+[ok] B layer 20 asm: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..116
+[ok] B layer 20 lut: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..116
+[ok] B layer 39 asm: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..118
+[ok] B layer 39 lut: dequantized codes equal the shipped BF16 weight: 0 differ; scale codes 114..118
+[ok] C GEMM T=1 normal: kernel within 1 ulp 1.000000 max 0.51 ulp | bmm within 1 ulp 1.000000 max 0.51 ulp | equal to bmm 0.9993
+[ok] C GEMM T=1 mixed: kernel within 1 ulp 1.000000 max 0.81 ulp | bmm within 1 ulp 1.000000 max 0.50 ulp | equal to bmm 0.9993
+[ok] C GEMM T=6 normal: kernel within 1 ulp 0.999919 max 2.08 ulp | bmm within 1 ulp 0.999919 max 1.13 ulp | equal to bmm 0.9995
+[ok] C GEMM T=6 mixed: kernel within 1 ulp 0.999878 max 94.16 ulp | bmm within 1 ulp 0.999919 max 70.16 ulp | equal to bmm 0.9996
+[ok] C GEMM T=12 normal: kernel within 1 ulp 0.999939 max 1.76 ulp | bmm within 1 ulp 1.000000 max 0.81 ulp | equal to bmm 0.9997
+[ok] C GEMM T=12 mixed: kernel within 1 ulp 1.000000 max 0.71 ulp | bmm within 1 ulp 1.000000 max 0.58 ulp | equal to bmm 0.9997
+[ok] C GEMM T=24 normal: kernel within 1 ulp 0.999919 max 6.73 ulp | bmm within 1 ulp 0.999949 max 14.81 ulp | equal to bmm 0.9996
+[ok] C GEMM T=24 mixed: kernel within 1 ulp 0.999939 max 33.66 ulp | bmm within 1 ulp 0.999969 max 6.34 ulp | equal to bmm 0.9996
+[ok] C GEMM T=48 normal: kernel within 1 ulp 0.999939 max 12.04 ulp | bmm within 1 ulp 0.999964 max 9.50 ulp | equal to bmm 0.9996
+[ok] C GEMM T=48 mixed: kernel within 1 ulp 0.999919 max 4.14 ulp | bmm within 1 ulp 0.999959 max 2.15 ulp | equal to bmm 0.9997
+[ok] C GEMM T=64 normal: kernel within 1 ulp 0.999939 max 7.16 ulp | bmm within 1 ulp 0.999966 max 5.16 ulp | equal to bmm 0.9997
+[ok] C GEMM T=64 mixed: kernel within 1 ulp 0.999958 max 28.93 ulp | bmm within 1 ulp 0.999954 max 20.93 ulp | equal to bmm 0.9996
+[ok] C GEMM T=65 normal: kernel within 1 ulp 0.999951 max 169.47 ulp | bmm within 1 ulp 0.999977 max 143.47 ulp | equal to bmm 0.9996
+[ok] C GEMM T=65 mixed: kernel within 1 ulp 0.999944 max 461.50 ulp | bmm within 1 ulp 0.999962 max 109.50 ulp | equal to bmm 0.9997
+[ok] C GEMM T=256 normal: kernel within 1 ulp 0.999945 max 107.00 ulp | bmm within 1 ulp 0.999944 max 123.00 ulp | equal to bmm 0.9999
+[ok] C GEMM T=256 mixed: kernel within 1 ulp 0.999958 max 104.75 ulp | bmm within 1 ulp 0.999958 max 40.75 ulp | equal to bmm 0.9999
+[ok] C GEMM T=1024 normal: kernel within 1 ulp 0.999942 max 181.38 ulp | bmm within 1 ulp 0.999943 max 199.38 ulp | equal to bmm 0.9999
+[ok] C GEMM T=1024 mixed: kernel within 1 ulp 0.999950 max 742.00 ulp | bmm within 1 ulp 0.999947 max 742.00 ulp | equal to bmm 0.9999
+[ok] D project phase A T=64 (kernel)
+[ok] D project phase A T=65 (shipped bmm, bit for bit)
+[ok] D project phase A T=1024 (shipped bmm, bit for bit)
+[ok] D project phase B T=64 (kernel)
+[ok] D project phase B T=65 (shipped bmm, bit for bit)
+[ok] D project phase B T=1024 (shipped bmm, bit for bit)
+[ok] E phase B: weight is the loaded FP8 storage, BF16 copy freed: allocated +0.00 MiB after load
+[ok] E phase B: large step on the scratch equals the shipped bmm
+[ok] E phase A: BF16 weight kept, codes adopted: allocated +32.0 MiB
+VLLM_DSV41_WO_A_FP8_GEMM: wo_a stays on the BF16 bmm (the dequantized codes differ from the shipped BF16 weight in 1 of 16777216 elements)
+[ok] E negative control: one flipped BF16 bit is refused, layer stays BF16
+[ok] E negative control: a scale code outside the exact range is refused
+VLLM_DSV41_WO_A_FP8_GEMM: wo_a stays on the BF16 bmm (scale codes 3..117 leave 10..246, where the in-register decode is exact)
+[time] T=    1 bmm_bf16=21.62/35.17  fp8_kernel=48.72/50.58  dequant_asm_bmm=53.35/70.01  dequant_lut_bmm=77.85/80.8  (graph/eager us per call)
+[time] T=    6 bmm_bf16=24.91/52.1  fp8_kernel=50.33/52.26  dequant_asm_bmm=56.75/89.49  dequant_lut_bmm=80.9/88.61  (graph/eager us per call)
+[time] T=   12 bmm_bf16=25.29/52.32  fp8_kernel=51.76/53.67  dequant_asm_bmm=57.1/89.12  dequant_lut_bmm=81.15/86.74  (graph/eager us per call)
+[time] T=   24 bmm_bf16=25.85/47.35  fp8_kernel=75.54/77.41  dequant_asm_bmm=57.73/81.76  dequant_lut_bmm=81.79/86.65  (graph/eager us per call)
+[time] T=   48 bmm_bf16=26.82/47.58  fp8_kernel=102.96/104.74  dequant_asm_bmm=59.06/90.4  dequant_lut_bmm=83.01/92.62  (graph/eager us per call)
+[time] T=   64 bmm_bf16=27.35/52.12  fp8_kernel=115.59/117.51  dequant_asm_bmm=60.19/89.41  dequant_lut_bmm=83.23/89.09  (graph/eager us per call)
+[time] T=   65 bmm_bf16=39.95/52.75  fp8_kernel=167.94/169.15  dequant_asm_bmm=71.7/82.96  dequant_lut_bmm=93.16/98.46  (graph/eager us per call)
+[time] T=  256 bmm_bf16=63.81/67.2  fp8_kernel=322.17/325.01  dequant_asm_bmm=97.89/101.17  dequant_lut_bmm=117.5/122.52  (graph/eager us per call)
+[time] T= 1024 bmm_bf16=218.34/222.13  fp8_kernel=876.62/878.35  dequant_asm_bmm=251.05/257.94  dequant_lut_bmm=274.22/279.5  (graph/eager us per call)
+PASS
