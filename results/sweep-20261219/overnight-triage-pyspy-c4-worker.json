@@ -1,0 +1,516 @@
+{
+  "label": "overnight-triage-pyspy-w100",
+  "conc": 4,
+  "started_utc": "2026-12-20T05:29:43Z",
+  "pyspy": "py-spy 0.4.4",
+  "rate_hz": 100,
+  "duration_s": 30,
+  "host_pids": {
+    "VLLM::EngineCore": 1444961,
+    "VLLM::Worker_TP0": 1445169,
+    "VLLM::Worker_TP1": 1445170
+  },
+  "before_sampling": {
+    "seconds": 4.009,
+    "counters": {
+      "generation_tokens_total": 2598.0,
+      "spec_decode_num_accepted_tokens_per_pos_total": 2058.0,
+      "spec_decode_num_accepted_tokens_total": 2058.0,
+      "spec_decode_num_draft_tokens_total": 2700.0,
+      "spec_decode_num_drafts_total": 540.0,
+      "spec_decode_num_verified_tokens_per_pos_total": 2700.0,
+      "spec_decode_num_verified_tokens_total": 2700.0
+    },
+    "draft_steps": 540.0,
+    "ms_per_draft_step": 7.424,
+    "tokens_per_s": 648.1,
+    "tokens_per_step": 4.811
+  },
+  "while_sampling": {
+    "seconds": 28.509,
+    "counters": {
+      "generation_tokens_total": 12960.0,
+      "prompt_tokens_total": 24905.0,
+      "spec_decode_num_accepted_tokens_per_pos_total": 10224.0,
+      "spec_decode_num_accepted_tokens_total": 10224.0,
+      "spec_decode_num_draft_tokens_total": 13700.0,
+      "spec_decode_num_drafts_total": 2740.0,
+      "spec_decode_num_verified_tokens_per_pos_total": 13700.0,
+      "spec_decode_num_verified_tokens_total": 13700.0
+    },
+    "draft_steps": 2740.0,
+    "ms_per_draft_step": 10.405,
+    "tokens_per_s": 454.6,
+    "tokens_per_step": 4.73
+  },
+  "pyspy_log": {
+    "VLLM::Worker_TP0": [
+      "py-spy> Wrote raw flamegraph data to '/tmp/overnight-triage/overnight-triage-pyspy-w100-c4-Worker_TP0.raw'. Samples: 13655 Errors: 268",
+      "py-spy> You can use the flamegraph.pl script from https://github.com/brendangregg/flamegraph to generate a SVG"
+    ]
+  },
+  "streams": [
+    {
+      "error": null,
+      "request_bytes": 372,
+      "finish_reason": "stop",
+      "prompt_tokens": 28,
+      "completion_tokens": 4345,
+      "cached_tokens": 0,
+      "ttft_s": 0.103,
+      "total_s": 28.269,
+      "decode_tok_s": 154.2
+    },
+    {
+      "error": null,
+      "request_bytes": 376,
+      "finish_reason": "stop",
+      "prompt_tokens": 24,
+      "completion_tokens": 4033,
+      "cached_tokens": 0,
+      "ttft_s": 0.365,
+      "total_s": 27.149,
+      "decode_tok_s": 150.5
+    },
+    {
+      "error": null,
+      "request_bytes": 367,
+      "finish_reason": "stop",
+      "prompt_tokens": 25,
+      "completion_tokens": 4470,
+      "cached_tokens": 0,
+      "ttft_s": 0.365,
+      "total_s": 31.752,
+      "decode_tok_s": 142.4
+    },
+    {
+      "error": null,
+      "request_bytes": 368,
+      "finish_reason": "stop",
+      "prompt_tokens": 26,
+      "completion_tokens": 4669,
+      "cached_tokens": 0,
+      "ttft_s": 0.363,
+      "total_s": 29.418,
+      "decode_tok_s": 160.7
+    }
+  ],
+  "engine_step_ms": 41.62,
+  "worker_tp0": {
+    "main_thread_samples": 2731,
+    "buckets": [
+      {
+        "bucket": "engram: stream sync (worker waits for the GPU)",
+        "samples": 1736,
+        "share": 0.6357,
+        "ms_per_step": 26.456
+      },
+      {
+        "bucket": "waiting for the next RPC (shm queue)",
+        "samples": 230,
+        "share": 0.0842,
+        "ms_per_step": 3.505
+      },
+      {
+        "bucket": "engram: weight rows (native reader, read-ahead)",
+        "samples": 146,
+        "share": 0.0535,
+        "ms_per_step": 2.225
+      },
+      {
+        "bucket": "other",
+        "samples": 106,
+        "share": 0.0388,
+        "ms_per_step": 1.615
+      },
+      {
+        "bucket": "execute_model: rest",
+        "samples": 95,
+        "share": 0.0348,
+        "ms_per_step": 1.448
+      },
+      {
+        "bucket": "target graph replay (cudaGraphLaunch)",
+        "samples": 88,
+        "share": 0.0322,
+        "ms_per_step": 1.341
+      },
+      {
+        "bucket": "engram: read-ahead submit, next-chunk hash",
+        "samples": 77,
+        "share": 0.0282,
+        "ms_per_step": 1.173
+      },
+      {
+        "bucket": "sampling: logits, rejection sampler",
+        "samples": 62,
+        "share": 0.0227,
+        "ms_per_step": 0.945
+      },
+      {
+        "bucket": "sample_tokens: rest (async output, postprocess)",
+        "samples": 44,
+        "share": 0.0161,
+        "ms_per_step": 0.671
+      },
+      {
+        "bucket": "prepare_inputs, batch state, embeds",
+        "samples": 36,
+        "share": 0.0132,
+        "ms_per_step": 0.549
+      },
+      {
+        "bucket": "engram: unique-row plan",
+        "samples": 29,
+        "share": 0.0106,
+        "ms_per_step": 0.442
+      },
+      {
+        "bucket": "engram: uploads + row-decode launch",
+        "samples": 23,
+        "share": 0.0084,
+        "ms_per_step": 0.351
+      },
+      {
+        "bucket": "engram: hash, id copy, rest of stage_step",
+        "samples": 20,
+        "share": 0.0073,
+        "ms_per_step": 0.305
+      },
+      {
+        "bucket": "attention metadata (prepare_attn)",
+        "samples": 15,
+        "share": 0.0055,
+        "ms_per_step": 0.229
+      },
+      {
+        "bucket": "drafter: propose + its graph replay",
+        "samples": 14,
+        "share": 0.0051,
+        "ms_per_step": 0.213
+      },
+      {
+        "bucket": "RPC reply / loop",
+        "samples": 6,
+        "share": 0.0022,
+        "ms_per_step": 0.091
+      },
+      {
+        "bucket": "engram: scale rows (RAM plane)",
+        "samples": 3,
+        "share": 0.0011,
+        "ms_per_step": 0.046
+      },
+      {
+        "bucket": "KV connector hooks",
+        "samples": 1,
+        "share": 0.0004,
+        "ms_per_step": 0.015
+      }
+    ],
+    "top_leaves": [
+      {
+        "bucket": "engram: stream sync (worker waits for the GPU)",
+        "leaf": "FastStaging.stage_step (dsv41_engram_fastio.py:383)",
+        "samples": 1736,
+        "ms_per_step": 26.456
+      },
+      {
+        "bucket": "engram: weight rows (native reader, read-ahead)",
+        "leaf": "RowReader.read (dsv41_engram_fastio.py:148)",
+        "samples": 135,
+        "ms_per_step": 2.057
+      },
+      {
+        "bucket": "waiting for the next RPC (shm queue)",
+        "leaf": "Poller.poll (poll.py:106)",
+        "samples": 128,
+        "ms_per_step": 1.951
+      },
+      {
+        "bucket": "engram: read-ahead submit, next-chunk hash",
+        "leaf": "FastStaging._hash_next_chunk (dsv41_engram_fastio.py:526)",
+        "samples": 76,
+        "ms_per_step": 1.158
+      },
+      {
+        "bucket": "waiting for the next RPC (shm queue)",
+        "leaf": "sched_yield (utils.py:47)",
+        "samples": 42,
+        "ms_per_step": 0.64
+      },
+      {
+        "bucket": "other",
+        "leaf": "(no Python frame)",
+        "samples": 24,
+        "ms_per_step": 0.366
+      },
+      {
+        "bucket": "other",
+        "leaf": "OpOverloadPacket.__call__ (_ops.py:1350)",
+        "samples": 22,
+        "ms_per_step": 0.335
+      },
+      {
+        "bucket": "waiting for the next RPC (shm queue)",
+        "leaf": "MessageQueue._wait_until_readable (shm_broadcast.py:871)",
+        "samples": 16,
+        "ms_per_step": 0.244
+      },
+      {
+        "bucket": "other",
+        "leaf": "CudaLauncher.__call__ (driver.py:331)",
+        "samples": 13,
+        "ms_per_step": 0.198
+      },
+      {
+        "bucket": "sample_tokens: rest (async output, postprocess)",
+        "leaf": "GPUModelRunner._get_num_drafted_and_verified (model_runner.py:2493)",
+        "samples": 11,
+        "ms_per_step": 0.168
+      },
+      {
+        "bucket": "engram: unique-row plan",
+        "leaf": "_unique_impl (functional.py:973)",
+        "samples": 8,
+        "ms_per_step": 0.122
+      },
+      {
+        "bucket": "engram: uploads + row-decode launch",
+        "leaf": "DiskEngramStager._decode_to_staged_rows (disk_engram.py:638)",
+        "samples": 7,
+        "ms_per_step": 0.107
+      },
+      {
+        "bucket": "waiting for the next RPC (shm queue)",
+        "leaf": "MessageQueue._wait_until_readable.<locals>.check_readable (shm_broadcast.py:852)",
+        "samples": 7,
+        "ms_per_step": 0.107
+      },
+      {
+        "bucket": "waiting for the next RPC (shm queue)",
+        "leaf": "SpinCondition.wait (shm_broadcast.py:222)",
+        "samples": 7,
+        "ms_per_step": 0.107
+      },
+      {
+        "bucket": "waiting for the next RPC (shm queue)",
+        "leaf": "MessageQueue._wait_until_readable (shm_broadcast.py:861)",
+        "samples": 6,
+        "ms_per_step": 0.091
+      },
+      {
+        "bucket": "sampling: logits, rejection sampler",
+        "leaf": "cuda_unquantized_gemm (utils.py:708)",
+        "samples": 6,
+        "ms_per_step": 0.091
+      },
+      {
+        "bucket": "waiting for the next RPC (shm queue)",
+        "leaf": "MessageQueue._wait_until_readable (shm_broadcast.py:879)",
+        "samples": 6,
+        "ms_per_step": 0.091
+      },
+      {
+        "bucket": "waiting for the next RPC (shm queue)",
+        "leaf": "MessageQueue.dequeue (shm_broadcast.py:1041)",
+        "samples": 6,
+        "ms_per_step": 0.091
+      },
+      {
+        "bucket": "sample_tokens: rest (async output, postprocess)",
+        "leaf": "async_copy_to_np (async_utils.py:306)",
+        "samples": 6,
+        "ms_per_step": 0.091
+      },
+      {
+        "bucket": "waiting for the next RPC (shm queue)",
+        "leaf": "MessageQueue.acquire_read (shm_broadcast.py:931)",
+        "samples": 5,
+        "ms_per_step": 0.076
+      },
+      {
+        "bucket": "engram: unique-row plan",
+        "leaf": "DiskOffloadEngramTable.prepare_unique_plan (disk_engram.py:355)",
+        "samples": 5,
+        "ms_per_step": 0.076
+      },
+      {
+        "bucket": "engram: hash, id copy, rest of stage_step",
+        "leaf": "FastStaging.stage_step (dsv41_engram_fastio.py:378)",
+        "samples": 4,
+        "ms_per_step": 0.061
+      },
+      {
+        "bucket": "attention metadata (prepare_attn)",
+        "leaf": "JITFunction.run (jit.py:778)",
+        "samples": 4,
+        "ms_per_step": 0.061
+      },
+      {
+        "bucket": "sampling: logits, rejection sampler",
+        "leaf": "JITFunction.run (jit.py:741)",
+        "samples": 4,
+        "ms_per_step": 0.061
+      },
+      {
+        "bucket": "target graph replay (cudaGraphLaunch)",
+        "leaf": "Module._call_impl (module.py:1794)",
+        "samples": 4,
+        "ms_per_step": 0.061
+      },
+      {
+        "bucket": "sampling: logits, rejection sampler",
+        "leaf": "GPUModelRunner.sample (model_runner.py:1765)",
+        "samples": 4,
+        "ms_per_step": 0.061
+      },
+      {
+        "bucket": "engram: unique-row plan",
+        "leaf": "DiskOffloadEngramTable.prepare_unique_plan (disk_engram.py:373)",
+        "samples": 4,
+        "ms_per_step": 0.061
+      },
+      {
+        "bucket": "sampling: logits, rejection sampler",
+        "leaf": "SamplingStates.get_top_k_top_p (states.py:117)",
+        "samples": 3,
+        "ms_per_step": 0.046
+      },
+      {
+        "bucket": "execute_model: rest",
+        "leaf": "Module._call_impl (module.py:1794)",
+        "samples": 3,
+        "ms_per_step": 0.046
+      },
+      {
+        "bucket": "drafter: propose + its graph replay",
+        "leaf": "DFlashSpeculator.propose (speculator.py:517)",
+        "samples": 3,
+        "ms_per_step": 0.046
+      },
+      {
+        "bucket": "waiting for the next RPC (shm queue)",
+        "leaf": "MessageQueue._is_readable (shm_broadcast.py:883)",
+        "samples": 3,
+        "ms_per_step": 0.046
+      },
+      {
+        "bucket": "target graph replay (cudaGraphLaunch)",
+        "leaf": "CUDAGraph.replay (graphs.py:711)",
+        "samples": 3,
+        "ms_per_step": 0.046
+      },
+      {
+        "bucket": "target graph replay (cudaGraphLaunch)",
+        "leaf": "CudaLauncher.__call__ (driver.py:331)",
+        "samples": 3,
+        "ms_per_step": 0.046
+      },
+      {
+        "bucket": "engram: uploads + row-decode launch",
+        "leaf": "DiskEngramStager._decode_to_staged_rows (disk_engram.py:620)",
+        "samples": 3,
+        "ms_per_step": 0.046
+      },
+      {
+        "bucket": "execute_model: rest",
+        "leaf": "OpOverloadPacket.__call__ (_ops.py:1350)",
+        "samples": 3,
+        "ms_per_step": 0.046
+      },
+      {
+        "bucket": "engram: weight rows (native reader, read-ahead)",
+        "leaf": "_wrapfunc (fromnumeric.py:54)",
+        "samples": 3,
+        "ms_per_step": 0.046
+      },
+      {
+        "bucket": "engram: uploads + row-decode launch",
+        "leaf": "DiskEngramStager._decode_to_staged_rows (disk_engram.py:653)",
+        "samples": 3,
+        "ms_per_step": 0.046
+      },
+      {
+        "bucket": "other",
+        "leaf": "Integer.__init__ (typing.py:2301)",
+        "samples": 3,
+        "ms_per_step": 0.046
+      },
+      {
+        "bucket": "drafter: propose + its graph replay",
+        "leaf": "dynamic_func (<string>:4)",
+        "samples": 3,
+        "ms_per_step": 0.046
+      },
+      {
+        "bucket": "engram: hash, id copy, rest of stage_step",
+        "leaf": "FastStaging.stage_step (dsv41_engram_fastio.py:403)",
+        "samples": 3,
+        "ms_per_step": 0.046
+      }
+    ],
+    "other_leaves": [
+      {
+        "leaf": "(no Python frame)",
+        "samples": 24
+      },
+      {
+        "leaf": "CudaLauncher.__call__ (driver.py:331)",
+        "samples": 12
+      },
+      {
+        "leaf": "OpOverloadPacket.__call__ (_ops.py:1350)",
+        "samples": 8
+      },
+      {
+        "leaf": "OpOverloadPacket.__call__ (_ops.py:1350) < _marlin_gemm (marlin_utils.py:457) < OpOverloadPacket.__call__ (_ops.py:1350)",
+        "samples": 5
+      },
+      {
+        "leaf": "OpOverloadPacket.__call__ (_ops.py:1350) < apply_mxfp8_marlin_linear (marlin_utils_fp8.py:380) < MarlinMxfp8LinearKernel.apply_weights (marlin.py:79)",
+        "samples": 4
+      },
+      {
+        "leaf": "OpOverloadPacket.__call__ (_ops.py:1350) < _marlin_gemm (marlin_utils.py:457)",
+        "samples": 4
+      },
+      {
+        "leaf": "Integer.__init__ (typing.py:2301)",
+        "samples": 3
+      },
+      {
+        "leaf": "apply_mxfp8_marlin_linear (marlin_utils_fp8.py:397)",
+        "samples": 3
+      },
+      {
+        "leaf": "MarlinMxfp8LinearKernel.apply_weights (marlin.py:79) < ModelOptLinearMethod.apply.<locals>.<lambda> (modelopt.py:3413) < FormatScheme.apply (modelopt.py:3162)",
+        "samples": 2
+      },
+      {
+        "leaf": "Integer.__init__ (typing.py:2236)",
+        "samples": 2
+      },
+      {
+        "leaf": "ItemsView.__iter__ (container.py:505)",
+        "samples": 2
+      },
+      {
+        "leaf": "_make_owning_c_pointer (typing.py:273) < JitExecutor.run_compiled_program (jit_executor.py:1238)",
+        "samples": 1
+      },
+      {
+        "leaf": "CustomAllreduce.all_reduce (custom_all_reduce.py:538) < CustomAllreduce.custom_all_reduce (custom_all_reduce.py:577)",
+        "samples": 1
+      },
+      {
+        "leaf": "JITFunction.run (jit.py:778) < RejectionSampler.__call__ (rejection_sampler.py:476)",
+        "samples": 1
+      },
+      {
+        "leaf": "cuda_unquantized_gemm (utils.py:708) < UnquantizedLinearMethod.apply (linear.py:236) < apply_flattened (linear.py:252)",
+        "samples": 1
+      }
+    ]
+  }
+}

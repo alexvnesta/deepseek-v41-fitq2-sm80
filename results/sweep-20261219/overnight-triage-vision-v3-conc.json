@@ -1,0 +1,196 @@
+{
+  "label": "overnight-triage-v3-conc",
+  "started_utc": "2026-12-20T05:51:02Z",
+  "url": "http://127.0.0.1:18141",
+  "accuracy_url": "http://127.0.0.1:8012",
+  "model": "deepseek-v4.1-flash",
+  "salt": "overnight-triage-v3-conc-1797745862",
+  "image_px": [
+    1024,
+    1024
+  ],
+  "gpu_idle_before": {
+    "0": {
+      "samples": 4,
+      "used_mib_min": 79967,
+      "used_mib_peak": 79967,
+      "free_mib_min": 1953
+    },
+    "1": {
+      "samples": 4,
+      "used_mib_min": 80301,
+      "used_mib_peak": 80301,
+      "free_mib_min": 1619
+    }
+  },
+  "concurrent": {
+    "text_k": 250,
+    "warm": {
+      "error": null,
+      "request_bytes": 668335,
+      "finish_reason": "length",
+      "prompt_tokens": 249777,
+      "completion_tokens": 8,
+      "cached_tokens": 0,
+      "ttft_s": 43.376,
+      "total_s": 43.423,
+      "decode_tok_s": null
+    },
+    "text": {
+      "error": null,
+      "request_bytes": 668339,
+      "finish_reason": "length",
+      "prompt_tokens": 249777,
+      "completion_tokens": 6000,
+      "cached_tokens": 249728,
+      "ttft_s": 0.691,
+      "total_s": 31.42,
+      "decode_tok_s": 195.2,
+      "still_streaming_when_vision_ended": true,
+      "gaps_before_vision": {
+        "chunks": 341,
+        "p50_ms": 17.8,
+        "p95_ms": 19.3,
+        "max_ms": 26.7
+      },
+      "gaps_during_vision": {
+        "chunks": 81,
+        "p50_ms": 22.4,
+        "p95_ms": 29.4,
+        "max_ms": 247.6
+      },
+      "gaps_after_vision": {
+        "chunks": 1234,
+        "p50_ms": 17.8,
+        "p95_ms": 19.4,
+        "max_ms": 24.6
+      }
+    },
+    "vision": {
+      "error": null,
+      "request_bytes": 108768,
+      "finish_reason": "length",
+      "prompt_tokens": 2643,
+      "completion_tokens": 220,
+      "cached_tokens": 0,
+      "ttft_s": 1.334,
+      "total_s": 2.618,
+      "decode_tok_s": 170.6,
+      "engine_delta": {
+        "e2e_request_latency_seconds_count": 1.0,
+        "e2e_request_latency_seconds_sum": 2.6118,
+        "external_prefix_cache_queries_total": 2643.0,
+        "generation_tokens_total": 455.0,
+        "inter_token_latency_seconds_count": 138.0,
+        "inter_token_latency_seconds_sum": 3.9178,
+        "iteration_tokens_total_count": 81.0,
+        "iteration_tokens_total_sum": 3098.0,
+        "kv_offload_cpu_allocation_size_count": 4.0,
+        "kv_offload_cpu_allocation_size_sum": 20.0,
+        "kv_offload_lookup_async_delay_seconds_count": 1.0,
+        "kv_offload_lookup_async_delay_seconds_sum": 0.0179,
+        "kv_offload_lookup_sync_delay_seconds_count": 3.0,
+        "kv_offload_lookup_sync_delay_seconds_sum": 0.0002,
+        "kv_offload_size_count": 4.0,
+        "kv_offload_size_sum": 2344320.0,
+        "kv_offload_store_bytes_total": 2344320.0,
+        "kv_offload_store_size_count": 4.0,
+        "kv_offload_store_size_sum": 2344320.0,
+        "kv_offload_store_time_total": 0.0003,
+        "kv_offload_tiering_chunk_queries_total": 21.0,
+        "kv_offload_tiering_lookup_async_delay_seconds_count": 1.0,
+        "kv_offload_tiering_lookup_async_delay_seconds_sum": 0.0179,
+        "kv_offload_tiering_lookup_sync_delay_seconds_count": 21.0,
+        "kv_offload_tiering_lookup_sync_delay_seconds_sum": 0.0,
+        "kv_offload_tiering_write_bytes_total": 2375680.0,
+        "kv_offload_tiering_write_time_total": 0.0103,
+        "kv_offload_total_bytes_total": 2344320.0,
+        "kv_offload_total_time_total": 0.0003,
+        "mm_cache_queries_total": 4.0,
+        "prefix_cache_queries_total": 2643.0,
+        "prompt_tokens_by_source_total": 2643.0,
+        "prompt_tokens_total": 2643.0,
+        "request_decode_time_seconds_count": 1.0,
+        "request_decode_time_seconds_sum": 1.2841,
+        "request_generation_tokens_count": 1.0,
+        "request_generation_tokens_sum": 220.0,
+        "request_inference_time_seconds_count": 1.0,
+        "request_inference_time_seconds_sum": 2.4523,
+        "request_max_num_generation_tokens_count": 1.0,
+        "request_max_num_generation_tokens_sum": 220.0,
+        "request_num_preemptions_count": 1.0,
+        "request_params_max_tokens_count": 1.0,
+        "request_params_max_tokens_sum": 220.0,
+        "request_params_n_count": 1.0,
+        "request_params_n_sum": 1.0,
+        "request_prefill_kv_computed_tokens_count": 1.0,
+        "request_prefill_kv_computed_tokens_sum": 2643.0,
+        "request_prefill_time_seconds_count": 1.0,
+        "request_prefill_time_seconds_sum": 1.1682,
+        "request_prompt_tokens_count": 1.0,
+        "request_prompt_tokens_sum": 2643.0,
+        "request_queue_time_seconds_count": 1.0,
+        "request_queue_time_seconds_sum": 0.0529,
+        "request_render_duration_seconds_count": 1.0,
+        "request_render_duration_seconds_sum": 0.0952,
+        "request_success_total": 1.0,
+        "request_time_per_output_token_seconds_count": 1.0,
+        "request_time_per_output_token_seconds_sum": 0.0059,
+        "spec_decode_num_accepted_tokens_per_pos_total": 319.0,
+        "spec_decode_num_accepted_tokens_total": 319.0,
+        "spec_decode_num_draft_tokens_total": 690.0,
+        "spec_decode_num_drafts_total": 138.0,
+        "spec_decode_num_verified_tokens_per_pos_total": 690.0,
+        "spec_decode_num_verified_tokens_total": 690.0,
+        "time_to_first_token_seconds_count": 1.0,
+        "time_to_first_token_seconds_sum": 1.3279,
+        "tool_call_parser_invocations_total": 139.0
+      },
+      "reply_head": "1. This image is a data table titled \"BATCH 8SVZ-1298\" that lists six items with their corresponding units and percentage shares. The most prominent entry is the first row, \"WILLOW,\" which has 3978 units and a 20.0% share.\n\n2. This image is a vertical bar chart titled \"WEEKLY LOAD TDY8-3454\" that di"
+    },
+    "gpu_whole_test": {
+      "0": {
+        "samples": 299,
+        "used_mib_min": 79967,
+        "used_mib_peak": 79967,
+        "free_mib_min": 1953
+      },
+      "1": {
+        "samples": 299,
+        "used_mib_min": 80301,
+        "used_mib_peak": 80301,
+        "free_mib_min": 1619
+      }
+    },
+    "gpu_during_vision": {
+      "0": {
+        "samples": 10,
+        "used_mib_min": 79967,
+        "used_mib_peak": 79967,
+        "free_mib_min": 1953
+      },
+      "1": {
+        "samples": 10,
+        "used_mib_min": 80301,
+        "used_mib_peak": 80301,
+        "free_mib_min": 1619
+      }
+    },
+    "engine_log_errors": []
+  },
+  "gpu_whole_run": {
+    "0": {
+      "samples": 303,
+      "used_mib_min": 79967,
+      "used_mib_peak": 79967,
+      "free_mib_min": 1953
+    },
+    "1": {
+      "samples": 303,
+      "used_mib_min": 80301,
+      "used_mib_peak": 80301,
+      "free_mib_min": 1619
+    }
+  },
+  "finished_utc": "2026-12-20T05:52:18Z"
+}

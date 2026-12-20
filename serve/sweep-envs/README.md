@@ -48,3 +48,8 @@ window opt-p1b on with `ROLLBACK_ENV=sweep-envs/opt-p1a-keep.env`.
 - `overnight-p0-diag.env` is `opt-sw3-all.env` plus `VLLM_DSV41_ENGRAM_FASTIO_VERIFY=50` and the
   torch profiler (`--profiler-config.*`, traces under `cache-fitq/vllm-prof`). One diagnostic boot
   on 2026-12-20 04:49 to 05:03 UTC for `OVERNIGHT_PROFILE.md`; not a production configuration.
+- `overnight-triage-diag.env` is `opt-sw3-all.env` plus `VLLM_DSV41_ENGRAM_FASTIO_VERIFY=5000`,
+  `--long-prefill-token-threshold 768` and `--mm-encoder-tp-mode data`. One diagnostic boot on
+  2026-12-20 05:44 to 05:58 UTC for `OVERNIGHT_TRIAGE.md`; not a production configuration and
+  neither flag was adopted. `overnight-triage-diag-nov3.env` is the same without the vision
+  flag; prepared as a fallback, not run.

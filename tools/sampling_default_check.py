@@ -64,7 +64,10 @@ def main():
                 "greedy": ask(a.url, a.model, prompt, seed, a.max_tokens, temperature=0.0),
                 "greedy_again": ask(a.url, a.model, prompt, seed + 99, a.max_tokens, temperature=0.0),
             }
-            if t["rec"] == t["rec_again"] and t["greedy"] == t["greedy_again"]:
+            # `omitted` is a single sample: when another client's request shared its step it
+            # matches neither control, so that set is repeated as well.
+            if (t["rec"] == t["rec_again"] and t["greedy"] == t["greedy_again"]
+                    and t["omitted"] in (t["rec"], t["stock"])):
                 break
         repeatable = t["rec"] == t["rec_again"]
         if repeatable and t["omitted"] == t["rec"] and t["omitted"] != t["stock"]:

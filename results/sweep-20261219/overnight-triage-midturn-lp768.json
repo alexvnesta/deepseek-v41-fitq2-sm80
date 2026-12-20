@@ -1,0 +1,96 @@
+{
+  "label": "overnight-triage-midturn-lp768",
+  "started_utc": "2026-12-20T05:56:56Z",
+  "salt": "overnight-triage-midturn-lp768-1797746216",
+  "cold_k": 150,
+  "mid": [
+    {
+      "mid_k": 2,
+      "turn": 0,
+      "prompt_tokens": 1770,
+      "cached_tokens": 0,
+      "ttft_s": 2.056,
+      "error": null,
+      "cold_still_prefilling": true,
+      "decoder_still_running": true
+    },
+    {
+      "mid_k": 4,
+      "turn": 0,
+      "prompt_tokens": 3973,
+      "cached_tokens": 0,
+      "ttft_s": 4.071,
+      "error": null,
+      "cold_still_prefilling": true,
+      "decoder_still_running": true
+    },
+    {
+      "mid_k": 8,
+      "turn": 0,
+      "prompt_tokens": 7946,
+      "cached_tokens": 0,
+      "ttft_s": 8.0,
+      "error": null,
+      "cold_still_prefilling": true,
+      "decoder_still_running": true
+    },
+    {
+      "mid_k": 2,
+      "turn": 1,
+      "prompt_tokens": 1843,
+      "cached_tokens": 0,
+      "ttft_s": 2.136,
+      "error": null,
+      "cold_still_prefilling": true,
+      "decoder_still_running": true
+    },
+    {
+      "mid_k": 4,
+      "turn": 1,
+      "prompt_tokens": 3562,
+      "cached_tokens": 0,
+      "ttft_s": 3.911,
+      "error": null,
+      "cold_still_prefilling": true,
+      "decoder_still_running": true
+    },
+    {
+      "mid_k": 8,
+      "turn": 1,
+      "prompt_tokens": 7929,
+      "cached_tokens": 0,
+      "ttft_s": 8.224,
+      "error": null,
+      "cold_still_prefilling": true,
+      "decoder_still_running": true
+    }
+  ],
+  "cold": {
+    "prompt_tokens": 149887,
+    "cached_tokens": 0,
+    "ttft_s": 45.947,
+    "prefill_tok_s": 3262.1,
+    "error": null
+  },
+  "decoder": {
+    "completion_tokens": 11763,
+    "decode_tok_s": 149.8,
+    "total_s": 78.549,
+    "finish_reason": "stop",
+    "error": null,
+    "gaps": {
+      "chunks": 2663,
+      "tokens": 11762,
+      "stream_s": 78.49,
+      "tok_s": 149.8,
+      "tokens_per_chunk": 4.42,
+      "gap_p50_ms": 17.6,
+      "gap_p95_ms": 163.6,
+      "gap_p99_ms": 195.8,
+      "gap_max_ms": 202.9,
+      "gaps_over_1s": 0
+    }
+  },
+  "foreign_generation_tokens": 0,
+  "finished_utc": "2026-12-20T05:58:15Z"
+}

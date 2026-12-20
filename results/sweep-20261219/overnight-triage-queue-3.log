@@ -1,0 +1,63 @@
+05:58:26 [overnight-triage-final] window start; overrides: sweep-envs/opt-sw3-all.env
+05:58:26 [overnight-triage-final] stopping deepseek-hosted.service
+05:58:34 [overnight-triage-final] starting deepseek-hosted.service
+06:01:40 [overnight-triage-final] engine healthy after 186 s
+06:01:40 [overnight-triage-final] router healthy
+06:01:40 [overnight-triage-final] GPU KV tokens 1563032 as expected
+06:01:40 [overnight-triage-final] window done (bench skipped)
+WINDOW-final rc=0
+overrides file == sweep-envs/opt-sw3-all.env
+engine 200 router 200
+image: vllm-dsv41-fitq:0.35.0-sm80-vo1-sw3
+diagnostic flags in container env/args: 0
+args tail: --long-prefill-token-threshold 512 --prefill-schedule-interval 4 
+(EngineCore pid=214) INFO 12-20 06:01:20 [kv_cache_utils.py:1218] GPU KV cache size: 1,563,032 tokens, Maximum concurrency for 327,680 tokens per request: 4.77x
+(Worker_TP1 pid=391) INFO 12-20 06:00:50 [dsv41_engram_fastio.py:289] Engram fast staging on (heads 12..23): mode=buffered, 32 reader threads, scale plane in RAM 2.86 GiB, read-ahead on, verify 0 steps; set up in 10.9 s
+(Worker_TP0 pid=390) INFO 12-20 06:00:51 [dsv41_engram_fastio.py:289] Engram fast staging on (heads 0..11): mode=buffered, 32 reader threads, scale plane in RAM 2.86 GiB, read-ahead on, verify 0 steps; set up in 11.5 s
+log errors: 0
+0, 79935 MiB, 0, 0
+1, 79953 MiB, 0, 0
+ActiveState=active
+Restart=no
+ExecStart={ path=/usr/bin/flock ; argv[]=/usr/bin/flock --nonblock --no-fork /home/alex/strata-deepseek-test-20261024/experiment.lock /home/alex/dsv41-a100-qual-20261125/scripts/run_deepseek_hosted_fitq.sh ; ignore_errors=no ; start_time=[Sun 2026-12-20 05:58:
+active
+[overnight-triage-final] warm-up ttft=0.355s
+[overnight-triage-final] solo prose       median=  96.2 tok/s  runs=[60.2, 96.2, 100.5]
+[overnight-triage-final] solo coding_lru  median= 195.3 tok/s  runs=[219.6, 175.1, 195.3]
+[overnight-triage-final] solo math        median= 184.4 tok/s  runs=[142.6, 185.8, 184.4]
+[overnight-triage-final] spec solo: {"num_drafts": 3493.0, "num_draft_tokens": 17465.0, "num_accepted_tokens": 9343.0, "tokens_per_step": 3.675, "acceptance_rate": 0.535, "per_position_acceptance": [0.8133, 0.6522, 0.5102, 0.3942, 0.3049], "pooled_decode_tok_s": 132.3, "foreign_token_share": 0.463, "ms_per_step": 14.92}
+[overnight-triage-final] greedy prose       median= 127.2 tok/s  runs=[126.4, 128.0]
+[overnight-triage-final] greedy coding_lru  median= 294.8 tok/s  runs=[298.4, 291.2]
+[overnight-triage-final] greedy math        median= 210.2 tok/s  runs=[206.5, 214.0]
+[overnight-triage-final] spec greedy: {"num_drafts": 1415.0, "num_draft_tokens": 7075.0, "num_accepted_tokens": 3187.0, "tokens_per_step": 3.252, "acceptance_rate": 0.4505, "per_position_acceptance": [0.7364, 0.535, 0.4049, 0.3152, 0.2608], "pooled_decode_tok_s": 193.5, "foreign_token_share": 0.002, "ms_per_step": 16.78}
+[overnight-triage-final] saved results/overnight-triage-final-bench.json
+[0] default=0.7/0.95 repeat=True omitted==rec:True omitted==stock:False greedy repeats:True greedy!=omitted:True
+[1] default=0.7/0.95 repeat=True omitted==rec:True omitted==stock:False greedy repeats:True greedy!=omitted:True
+[2] default=0.7/0.95 repeat=True omitted==rec:True omitted==stock:False greedy repeats:True greedy!=omitted:True
+[3] default=0.7/0.95 repeat=True omitted==rec:True omitted==stock:False greedy repeats:True greedy!=omitted:True
+{"url": "http://127.0.0.1:8012", "defaults_applied": "0.7/0.95", "explicit_values_respected": true}
+[overnight-triage-final-vision] latency 1 image(s): ttft=0.401s prompt=684 image_tokens=653 cached=0 decode=195.2 tok/s out=76 total=0.785s other_in_flight=0 gpu={'0': {'samples': 3, 'used_mib_min': 79935, 'used_mib_peak': 79935, 'free_mib_min': 1985}, '1': {'samples': 3, 'used_mib_min': 79953, 'used_mib_peak': 79953, 'free_mib_min': 1967}} error=None
+[overnight-triage-final-vision] latency 4 image(s): ttft=0.993s prompt=2643 image_tokens=2612 cached=0 decode=228.6 tok/s out=220 total=1.951s other_in_flight=0 gpu={'0': {'samples': 7, 'used_mib_min': 79935, 'used_mib_peak': 79935, 'free_mib_min': 1985}, '1': {'samples': 7, 'used_mib_min': 79953, 'used_mib_peak': 79953, 'free_mib_min': 1967}} error=None
+[overnight-triage-final-vision] latency 8 image(s): ttft=1.967s prompt=5255 image_tokens=5224 cached=0 decode=235.2 tok/s out=220 total=2.899s other_in_flight=0 gpu={'0': {'samples': 12, 'used_mib_min': 79935, 'used_mib_peak': 79935, 'free_mib_min': 1985}, '1': {'samples': 12, 'used_mib_min': 79953, 'used_mib_peak': 79953, 'free_mib_min': 1967}} error=None
+[overnight-triage-final-vision] saved results/overnight-triage-final-vision.json
+[overnight-triage-final-vision-lat2] latency 1 image(s): ttft=0.261s prompt=684 image_tokens=653 cached=0 decode=186.5 tok/s out=79 total=0.68s other_in_flight=0 gpu={'0': {'samples': 2, 'used_mib_min': 79935, 'used_mib_peak': 79935, 'free_mib_min': 1985}, '1': {'samples': 2, 'used_mib_min': 79953, 'used_mib_peak': 79953, 'free_mib_min': 1967}} error=None
+[overnight-triage-final-vision-lat2] latency 4 image(s): ttft=0.972s prompt=2643 image_tokens=2612 cached=0 decode=220.4 tok/s out=220 total=1.966s other_in_flight=0 gpu={'0': {'samples': 8, 'used_mib_min': 79935, 'used_mib_peak': 79935, 'free_mib_min': 1985}, '1': {'samples': 8, 'used_mib_min': 79953, 'used_mib_peak': 79953, 'free_mib_min': 1967}} error=None
+[overnight-triage-final-vision-lat2] latency 8 image(s): ttft=1.959s prompt=5255 image_tokens=5224 cached=0 decode=215.3 tok/s out=220 total=2.976s other_in_flight=0 gpu={'0': {'samples': 12, 'used_mib_min': 79935, 'used_mib_peak': 79935, 'free_mib_min': 1985}, '1': {'samples': 12, 'used_mib_min': 79953, 'used_mib_peak': 79953, 'free_mib_min': 1967}} error=None
+[overnight-triage-final-vision-lat2] saved results/overnight-triage-final-vision-lat2.json
+[overnight-triage-final-vision-lat3] latency 1 image(s): ttft=0.264s prompt=684 image_tokens=653 cached=0 decode=205.7 tok/s out=79 total=0.643s other_in_flight=0 gpu={'0': {'samples': 2, 'used_mib_min': 79935, 'used_mib_peak': 79935, 'free_mib_min': 1985}, '1': {'samples': 2, 'used_mib_min': 79953, 'used_mib_peak': 79953, 'free_mib_min': 1967}} error=None
+[overnight-triage-final-vision-lat3] latency 4 image(s): ttft=0.995s prompt=2643 image_tokens=2612 cached=0 decode=232.8 tok/s out=220 total=1.935s other_in_flight=0 gpu={'0': {'samples': 8, 'used_mib_min': 79935, 'used_mib_peak': 79935, 'free_mib_min': 1985}, '1': {'samples': 8, 'used_mib_min': 79953, 'used_mib_peak': 79953, 'free_mib_min': 1967}} error=None
+[overnight-triage-final-vision-lat3] latency 8 image(s): ttft=1.926s prompt=5255 image_tokens=5224 cached=0 decode=211.0 tok/s out=220 total=2.964s other_in_flight=0 gpu={'0': {'samples': 11, 'used_mib_min': 79935, 'used_mib_peak': 79935, 'free_mib_min': 1985}, '1': {'samples': 11, 'used_mib_min': 79953, 'used_mib_peak': 79953, 'free_mib_min': 1967}} error=None
+[overnight-triage-final-vision-lat3] saved results/overnight-triage-final-vision-lat3.json
+log errors after checks: 0
+engine 200 router 200 (after checks)
+QUEUE-3-DONE
+[overnight-triage-midturn-lp512] mid 2K turn 0: prompt=1652 cached=0 ttft=1.059s cold_still_prefilling=True error=None
+[overnight-triage-midturn-lp512] mid 4K turn 0: prompt=3529 cached=0 ttft=1.86s cold_still_prefilling=True error=None
+[overnight-triage-midturn-lp512] mid 8K turn 0: prompt=7833 cached=0 ttft=4.054s cold_still_prefilling=True error=None
+[overnight-triage-midturn-lp512] mid 2K turn 1: prompt=1924 cached=0 ttft=1.171s cold_still_prefilling=True error=None
+[overnight-triage-midturn-lp512] mid 4K turn 1: prompt=3953 cached=0 ttft=2.139s cold_still_prefilling=True error=None
+[overnight-triage-midturn-lp512] mid 8K turn 1: prompt=7805 cached=0 ttft=4.046s cold_still_prefilling=True error=None
+[overnight-triage-midturn-lp512] cold 149333 tokens: ttft=58.767s (2541.1 tok/s); decoder 124.9 tok/s over 73.173s; foreign gen 0; saved results/overnight-triage-midturn-lp512.json
+log errors after probe: 0
+engine 200 router 200 (end of queue)
+QUEUE-3B-DONE

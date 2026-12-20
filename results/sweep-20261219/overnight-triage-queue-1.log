@@ -1,0 +1,81 @@
+[overnight-triage-pyspy-w100] c=4: 7.424 ms/draft before, 10.405 while sampling; engine step 41.62 ms; streams decode [154.2, 150.5, 142.4, 160.7]
+  worker_tp0: 2731 main-thread samples
+     26.456 ms   63.6%  engram: stream sync (worker waits for the GPU)
+      3.505 ms    8.4%  waiting for the next RPC (shm queue)
+      2.225 ms    5.3%  engram: weight rows (native reader, read-ahead)
+      1.615 ms    3.9%  other
+      1.448 ms    3.5%  execute_model: rest
+      1.341 ms    3.2%  target graph replay (cudaGraphLaunch)
+      1.173 ms    2.8%  engram: read-ahead submit, next-chunk hash
+      0.945 ms    2.3%  sampling: logits, rejection sampler
+      0.671 ms    1.6%  sample_tokens: rest (async output, postprocess)
+      0.549 ms    1.3%  prepare_inputs, batch state, embeds
+      0.442 ms    1.1%  engram: unique-row plan
+      0.351 ms    0.8%  engram: uploads + row-decode launch
+      0.305 ms    0.7%  engram: hash, id copy, rest of stage_step
+      0.229 ms    0.5%  attention metadata (prepare_attn)
+      0.213 ms    0.5%  drafter: propose + its graph replay
+      0.091 ms    0.2%  RPC reply / loop
+      0.046 ms    0.1%  engram: scale rows (RAM plane)
+      0.015 ms    0.0%  KV connector hooks
+      other:    24  (no Python frame)
+      other:    12  CudaLauncher.__call__ (driver.py:331)
+      other:     8  OpOverloadPacket.__call__ (_ops.py:1350)
+      other:     5  OpOverloadPacket.__call__ (_ops.py:1350) < _marlin_gemm (marlin_utils.py:457) < OpOverloadPacket.__call__ (_ops.py:1350)
+      other:     4  OpOverloadPacket.__call__ (_ops.py:1350) < apply_mxfp8_marlin_linear (marlin_utils_fp8.py:380) < MarlinMxfp8LinearKernel.apply_weights (marlin.py:79)
+      other:     4  OpOverloadPacket.__call__ (_ops.py:1350) < _marlin_gemm (marlin_utils.py:457)
+[overnight-triage-pyspy-w100] saved results/overnight-triage-pyspy-c4-worker.json
+[overnight-triage-base] prefill_warm1_alone: 1/1 correct, 0 errors, wall 51.6s, aggregate 1.3 tok/s, preemptions 0, kv peak 0.1095, waiting peak 1.0, gpu mem peak [80517, 80253], load 0 MB in 0.000s, store 139 MB in 0.018s, fs read 0 MB, by source {"local_compute": 151878, "local_cache_hit": 171648, "device": 143616}, foreign gen 4252
+[overnight-triage-base]   warm1    150K prompt=149424 cached=0 ttft=51.04s prefill=2927.6 decode=112.0 tok/s out=65 gap p50/p95/max=22.5/27.6/28.7 ms ok
+[overnight-triage-base] prefill_warm2_alone: 1/1 correct, 0 errors, wall 53.3s, aggregate 1.1 tok/s, preemptions 0, kv peak 0.1095, waiting peak 1.0, gpu mem peak [80517, 80253], load 14 MB in 0.003s, store 160 MB in 0.021s, fs read 7 MB, by source {"local_compute": 175047, "external_kv_transfer": 7680, "disk": 7680}, foreign gen 4549
+[overnight-triage-base]   warm2    150K prompt=149595 cached=0 ttft=52.947s prefill=2825.4 decode=163.3 tok/s out=58 gap p50/p95/max=22.8/25.9/26.7 ms ok
+[overnight-triage-base] decode_one_stream: 1/1 correct, 0 errors, wall 4.0s, aggregate 131.1 tok/s, preemptions 0, kv peak 0.1032, waiting peak 0.0, gpu mem peak [80517, 80253], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 167, "local_cache_hit": 149376, "device": 149376}, foreign gen 841
+[overnight-triage-base]   warm1    150K prompt=149543 cached=149376 ttft=0.446s prefill=374.1 decode=147.5 tok/s out=519 gap p50/p95/max=22.6/23.8/27.6 ms ok
+[overnight-triage-base] decode_two_streams: 2/2 correct, 0 errors, wall 4.8s, aggregate 204.2 tok/s, preemptions 0, kv peak 0.1794, waiting peak 1.0, gpu mem peak [80517, 80253], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 235, "local_cache_hit": 299008, "device": 299008}, foreign gen 820
+[overnight-triage-base]   warm1    150K prompt=149537 cached=149376 ttft=0.534s prefill=301.6 decode=123.0 tok/s out=520 gap p50/p95/max=27.1/28.3/146.7 ms ok
+[overnight-triage-base]   warm2    150K prompt=149706 cached=149632 ttft=0.735s prefill=100.7 decode=135.6 tok/s out=451 gap p50/p95/max=27.3/28.5/56.4 ms ok
+[overnight-triage-base] decode_two_streams_during_cold_prefill: 21/21 correct, 0 errors, wall 68.5s, aggregate 143.1 tok/s, preemptions 0, kv peak 0.2526, waiting peak 0.0, gpu mem peak [80517, 80253], load 0 MB in 0.000s, store 138 MB in 0.019s, fs read 0 MB, by source {"local_compute": 151582, "local_cache_hit": 2990080, "device": 2990080}, foreign gen 0
+[overnight-triage-base]   cold     150K prompt=149230 cached=0 ttft=59.094s prefill=2525.3 decode=118.8 tok/s out=68 gap p50/p95/max=27.7/33.6/36.0 ms ok
+[overnight-triage-base]   warm2    150K prompt=149709 cached=149632 ttft=0.559s prefill=137.8 decode=146.1 tok/s out=424 gap p50/p95/max=22.3/23.7/28.4 ms ok
+[overnight-triage-base]   warm1    150K prompt=149540 cached=149376 ttft=0.409s prefill=400.5 decode=140.3 tok/s out=520 gap p50/p95/max=22.2/24.2/142.2 ms ok
+[overnight-triage-base]   warm2    150K prompt=149704 cached=149632 ttft=0.538s prefill=133.9 decode=144.7 tok/s out=520 gap p50/p95/max=22.3/26.1/122.8 ms ok
+[overnight-triage-base]   warm1    150K prompt=149542 cached=149376 ttft=0.447s prefill=371.5 decode=154.9 tok/s out=475 gap p50/p95/max=22.4/25.1/29.0 ms ok
+[overnight-triage-base]   warm1    150K prompt=149537 cached=149376 ttft=0.384s prefill=418.8 decode=74.9 tok/s out=442 gap p50/p95/max=22.8/144.3/147.7 ms ok
+[overnight-triage-base]   warm2    150K prompt=149701 cached=149632 ttft=0.631s prefill=109.3 decode=70.5 tok/s out=469 gap p50/p95/max=22.8/144.2/180.5 ms ok
+[overnight-triage-base]   warm1    150K prompt=149536 cached=149376 ttft=0.539s prefill=296.6 decode=62.4 tok/s out=479 gap p50/p95/max=22.8/138.9/177.4 ms ok
+[overnight-triage-base]   warm2    150K prompt=149702 cached=149632 ttft=0.588s prefill=119.1 decode=61.2 tok/s out=429 gap p50/p95/max=22.9/138.7/153.1 ms ok
+[overnight-triage-base]   warm1    150K prompt=149537 cached=149376 ttft=0.656s prefill=245.3 decode=67.0 tok/s out=469 gap p50/p95/max=22.8/134.2/177.9 ms ok
+[overnight-triage-base]   warm2    150K prompt=149704 cached=149632 ttft=0.669s prefill=107.7 decode=74.6 tok/s out=520 gap p50/p95/max=22.8/133.5/145.8 ms ok
+[overnight-triage-base]   warm1    150K prompt=149538 cached=149376 ttft=0.534s prefill=303.3 decode=76.0 tok/s out=519 gap p50/p95/max=22.8/133.7/181.0 ms ok
+[overnight-triage-base]   warm2    150K prompt=149703 cached=149632 ttft=0.584s prefill=121.5 decode=68.3 tok/s out=520 gap p50/p95/max=22.9/133.8/185.9 ms ok
+[overnight-triage-base]   warm1    150K prompt=149541 cached=149376 ttft=0.562s prefill=293.9 decode=75.2 tok/s out=520 gap p50/p95/max=22.5/139.5/179.9 ms ok
+[overnight-triage-base]   warm2    150K prompt=149702 cached=149632 ttft=0.606s prefill=115.6 decode=69.2 tok/s out=502 gap p50/p95/max=22.6/138.8/185.0 ms ok
+[overnight-triage-base]   warm1    150K prompt=149544 cached=149376 ttft=0.544s prefill=308.9 decode=63.8 tok/s out=520 gap p50/p95/max=22.8/136.4/175.0 ms ok
+[overnight-triage-base]   warm2    150K prompt=149709 cached=149632 ttft=0.607s prefill=126.9 decode=75.5 tok/s out=520 gap p50/p95/max=22.8/136.4/150.3 ms ok
+[overnight-triage-base]   warm1    150K prompt=149536 cached=149376 ttft=0.553s prefill=289.5 decode=64.2 tok/s out=408 gap p50/p95/max=22.9/139.1/188.7 ms ok
+[overnight-triage-base]   warm2    150K prompt=149699 cached=149632 ttft=0.576s prefill=116.4 decode=60.0 tok/s out=520 gap p50/p95/max=22.9/138.4/191.3 ms ok
+[overnight-triage-base]   warm1    150K prompt=149544 cached=149376 ttft=0.604s prefill=278.3 decode=73.9 tok/s out=520 gap p50/p95/max=23.4/138.7/185.5 ms ok
+[overnight-triage-base]   warm2    150K prompt=149704 cached=149632 ttft=0.611s prefill=117.8 decode=85.6 tok/s out=439 gap p50/p95/max=22.8/138.1/145.0 ms ok
+[overnight-triage-base] jitter: cold 149230 tokens prefilled in 59.1s (2525.3 tok/s under load; warm sessions alone [2927.6, 2825.4]). Two decoding streams before: 146.4 tok/s pooled, gap p50/p95/max 22.3/25.6/142.2 ms; during: 68.2 tok/s pooled, gap p50/p95/max 22.8/138.6/191.3 ms, tokens per chunk 3.31 -> 3.4; follow-up TTFT during [0.539, 0.588, 0.656, 0.669, 0.534, 0.584, 0.562, 0.606, 0.544, 0.607, 0.553, 0.576, 0.604, 0.611]
+[overnight-triage-base] log errors: []; saved results/overnight-triage-jitter-base.json
+JITTER-BASE-DONE
+05:33:24 [overnight-triage-sw2] window start; overrides: ../../scripts/deepseek_hosted_fitq.env.bak-pre-opt-20261220T0213Z
+05:33:24 [overnight-triage-sw2] stopping deepseek-hosted.service
+05:33:36 [overnight-triage-sw2] starting deepseek-hosted.service
+05:36:37 [overnight-triage-sw2] engine healthy after 181 s
+05:36:37 [overnight-triage-sw2] router healthy
+05:36:37 [overnight-triage-sw2] GPU KV tokens 1284299 as expected
+05:36:37 [overnight-triage-sw2] window done (bench skipped)
+WINDOW-sw2 rc=0
+image: vllm-dsv41-fitq:0.35.0-sm80-vo1-sw2  2026-12-20T05:36:38Z
+[overnight-triage-parity-sw2] synth 300K high seed1 PASS prompt=299363 cached=0 ttft=193.269s prefill=1548.9 decode=81.2 tok/s out=8578 (think 4790, reply 3786) total=298.87s finish=stop structured=19/19 review_ok=True words=1863 think_distinct4=0.968/0.986
+[overnight-triage-parity-sw2] synth 300K high seed2 PASS prompt=299363 cached=299264 ttft=2.361s prefill=41.9 decode=77.9 tok/s out=6639 (think 3284, reply 3353) total=87.609s finish=stop structured=19/19 review_ok=True words=1561 think_distinct4=0.971/1.0
+[overnight-triage-parity-sw2] synth 300K high seed3 PASS prompt=299363 cached=299264 ttft=2.354s prefill=42.1 decode=80.9 tok/s out=6951 (think 3435, reply 3514) total=88.224s finish=stop structured=19/19 review_ok=True words=1587 think_distinct4=0.984/0.992
+[overnight-triage-parity-sw2] synth 300K high seed4 PASS prompt=299363 cached=299264 ttft=2.609s prefill=37.9 decode=81.7 tok/s out=8167 (think 4622, reply 3543) total=102.582s finish=stop structured=19/19 review_ok=True words=1671 think_distinct4=0.974/0.998
+[overnight-triage-parity-sw2] synth 300K high seed5 PASS prompt=299363 cached=299264 ttft=2.342s prefill=42.3 decode=81.6 tok/s out=8187 (think 4377, reply 3808) total=102.696s finish=stop structured=19/19 review_ok=True words=1939 think_distinct4=0.944/0.982
+[overnight-triage-parity-sw2] synth 300K high seed7 FAIL prompt=299363 cached=299264 ttft=0.738s prefill=134.1 decode=114.4 tok/s out=7199 (think 3957, reply 3240) total=63.641s finish=stop structured=18/19 review_ok=True words=1469 think_distinct4=0.96/0.989
+[overnight-triage-parity-sw2] synth 300K high seed6 PASS prompt=299363 cached=299264 ttft=1.51s prefill=65.6 decode=113.2 tok/s out=7411 (think 3421, reply 3988) total=66.983s finish=stop structured=19/19 review_ok=True words=2032 think_distinct4=0.951/1.0
+[overnight-triage-parity-sw2] synth 300K high seed8 PASS prompt=299363 cached=299264 ttft=0.66s prefill=150.0 decode=127.3 tok/s out=7602 (think 2981, reply 4619) total=60.347s finish=stop structured=19/19 review_ok=True words=2305 think_distinct4=0.976/1.0
+[overnight-triage-parity-sw2] saved results/overnight-triage-parity-sw2.json
+PARITY-sw2-DONE 2026-12-20T05:44:21Z
+QUEUE-1-DONE

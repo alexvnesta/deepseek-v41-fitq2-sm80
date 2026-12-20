@@ -1,0 +1,11 @@
+image: vllm-dsv41-fitq:0.35.0-sm80-vo1-sw3  2026-12-20T05:21:04Z
+[overnight-triage-parity-sw3] synth 300K high seed1 PASS prompt=299363 cached=0 ttft=55.494s prefill=5394.5 decode=198.7 tok/s out=10074 (think 6581, reply 3491) total=106.188s finish=stop structured=19/19 review_ok=True words=1622 think_distinct4=0.922/0.972
+[overnight-triage-parity-sw3] synth 300K high seed3 FAIL prompt=299363 cached=299264 ttft=1.408s prefill=70.3 decode=103.9 tok/s out=6873 (think 2944, reply 3927) total=67.55s finish=stop structured=18/19 review_ok=True words=2006 think_distinct4=0.956/1.003
+[overnight-triage-parity-sw3] synth 300K high seed4 PASS prompt=299363 cached=299264 ttft=2.078s prefill=47.6 decode=105.4 tok/s out=7856 (think 4239, reply 3615) total=76.622s finish=stop structured=19/19 review_ok=True words=1625 think_distinct4=0.969/1.002
+[overnight-triage-parity-sw3] synth 300K high seed5 PASS prompt=299363 cached=299264 ttft=2.071s prefill=47.8 decode=111.9 tok/s out=8403 (think 4519, reply 3882) total=77.144s finish=stop structured=19/19 review_ok=True words=1880 think_distinct4=0.97/0.993
+[overnight-triage-parity-sw3] synth 300K high seed2 PASS prompt=299363 cached=299264 ttft=2.083s prefill=47.5 decode=111.2 tok/s out=8769 (think 5297, reply 3470) total=80.946s finish=stop structured=19/19 review_ok=True words=1547 think_distinct4=0.918/0.972
+[overnight-triage-parity-sw3] synth 300K high seed6 FAIL prompt=299363 cached=299264 ttft=0.791s prefill=125.1 decode=106.9 tok/s out=6875 (think 3778, reply 3095) total=65.115s finish=stop structured=19/19 review_ok=False words=1356 think_distinct4=0.978/0.988
+[overnight-triage-parity-sw3] synth 300K high seed7 PASS prompt=299363 cached=299264 ttft=0.695s prefill=142.5 decode=105.9 tok/s out=7971 (think 4195, reply 3774) total=75.944s finish=stop structured=19/19 review_ok=True words=1849 think_distinct4=0.943/1.002
+[overnight-triage-parity-sw3] synth 300K high seed8 PASS prompt=299363 cached=299264 ttft=0.708s prefill=139.8 decode=109.1 tok/s out=8633 (think 5269, reply 3362) total=79.83s finish=stop structured=19/19 review_ok=True words=1557 think_distinct4=0.966/0.998
+[overnight-triage-parity-sw3] saved results/overnight-triage-parity-sw3.json
+PARITY-sw3-DONE 2026-12-20T05:25:28Z

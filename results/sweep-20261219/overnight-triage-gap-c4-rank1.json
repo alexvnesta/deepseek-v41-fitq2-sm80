@@ -1,0 +1,59 @@
+{
+  "trace": "c4b_dp0_pp0_tp1_pcp0_dcp0_ep1_rank1.1797742844649403771.pt.trace.json.gz",
+  "steps": 59,
+  "skipped": {},
+  "main_tid": 391,
+  "tables_per_step": 2,
+  "steps_cpu_late": 0,
+  "ms": {
+    "gap": {
+      "median": 5.205,
+      "mean": 5.321
+    },
+    "cpu late": {
+      "median": 0.0,
+      "mean": 0.0
+    },
+    "sync return": {
+      "median": 0.009,
+      "mean": 0.01
+    },
+    "engram plan": {
+      "median": 0.485,
+      "mean": 0.504
+    },
+    "engram read": {
+      "median": 2.625,
+      "mean": 2.676
+    },
+    "engram upload": {
+      "median": 0.353,
+      "mean": 0.367
+    },
+    "before launch": {
+      "median": 0.06,
+      "mean": 0.062
+    },
+    "graph launch": {
+      "median": 1.685,
+      "mean": 1.721
+    },
+    "after launch": {
+      "median": 0.007,
+      "mean": -0.019
+    },
+    "sync wait before gpu idle": {
+      "median": 21.739,
+      "mean": 21.666
+    },
+    "sync duration": {
+      "median": 21.748,
+      "mean": 21.676
+    },
+    "step start to sync": {
+      "median": 1.966,
+      "mean": 2.011
+    },
+    "segments mean sum": 5.321
+  }
+}
