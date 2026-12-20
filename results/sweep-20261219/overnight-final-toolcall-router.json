@@ -1,0 +1,104 @@
+{
+ "url": "http://127.0.0.1:8012",
+ "expected": {
+  "set_point": {
+   "x": 1
+  },
+  "submit_job": {
+   "arguments": {
+    "x": 1
+   }
+  }
+ },
+ "runs": [
+  {
+   "stream": false,
+   "seed": 1,
+   "finish_reason": "tool_calls",
+   "calls": [
+    [
+     "set_point",
+     {
+      "x": 1
+     }
+    ],
+    [
+     "submit_job",
+     {
+      "arguments": {
+       "x": 1
+      }
+     }
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "stream": false,
+   "seed": 2,
+   "finish_reason": "tool_calls",
+   "calls": [
+    [
+     "set_point",
+     {
+      "x": 1
+     }
+    ],
+    [
+     "submit_job",
+     {
+      "arguments": {
+       "x": 1
+      }
+     }
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "stream": true,
+   "seed": 1,
+   "finish_reason": "tool_calls",
+   "calls": [
+    [
+     "set_point",
+     {
+      "x": 1
+     }
+    ],
+    [
+     "submit_job",
+     {
+      "arguments": {
+       "x": 1
+      }
+     }
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "stream": true,
+   "seed": 2,
+   "finish_reason": "tool_calls",
+   "calls": [
+    [
+     "set_point",
+     {
+      "x": 1
+     }
+    ],
+    [
+     "submit_job",
+     {
+      "arguments": {
+       "x": 1
+      }
+     }
+    ]
+   ],
+   "ok": true
+  }
+ ],
+ "all_ok": true
+}

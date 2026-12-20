@@ -1,0 +1,15 @@
+09:03:24 [fitq-diag] stopping deepseek-hosted.service
+09:03:32 [fitq-diag] GPUs free: ''
+09:06:51 [fitq-diag] g0 waves-best: [best-g0] BENCH-WAVES-DONE
+09:06:51 [fitq-diag] g1 waves-best: [best-g1] BENCH-WAVES-DONE
+09:09:32 [fitq-diag] g0 waves-cand: [cand-g0] BENCH-WAVES-DONE
+09:09:33 [fitq-diag] g1 waves-cand: [cand-g1] BENCH-WAVES-DONE
+09:09:39 [fitq-diag] g0 parity: compared 34 cases of 34: 0 differ; PARITY PASS
+09:09:39 [fitq-diag] g1 parity: compared 34 cases of 34: 0 differ; PARITY PASS
+09:09:39 [fitq-diag] benches done
+09:09:55 [fitq-diag] g0 conf-ctas3: CONFORMANCE_RESULT: PASS
+09:09:55 [fitq-diag] g1 conf-ctas2: CONFORMANCE_RESULT: PASS
+09:10:19 [fitq-diag] g1 hill-best: GATE_RESULT: PASS
+09:10:19 [fitq-diag] g0 hill-ctas3: GATE_RESULT: PASS
+09:10:20 [fitq-diag] apps left on the GPUs: ''
+09:10:20 [fitq-diag] FITQ-DIAG-DONE (unit left stopped)

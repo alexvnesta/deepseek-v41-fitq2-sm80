@@ -1,0 +1,662 @@
+{
+ "label": "cand-g1",
+ "device": "NVIDIA A100 80GB PCIe",
+ "sms": 128,
+ "layer": 2,
+ "rank": 0,
+ "n_fitq": 244,
+ "gu_code": 2,
+ "dn_code": 2,
+ "rows": [
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 12,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.39,
+    "gemm_gu": 45.69,
+    "quant": 4.8,
+    "gemm_dn": 23.88,
+    "combine": 4.06
+   },
+   "total_us": 83.81,
+   "gu_gbps": 1161.9,
+   "dn_gbps": 1111.7,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 12,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.36,
+    "gemm_gu": 44.71,
+    "quant": 4.93,
+    "gemm_dn": 23.72,
+    "combine": 4.15
+   },
+   "total_us": 82.88,
+   "gu_gbps": 1187.2,
+   "dn_gbps": 1118.8,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 18,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.36,
+    "gemm_gu": 75.96,
+    "quant": 4.92,
+    "gemm_dn": 34.01,
+    "combine": 4.18
+   },
+   "total_us": 124.43,
+   "gu_gbps": 1048.2,
+   "dn_gbps": 1170.5,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 18,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.39,
+    "gemm_gu": 72.81,
+    "quant": 5.0,
+    "gemm_dn": 31.71,
+    "combine": 4.23
+   },
+   "total_us": 119.14,
+   "gu_gbps": 1093.7,
+   "dn_gbps": 1255.5,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 24,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.39,
+    "gemm_gu": 77.23,
+    "quant": 4.81,
+    "gemm_dn": 42.48,
+    "combine": 4.61
+   },
+   "total_us": 134.52,
+   "gu_gbps": 1374.8,
+   "dn_gbps": 1249.7,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 24,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.39,
+    "gemm_gu": 76.41,
+    "quant": 5.15,
+    "gemm_dn": 46.46,
+    "combine": 4.23
+   },
+   "total_us": 137.64,
+   "gu_gbps": 1389.5,
+   "dn_gbps": 1142.7,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 25,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.41,
+    "gemm_gu": 78.01,
+    "quant": 5.26,
+    "gemm_dn": 43.16,
+    "combine": 4.63
+   },
+   "total_us": 136.47,
+   "gu_gbps": 1417.6,
+   "dn_gbps": 1281.1,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 25,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.41,
+    "gemm_gu": 77.4,
+    "quant": 5.03,
+    "gemm_dn": 46.39,
+    "combine": 4.2
+   },
+   "total_us": 138.43,
+   "gu_gbps": 1428.9,
+   "dn_gbps": 1192.1,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 26,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.38,
+    "gemm_gu": 78.97,
+    "quant": 5.15,
+    "gemm_dn": 50.28,
+    "combine": 4.8
+   },
+   "total_us": 144.57,
+   "gu_gbps": 1456.5,
+   "dn_gbps": 1143.8,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 26,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.43,
+    "gemm_gu": 78.44,
+    "quant": 4.92,
+    "gemm_dn": 46.61,
+    "combine": 4.23
+   },
+   "total_us": 139.62,
+   "gu_gbps": 1466.3,
+   "dn_gbps": 1233.8,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 27,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.43,
+    "gemm_gu": 79.07,
+    "quant": 5.41,
+    "gemm_dn": 49.75,
+    "combine": 4.68
+   },
+   "total_us": 144.33,
+   "gu_gbps": 1510.6,
+   "dn_gbps": 1200.4,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 27,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.46,
+    "gemm_gu": 78.64,
+    "quant": 5.17,
+    "gemm_dn": 46.37,
+    "combine": 4.18
+   },
+   "total_us": 139.83,
+   "gu_gbps": 1518.8,
+   "dn_gbps": 1287.9,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 28,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.44,
+    "gemm_gu": 80.55,
+    "quant": 4.93,
+    "gemm_dn": 50.67,
+    "combine": 4.86
+   },
+   "total_us": 146.47,
+   "gu_gbps": 1537.6,
+   "dn_gbps": 1222.2,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 28,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.5,
+    "gemm_gu": 80.15,
+    "quant": 4.71,
+    "gemm_dn": 47.77,
+    "combine": 4.35
+   },
+   "total_us": 142.47,
+   "gu_gbps": 1545.5,
+   "dn_gbps": 1296.5,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 29,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.51,
+    "gemm_gu": 108.27,
+    "quant": 4.86,
+    "gemm_dn": 51.03,
+    "combine": 4.95
+   },
+   "total_us": 174.63,
+   "gu_gbps": 1184.9,
+   "dn_gbps": 1257.0,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 29,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.5,
+    "gemm_gu": 105.93,
+    "quant": 4.76,
+    "gemm_dn": 48.49,
+    "combine": 4.64
+   },
+   "total_us": 169.32,
+   "gu_gbps": 1211.0,
+   "dn_gbps": 1322.9,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 30,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.48,
+    "gemm_gu": 111.07,
+    "quant": 5.22,
+    "gemm_dn": 51.42,
+    "combine": 4.81
+   },
+   "total_us": 178.01,
+   "gu_gbps": 1194.8,
+   "dn_gbps": 1290.4,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 30,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.51,
+    "gemm_gu": 106.38,
+    "quant": 5.17,
+    "gemm_dn": 47.77,
+    "combine": 4.88
+   },
+   "total_us": 169.71,
+   "gu_gbps": 1247.6,
+   "dn_gbps": 1389.1,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 32,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.46,
+    "gemm_gu": 111.8,
+    "quant": 5.27,
+    "gemm_dn": 51.54,
+    "combine": 4.83
+   },
+   "total_us": 178.91,
+   "gu_gbps": 1266.1,
+   "dn_gbps": 1373.2,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 32,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.43,
+    "gemm_gu": 107.74,
+    "quant": 5.32,
+    "gemm_dn": 49.49,
+    "combine": 4.76
+   },
+   "total_us": 172.75,
+   "gu_gbps": 1313.9,
+   "dn_gbps": 1430.1,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 34,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.44,
+    "gemm_gu": 110.61,
+    "quant": 5.27,
+    "gemm_dn": 60.42,
+    "combine": 5.09
+   },
+   "total_us": 186.83,
+   "gu_gbps": 1359.8,
+   "dn_gbps": 1244.7,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 34,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.43,
+    "gemm_gu": 107.66,
+    "quant": 5.22,
+    "gemm_dn": 57.16,
+    "combine": 4.95
+   },
+   "total_us": 180.41,
+   "gu_gbps": 1397.1,
+   "dn_gbps": 1315.7,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 36,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.48,
+    "gemm_gu": 112.13,
+    "quant": 5.36,
+    "gemm_dn": 61.25,
+    "combine": 5.14
+   },
+   "total_us": 189.35,
+   "gu_gbps": 1420.3,
+   "dn_gbps": 1300.0,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 36,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.5,
+    "gemm_gu": 108.61,
+    "quant": 5.29,
+    "gemm_dn": 57.04,
+    "combine": 5.0
+   },
+   "total_us": 181.44,
+   "gu_gbps": 1466.2,
+   "dn_gbps": 1396.1,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 24,
+   "NT": 48,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.48,
+    "gemm_gu": 154.52,
+    "quant": 5.43,
+    "gemm_dn": 81.15,
+    "combine": 5.22
+   },
+   "total_us": 251.8,
+   "gu_gbps": 1374.2,
+   "dn_gbps": 1308.3,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 24,
+   "NT": 48,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.56,
+    "gemm_gu": 171.35,
+    "quant": 5.38,
+    "gemm_dn": 74.22,
+    "combine": 5.72
+   },
+   "total_us": 262.23,
+   "gu_gbps": 1239.2,
+   "dn_gbps": 1430.4,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 24,
+   "NT": 72,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.53,
+    "gemm_gu": 230.55,
+    "quant": 5.72,
+    "gemm_dn": 118.77,
+    "combine": 5.21
+   },
+   "total_us": 365.77,
+   "gu_gbps": 1381.5,
+   "dn_gbps": 1340.9,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 24,
+   "NT": 72,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.6,
+    "gemm_gu": 217.89,
+    "quant": 5.6,
+    "gemm_dn": 111.05,
+    "combine": 5.73
+   },
+   "total_us": 345.87,
+   "gu_gbps": 1461.8,
+   "dn_gbps": 1434.0,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 24,
+   "NT": 96,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.51,
+    "gemm_gu": 261.89,
+    "quant": 5.89,
+    "gemm_dn": 146.16,
+    "combine": 6.18
+   },
+   "total_us": 425.63,
+   "gu_gbps": 1621.6,
+   "dn_gbps": 1452.8,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 24,
+   "NT": 96,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.53,
+    "gemm_gu": 275.17,
+    "quant": 5.94,
+    "gemm_dn": 140.0,
+    "combine": 4.74
+   },
+   "total_us": 431.38,
+   "gu_gbps": 1543.3,
+   "dn_gbps": 1516.7,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 24,
+   "NT": 120,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.6,
+    "gemm_gu": 333.99,
+    "quant": 5.61,
+    "gemm_dn": 185.84,
+    "combine": 2.15
+   },
+   "total_us": 533.2,
+   "gu_gbps": 1589.4,
+   "dn_gbps": 1428.2,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 24,
+   "NT": 120,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 5.58,
+    "gemm_gu": 327.42,
+    "quant": 5.61,
+    "gemm_dn": 182.51,
+    "combine": 0.77
+   },
+   "total_us": 521.9,
+   "gu_gbps": 1621.3,
+   "dn_gbps": 1454.3,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 1024,
+   "NT": 244,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 35.58,
+    "gemm_gu": 1012.74,
+    "quant": 32.34,
+    "gemm_dn": 649.56,
+    "combine": 45.99
+   },
+   "total_us": 1776.21,
+   "gu_gbps": 1065.8,
+   "dn_gbps": 830.9,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 1024,
+   "NT": 244,
+   "ctas": 3,
+   "stage_us": {
+    "prep": 35.5,
+    "gemm_gu": 1012.14,
+    "quant": 33.11,
+    "gemm_dn": 650.15,
+    "combine": 44.12
+   },
+   "total_us": 1775.02,
+   "gu_gbps": 1066.4,
+   "dn_gbps": 830.1,
+   "deterministic": true,
+   "finite": true
+  }
+ ],
+ "kernel_info": {
+  "gate_up_decode_occ2": {
+   "ctas_per_sm_fit": 2,
+   "registers": 96,
+   "dyn_smem_bytes": 35024,
+   "static_smem_bytes": 0
+  },
+  "gate_up_prefill_occ2": {
+   "ctas_per_sm_fit": 2,
+   "registers": 128,
+   "dyn_smem_bytes": 39568,
+   "static_smem_bytes": 0
+  },
+  "down_decode_occ2": {
+   "ctas_per_sm_fit": 2,
+   "registers": 95,
+   "dyn_smem_bytes": 35024,
+   "static_smem_bytes": 0
+  },
+  "down_prefill_occ2": {
+   "ctas_per_sm_fit": 2,
+   "registers": 128,
+   "dyn_smem_bytes": 39568,
+   "static_smem_bytes": 0
+  },
+  "gate_up_decode_occ3": {
+   "ctas_per_sm_fit": 3,
+   "registers": 80,
+   "dyn_smem_bytes": 35024,
+   "static_smem_bytes": 0
+  },
+  "down_decode_occ3": {
+   "ctas_per_sm_fit": 3,
+   "registers": 79,
+   "dyn_smem_bytes": 35024,
+   "static_smem_bytes": 0
+  }
+ }
+}

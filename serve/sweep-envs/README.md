@@ -53,3 +53,16 @@ window opt-p1b on with `ROLLBACK_ENV=sweep-envs/opt-p1a-keep.env`.
   2026-12-20 05:44 to 05:58 UTC for `OVERNIGHT_TRIAGE.md`; not a production configuration and
   neither flag was adopted. `overnight-triage-diag-nov3.env` is the same without the vision
   flag; prepared as a fallback, not run.
+
+## Image `-sw4` and the final configuration (2026-12-20 UTC)
+
+Results are in `SW4_AB_RESULTS.md` (every `sw4-*.env` window is listed in its section 1) and
+`OVERNIGHT_OPT_RESULTS.md`.
+
+- `opt-sw4.env` is the production overrides file since 08:32 UTC: image `-sw4` with E1, V1 and
+  V2 on. It is the `ROLLBACK_ENV` for any later window.
+- `opt-overnight-final.env` has the same settings lines as `opt-sw4.env`. The last wave of the
+  overnight campaign adopted nothing new; the file names the configuration that the final
+  validation (300K parity, router checks, stress, 25-minute soak) ran on. It was not installed.
+- `sw4-final.env` (S3 on), `sw4-w2.env` (S1) and `sw4-w3.env` (S1 + S2) are measured sets that
+  were not adopted; see "Optional 1-line decisions for Alex" in `OVERNIGHT_OPT_RESULTS.md`.

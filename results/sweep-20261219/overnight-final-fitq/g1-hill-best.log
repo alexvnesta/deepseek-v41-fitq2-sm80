@@ -1,0 +1,18 @@
+workspace @ max_rows=2048, E=312: 81.7 MiB (21406984 i32 words)
+  L 2 r0: rel=1.711e-03 cos=0.999999 zero_hot=True PASS
+  L 2 r1: rel=1.657e-03 cos=0.999999 zero_hot=True PASS
+  L36 r0: rel=1.661e-03 cos=0.999999 zero_hot=True PASS
+  L36 r1: rel=1.651e-03 cos=0.999999 zero_hot=True PASS
+  L 2 M=32 MMA: rel=1.657e-03 cos=1.000001 PASS
+
+  M      | unique_E | ms/layer | eff_BW GB/s | target ms | det/graph | status
+  -------+----------+----------+-------------+-----------+-----------+-------
+       1 |        6 |    0.058 |       684.1 |     0.045 | T/T       | 1.29x
+       6 |       33 |    0.192 |      1141.0 |     0.200 | T/T       | HIT
+      16 |       80 |    0.374 |      1418.8 |     0.450 | T/T       | HIT
+      48 |      174 |    0.842 |      1371.3 |     0.900 | T/T       | HIT
+     256 |      244 |    1.255 |      1289.6 |     1.600 | T/T       | HIT
+    2048 |      244 |    2.679 |       604.4 |     3.500 | T/T       | HIT
+
+COMPOSITE_RATIO_VS_TARGET: 0.913x  (1.000x = hitting Tier-2 bar; lower is better)
+GATE_RESULT: PASS

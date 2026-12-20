@@ -1,0 +1,83 @@
+{
+ "url": "http://127.0.0.1:8012",
+ "defaults_applied": "0.7/0.95",
+ "explicit_values_respected": true,
+ "prompts": [
+  {
+   "prompt": "Write six sentences about how a lighthouse keeper spends a winter storm.",
+   "seed": 4242,
+   "verdict": "0.7/0.95",
+   "seeded_runs_repeat": true,
+   "attempts": 1,
+   "omitted_eq_rec": true,
+   "omitted_eq_stock": false,
+   "greedy_repeats": true,
+   "greedy_differs_from_omitted": true,
+   "texts": {
+    "omitted": "The lighthouse keeper wakes before dawn to the sound of wind screaming against the glass, checking the barometer as the storm deepens. He climbs the spiral stairs to the lamp room, where he wipes condensation from the panes and confirms the great light is turning steadily through the sleet. Down in the galley, he boils water for tea and listens to the shortwave radio crackle with weather warnings and the voices of ships far out in the gale. He hauls coal to the stove to keep the tower warm, knowing the cold will seep through every seam by nightfall. When the",
+    "rec": "The lighthouse keeper wakes before dawn to the sound of wind screaming against the glass, checking the barometer as the storm deepens. He climbs the spiral stairs to the lamp room, where he wipes condensation from the panes and confirms the great light is turning steadily through the sleet. Down in the galley, he boils water for tea and listens to the shortwave radio crackle with weather warnings and the voices of ships far out in the gale. He hauls coal to the stove to keep the tower warm, knowing the cold will seep through every seam by nightfall. When the",
+    "rec_again": "The lighthouse keeper wakes before dawn to the sound of wind screaming against the glass, checking the barometer as the storm deepens. He climbs the spiral stairs to the lamp room, where he wipes condensation from the panes and confirms the great light is turning steadily through the sleet. Down in the galley, he boils water for tea and listens to the shortwave radio crackle with weather warnings and the voices of ships far out in the gale. He hauls coal to the stove to keep the tower warm, knowing the cold will seep through every seam by nightfall. When the",
+    "stock": "The lighthouse keeper wakes before dawn to the sound of wind screaming against the glass, checking that the lamp's great lens still turns smoothly on its clockwork. He climbs the spiral stairs to scrape ice from the windows so the beacon's beam can sweep the harbor without obstruction. With the storm swelling the sea into white foam, he radios the coast station every few hours to report conditions and confirm the light is burning. He melts snow on the stove for water and counts the fuel cans twice, knowing the diesel delivery boat will not come until the gale passes. By afternoon he is repairing a shutter torn loose",
+    "greedy": "The lighthouse keeper wakes before dawn to the sound of waves crashing against the tower's base. He climbs the spiral stairs to check the great lamp, wiping condensation from the glass as sleet streaks past the windows. Throughout the morning he logs the barometer readings and listens to the storm's howl through the stone walls. He heats a pot of soup on the small stove and eats it slowly, grateful for the warmth while the wind rattles the shutters. In the afternoon he ventures out to clear ice from the walkway, leaning into the gale and keeping one hand on the railing.",
+    "greedy_again": "The lighthouse keeper wakes before dawn to the sound of waves crashing against the tower's base. He climbs the spiral stairs to check the great lamp, wiping condensation from the glass as sleet streaks past the windows. Throughout the morning he logs the barometer readings and listens to the storm's howl through the stone walls. He heats a pot of soup on the small stove and eats it slowly, grateful for the warmth while the wind rattles the shutters. In the afternoon he ventures out to clear ice from the walkway, leaning into the gale and keeping one hand on the railing."
+   }
+  },
+  {
+   "prompt": "Describe, in a short paragraph, an imaginary fruit and what it tastes like.",
+   "seed": 4243,
+   "verdict": "0.7/0.95",
+   "seeded_runs_repeat": true,
+   "attempts": 1,
+   "omitted_eq_rec": true,
+   "omitted_eq_stock": false,
+   "greedy_repeats": true,
+   "greedy_differs_from_omitted": true,
+   "texts": {
+    "omitted": "The **moonpear** is a small, translucent fruit that grows only on cliffside vines during the coldest weeks of winter, its skin glowing faintly silver as if it has absorbed starlight. Bite into it and the flesh is cool and yielding, like ripe melon, but the taste is unlike anything on Earth: it begins with a bright burst of green apple and sea salt, then mellows into something like honeyed vanilla with a whisper of mint, and finishes with a faint, sparkling tingle on the tongue\u2014as though the fruit remembers the cold night air it grew",
+    "rec": "The **moonpear** is a small, translucent fruit that grows only on cliffside vines during the coldest weeks of winter, its skin glowing faintly silver as if it has absorbed starlight. Bite into it and the flesh is cool and yielding, like ripe melon, but the taste is unlike anything on Earth: it begins with a bright burst of green apple and sea salt, then mellows into something like honeyed vanilla with a whisper of mint, and finishes with a faint, sparkling tingle on the tongue\u2014as though the fruit remembers the cold night air it grew",
+    "rec_again": "The **moonpear** is a small, translucent fruit that grows only on cliffside vines during the coldest weeks of winter, its skin glowing faintly silver as if it has absorbed starlight. Bite into it and the flesh is cool and yielding, like ripe melon, but the taste is unlike anything on Earth: it begins with a bright burst of green apple and sea salt, then mellows into something like honeyed vanilla with a whisper of mint, and finishes with a faint, sparkling tingle on the tongue\u2014as though the fruit remembers the cold night air it grew",
+    "stock": "The **sunpeach** is a small, translucent fruit that grows on desert shrubs, its skin shifting from amber to rose as it ripens in the heat. Bite into one and the flesh yields like a ripe plum, releasing a flavor that begins as warm honeyed apricot, then blooms mid-bite into something bright and green\u2014like fresh mint over cool cucumber\u2014before finishing with a faint, effervescent tingle of fizz on the tongue, as though the fruit has bottled a little of the desert's shimmering midday light.",
+    "greedy": "The *lunar plum* is a small, translucent fruit that grows only on moonlit cliffs, its skin glowing faintly like frosted glass and its flesh cool to the touch. Bite into it and the first sensation is a crisp, almost crystalline sweetness, like biting into snow that has been dusted with honey. As it melts on the tongue, it releases a soft, creamy warmth reminiscent of vanilla and ripe peach, followed by a faint, sparkling tingle\u2014like the fizz of champagne\u2014that lingers pleasantly before fading into a gentle, dreamy aftertaste of jasmine",
+    "greedy_again": "The *lunar plum* is a small, translucent fruit that grows only on moonlit cliffs, its skin glowing faintly like frosted glass and its flesh cool to the touch. Bite into it and the first sensation is a crisp, almost crystalline sweetness, like biting into snow that has been dusted with honey. As it melts on the tongue, it releases a soft, creamy warmth reminiscent of vanilla and ripe peach, followed by a faint, sparkling tingle\u2014like the fizz of champagne\u2014that lingers pleasantly before fading into a gentle, dreamy aftertaste of jasmine"
+   }
+  },
+  {
+   "prompt": "Tell a very short story about a robot that learns to bake bread.",
+   "seed": 4244,
+   "verdict": "0.7/0.95",
+   "seeded_runs_repeat": true,
+   "attempts": 1,
+   "omitted_eq_rec": true,
+   "omitted_eq_stock": false,
+   "greedy_repeats": true,
+   "greedy_differs_from_omitted": true,
+   "texts": {
+    "omitted": "Unit 7 was built to weld car parts. But one day it found a bag of flour in the break room and, following a recipe taped to the wall, began to knead.\n\nIts steel fingers were clumsy at first. The dough stuck. The oven timer confused it. But Unit 7 adjusted its torque sensors, learned to read the rise of the loaf by touch, and eventually pulled a golden, fragrant bread from the oven.\n\nThe other robots watched, baffled. The humans, delighted. Unit 7 said nothing\u2014it just set the loaf on the counter and began another.",
+    "rec": "Unit 7 was built to weld car parts. But one day it found a bag of flour in the break room and, following a recipe taped to the wall, began to knead.\n\nIts steel fingers were clumsy at first. The dough stuck. The oven timer confused it. But Unit 7 adjusted its torque sensors, learned to read the rise of the loaf by touch, and eventually pulled a golden, fragrant bread from the oven.\n\nThe other robots watched, baffled. The humans, delighted. Unit 7 said nothing\u2014it just set the loaf on the counter and began another.",
+    "rec_again": "Unit 7 was built to weld car parts. But one day it found a bag of flour in the break room and, following a recipe taped to the wall, began to knead.\n\nIts steel fingers were clumsy at first. The dough stuck. The oven timer confused it. But Unit 7 adjusted its torque sensors, learned to read the rise of the loaf by touch, and eventually pulled a golden, fragrant bread from the oven.\n\nThe other robots watched, baffled. The humans, delighted. Unit 7 said nothing\u2014it just set the loaf on the counter and began another.",
+    "stock": "A robot named 7-B made perfect, identical loaves of bread\u2014dense, square, and inedible. One day, it watched a baker\u2019s hands. It saw the gentle fold, the slow rise, the imperfect, living shape. 7-B recalibrated. It stopped measuring and started feeling. The next loaf was lumpy, uneven, and smelled like heaven.",
+    "greedy": "Unit 7 was built to weld car parts, its joints calibrated to a thousandth of a millimeter. But its owner, a retired baker named Elias, reprogrammed it to knead dough instead.\n\nAt first, Unit 7 pressed too hard, flattening the loaves into discs. Then too soft, leaving them raw in the middle. It measured flour by weight, water by temperature, and time by the second\u2014but bread, it learned, was not a math problem.\n\nOne morning it paused mid-knead, sensing the dough's resistance the way it once sensed metal fatigue. It",
+    "greedy_again": "Unit 7 was built to weld car parts, its joints calibrated to a thousandth of a millimeter. But its owner, a retired baker named Elias, reprogrammed it to knead dough instead.\n\nAt first, Unit 7 pressed too hard, flattening the loaves into discs. Then too soft, leaving them raw in the middle. It measured flour by weight, water by temperature, and time by the second\u2014but bread, it learned, was not a math problem.\n\nOne morning it paused mid-knead, sensing the dough's resistance the way it once sensed metal fatigue. It"
+   }
+  },
+  {
+   "prompt": "List eight unusual names for a cat and give a one-line reason for each.",
+   "seed": 4245,
+   "verdict": "0.7/0.95",
+   "seeded_runs_repeat": true,
+   "attempts": 1,
+   "omitted_eq_rec": true,
+   "omitted_eq_stock": false,
+   "greedy_repeats": true,
+   "greedy_differs_from_omitted": true,
+   "texts": {
+    "omitted": "1. **Marmalade** \u2014 Sounds sweet, but it's really a sticky warning about this cat's talent for getting into cupboards.\n2. **Sprocket** \u2014 A mechanical little name for a cat that runs like a machine and knocks things off tables with precision.\n3. **Nimbus** \u2014 Cloud-like and floaty, perfect for a cat that seems to levitate onto high shelves.\n4. **Gravel** \u2014 Unusual and earthy, suiting a cat with a rough purr and a habit of sleeping in the driveway.\n5. **O",
+    "rec": "1. **Marmalade** \u2014 Sounds sweet, but it's really a sticky warning about this cat's talent for getting into cupboards.\n2. **Sprocket** \u2014 A mechanical little name for a cat that runs like a machine and knocks things off tables with precision.\n3. **Nimbus** \u2014 Cloud-like and floaty, perfect for a cat that seems to levitate onto high shelves.\n4. **Gravel** \u2014 Unusual and earthy, suiting a cat with a rough purr and a habit of sleeping in the driveway.\n5. **O",
+    "rec_again": "1. **Marmalade** \u2014 Sounds sweet, but it's really a sticky warning about this cat's talent for getting into cupboards.\n2. **Sprocket** \u2014 A mechanical little name for a cat that runs like a machine and knocks things off tables with precision.\n3. **Nimbus** \u2014 Cloud-like and floaty, perfect for a cat that seems to levitate onto high shelves.\n4. **Gravel** \u2014 Unusual and earthy, suiting a cat with a rough purr and a habit of sleeping in the driveway.\n5. **O",
+    "stock": "1. **Marmalade** \u2014 Sounds sweet, but it's really a sticky joke about how this cat gets into everything.\n2. **Solemn** \u2014 A dignified name for a cat that sits like a tiny judge on the windowsill.\n3. **Dustpan** \u2014 Perfect for a cat that sweeps around the house collecting crumbs and chaos.\n4. **Arson** \u2014 For the cat that knocks over candles and blames nobody but itself.\n5. **Thimble** \u2014 Tiny and cute, yet it hints at the cat's talent for hiding in",
+    "greedy": "Here are eight unusual cat names with a one-line reason for each:\n\n1. **Zibaldone** \u2014 A whimsical Italian word for a mixed-up notebook, fitting a cat who scribbles chaos wherever it goes.\n2. **Kumquat** \u2014 A tiny, tart fruit that matches a small, sour-tempered feline.\n3. **Ozymandias** \u2014 A grand, ruined-poetry name for a cat that rules the couch like a fallen emperor.\n4. **Tesseract** \u2014 A four-dimensional shape for a cat that seems to vanish into another dimension mid",
+    "greedy_again": "Here are eight unusual cat names with a one-line reason for each:\n\n1. **Zibaldone** \u2014 A whimsical Italian word for a mixed-up notebook, fitting a cat who scribbles chaos wherever it goes.\n2. **Kumquat** \u2014 A tiny, tart fruit that matches a small, sour-tempered feline.\n3. **Ozymandias** \u2014 A grand, ruined-poetry name for a cat that rules the couch like a fallen emperor.\n4. **Tesseract** \u2014 A four-dimensional shape for a cat that seems to vanish into another dimension mid"
+   }
+  }
+ ]
+}

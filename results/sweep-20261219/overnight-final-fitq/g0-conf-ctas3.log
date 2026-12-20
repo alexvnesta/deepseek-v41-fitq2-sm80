@@ -1,0 +1,25 @@
+[1] §6.8 vectors: 19 parsed
+    oracle reproduces q / sum / check / w[0:8] / pad bits: ok
+extension: /out/_fitq_C_w2c.so
+[2] decode op (general-path step decoder)
+    t2    W=16  vector / zero / 4096 random tiles: ok
+    t2p5  W=20  vector / zero / 4096 random tiles: ok
+    t3    W=24  vector / zero / 4096 random tiles: ok
+    t3p5  W=28  vector / zero / 4096 random tiles: ok
+    t4    W=32  vector / zero / 4096 random tiles: ok
+    t5    W=40  vector / zero / 4096 random tiles: ok
+    t6    W=48  vector / zero / 4096 random tiles: ok
+[3] fused kernel vs fp64 A8 oracle (synthetic layers; D=4096, I=256, top-k 3, 5 FITQ + 2 hot experts)
+    uniform t2   : M=1,7,70 fast + general: ok
+    uniform t2p5 : M=1,7,70 fast + general: ok
+    uniform t3   : M=1,7,70 fast + general: ok
+    uniform t3p5 : M=1,7,70 general: ok
+    uniform t4   : M=1,7,70 general: ok
+    uniform t5   : M=1,7,70 general: ok
+    uniform t6   : M=1,7,70 general: ok
+    mixed per-expert codes (gu/dn id -1): ok
+    rot_in {1,128,1024,4096} x rot_out {1,128} x down {1,128,256}: ok
+    multi-pass down / chunked gate_up bit-identical to single pass: ok
+    determinism + CUDA-graph replay (fast t3, fast t2, general mixed): ok
+    144 kernel-vs-oracle cases; worst rel_err at M >= 30: fast 1.79e-03, general 2.03e-03 (bar 3e-03)
+CONFORMANCE_RESULT: PASS

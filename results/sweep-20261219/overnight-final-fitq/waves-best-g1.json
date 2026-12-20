@@ -1,0 +1,633 @@
+{
+ "label": "best-g1",
+ "device": "NVIDIA A100 80GB PCIe",
+ "sms": 128,
+ "layer": 2,
+ "rank": 0,
+ "n_fitq": 244,
+ "gu_code": 2,
+ "dn_code": 2,
+ "rows": [
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 12,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.39,
+    "gemm_gu": 45.7,
+    "quant": 4.78,
+    "gemm_dn": 23.81,
+    "combine": 4.06
+   },
+   "total_us": 83.75,
+   "gu_gbps": 1161.5,
+   "dn_gbps": 1114.8,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 18,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.34,
+    "gemm_gu": 75.98,
+    "quant": 4.85,
+    "gemm_dn": 33.96,
+    "combine": 4.13
+   },
+   "total_us": 124.26,
+   "gu_gbps": 1048.0,
+   "dn_gbps": 1172.3,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 24,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.39,
+    "gemm_gu": 77.07,
+    "quant": 4.97,
+    "gemm_dn": 42.31,
+    "combine": 4.45
+   },
+   "total_us": 134.2,
+   "gu_gbps": 1377.5,
+   "dn_gbps": 1254.7,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 25,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.38,
+    "gemm_gu": 77.94,
+    "quant": 5.36,
+    "gemm_dn": 43.04,
+    "combine": 4.49
+   },
+   "total_us": 136.21,
+   "gu_gbps": 1418.9,
+   "dn_gbps": 1284.7,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 26,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.36,
+    "gemm_gu": 78.87,
+    "quant": 5.34,
+    "gemm_dn": 50.19,
+    "combine": 4.71
+   },
+   "total_us": 144.47,
+   "gu_gbps": 1458.4,
+   "dn_gbps": 1145.7,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 27,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.36,
+    "gemm_gu": 78.88,
+    "quant": 5.34,
+    "gemm_dn": 49.9,
+    "combine": 4.68
+   },
+   "total_us": 144.16,
+   "gu_gbps": 1514.1,
+   "dn_gbps": 1196.7,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 28,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.38,
+    "gemm_gu": 80.38,
+    "quant": 4.93,
+    "gemm_dn": 50.69,
+    "combine": 4.92
+   },
+   "total_us": 146.3,
+   "gu_gbps": 1540.9,
+   "dn_gbps": 1221.8,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 29,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.38,
+    "gemm_gu": 108.24,
+    "quant": 4.88,
+    "gemm_dn": 51.01,
+    "combine": 4.86
+   },
+   "total_us": 174.37,
+   "gu_gbps": 1185.2,
+   "dn_gbps": 1257.4,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 30,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.38,
+    "gemm_gu": 111.02,
+    "quant": 5.26,
+    "gemm_dn": 51.35,
+    "combine": 4.68
+   },
+   "total_us": 177.68,
+   "gu_gbps": 1195.4,
+   "dn_gbps": 1292.1,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 32,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.38,
+    "gemm_gu": 111.65,
+    "quant": 5.43,
+    "gemm_dn": 51.44,
+    "combine": 4.81
+   },
+   "total_us": 178.71,
+   "gu_gbps": 1267.9,
+   "dn_gbps": 1376.0,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 34,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.34,
+    "gemm_gu": 110.56,
+    "quant": 5.44,
+    "gemm_dn": 60.18,
+    "combine": 4.92
+   },
+   "total_us": 186.44,
+   "gu_gbps": 1360.4,
+   "dn_gbps": 1249.7,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "nt",
+   "M": 6,
+   "NT": 36,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.38,
+    "gemm_gu": 112.13,
+    "quant": 5.51,
+    "gemm_dn": 61.13,
+    "combine": 4.97
+   },
+   "total_us": 189.12,
+   "gu_gbps": 1420.3,
+   "dn_gbps": 1302.5,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 24,
+   "NT": 48,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.46,
+    "gemm_gu": 154.32,
+    "quant": 5.55,
+    "gemm_dn": 81.03,
+    "combine": 4.98
+   },
+   "total_us": 251.34,
+   "gu_gbps": 1376.0,
+   "dn_gbps": 1310.2,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 24,
+   "NT": 72,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.43,
+    "gemm_gu": 229.99,
+    "quant": 5.96,
+    "gemm_dn": 118.37,
+    "combine": 5.41
+   },
+   "total_us": 365.16,
+   "gu_gbps": 1384.9,
+   "dn_gbps": 1345.3,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 24,
+   "NT": 96,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.44,
+    "gemm_gu": 261.48,
+    "quant": 5.85,
+    "gemm_dn": 146.14,
+    "combine": 4.97
+   },
+   "total_us": 423.88,
+   "gu_gbps": 1624.1,
+   "dn_gbps": 1452.9,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 24,
+   "NT": 120,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 5.44,
+    "gemm_gu": 333.41,
+    "quant": 5.82,
+    "gemm_dn": 183.47,
+    "combine": 8.38
+   },
+   "total_us": 536.52,
+   "gu_gbps": 1592.1,
+   "dn_gbps": 1446.7,
+   "deterministic": true,
+   "finite": true
+  },
+  {
+   "section": "big",
+   "M": 1024,
+   "NT": 244,
+   "ctas": 2,
+   "stage_us": {
+    "prep": 35.41,
+    "gemm_gu": 1011.03,
+    "quant": 31.66,
+    "gemm_dn": 650.24,
+    "combine": 49.92
+   },
+   "total_us": 1778.26,
+   "gu_gbps": 1067.6,
+   "dn_gbps": 830.0,
+   "deterministic": true,
+   "finite": true
+  }
+ ],
+ "kernel_info": {},
+ "knobs": [
+  {
+   "NT": 24,
+   "knob": "grid_gu=2sms",
+   "us": 77.35,
+   "equal": true
+  },
+  {
+   "NT": 24,
+   "knob": "grid_gu=1sms",
+   "us": 88.18,
+   "equal": true
+  },
+  {
+   "NT": 24,
+   "knob": "grid_gu=3sms",
+   "us": 77.23,
+   "equal": true
+  },
+  {
+   "NT": 24,
+   "knob": "grid_gu=4sms",
+   "us": 76.19,
+   "equal": true
+  },
+  {
+   "NT": 24,
+   "knob": "split_max=4",
+   "us": 77.12,
+   "equal": true
+  },
+  {
+   "NT": 24,
+   "knob": "split_max=2",
+   "us": 77.16,
+   "equal": true
+  },
+  {
+   "NT": 24,
+   "knob": "split_max=1",
+   "us": 77.16,
+   "equal": true
+  },
+  {
+   "NT": 24,
+   "knob": "grid_dn=2sms,split_dn=1",
+   "us": 42.43,
+   "equal": true
+  },
+  {
+   "NT": 24,
+   "knob": "grid_dn=2sms,split_dn=2",
+   "us": 42.31,
+   "equal": true
+  },
+  {
+   "NT": 24,
+   "knob": "grid_dn=2sms,split_dn=4",
+   "us": 42.53,
+   "equal": true
+  },
+  {
+   "NT": 24,
+   "knob": "grid_dn=3sms,split_dn=1",
+   "us": 42.58,
+   "equal": true
+  },
+  {
+   "NT": 24,
+   "knob": "grid_dn=3sms,split_dn=2",
+   "us": 42.63,
+   "equal": true
+  },
+  {
+   "NT": 24,
+   "knob": "grid_dn=3sms,split_dn=4",
+   "us": 42.73,
+   "equal": true
+  },
+  {
+   "NT": 28,
+   "knob": "grid_gu=2sms",
+   "us": 80.47,
+   "equal": true
+  },
+  {
+   "NT": 28,
+   "knob": "grid_gu=1sms",
+   "us": 89.36,
+   "equal": true
+  },
+  {
+   "NT": 28,
+   "knob": "grid_gu=3sms",
+   "us": 80.76,
+   "equal": true
+  },
+  {
+   "NT": 28,
+   "knob": "grid_gu=4sms",
+   "us": 80.86,
+   "equal": true
+  },
+  {
+   "NT": 28,
+   "knob": "split_max=4",
+   "us": 80.47,
+   "equal": true
+  },
+  {
+   "NT": 28,
+   "knob": "split_max=2",
+   "us": 80.47,
+   "equal": true
+  },
+  {
+   "NT": 28,
+   "knob": "split_max=1",
+   "us": 80.5,
+   "equal": true
+  },
+  {
+   "NT": 28,
+   "knob": "grid_dn=2sms,split_dn=1",
+   "us": 50.57,
+   "equal": true
+  },
+  {
+   "NT": 28,
+   "knob": "grid_dn=2sms,split_dn=2",
+   "us": 50.62,
+   "equal": true
+  },
+  {
+   "NT": 28,
+   "knob": "grid_dn=2sms,split_dn=4",
+   "us": 50.48,
+   "equal": true
+  },
+  {
+   "NT": 28,
+   "knob": "grid_dn=3sms,split_dn=1",
+   "us": 51.0,
+   "equal": true
+  },
+  {
+   "NT": 28,
+   "knob": "grid_dn=3sms,split_dn=2",
+   "us": 50.84,
+   "equal": true
+  },
+  {
+   "NT": 28,
+   "knob": "grid_dn=3sms,split_dn=4",
+   "us": 50.89,
+   "equal": true
+  },
+  {
+   "NT": 32,
+   "knob": "grid_gu=2sms",
+   "us": 111.84,
+   "equal": true
+  },
+  {
+   "NT": 32,
+   "knob": "grid_gu=1sms",
+   "us": 130.71,
+   "equal": true
+  },
+  {
+   "NT": 32,
+   "knob": "grid_gu=3sms",
+   "us": 113.32,
+   "equal": true
+  },
+  {
+   "NT": 32,
+   "knob": "grid_gu=4sms",
+   "us": 113.46,
+   "equal": true
+  },
+  {
+   "NT": 32,
+   "knob": "split_max=4",
+   "us": 111.68,
+   "equal": true
+  },
+  {
+   "NT": 32,
+   "knob": "split_max=2",
+   "us": 111.74,
+   "equal": true
+  },
+  {
+   "NT": 32,
+   "knob": "split_max=1",
+   "us": 111.72,
+   "equal": true
+  },
+  {
+   "NT": 32,
+   "knob": "grid_dn=2sms,split_dn=1",
+   "us": 51.51,
+   "equal": true
+  },
+  {
+   "NT": 32,
+   "knob": "grid_dn=2sms,split_dn=2",
+   "us": 51.64,
+   "equal": true
+  },
+  {
+   "NT": 32,
+   "knob": "grid_dn=2sms,split_dn=4",
+   "us": 51.44,
+   "equal": true
+  },
+  {
+   "NT": 32,
+   "knob": "grid_dn=3sms,split_dn=1",
+   "us": 52.02,
+   "equal": true
+  },
+  {
+   "NT": 32,
+   "knob": "grid_dn=3sms,split_dn=2",
+   "us": 51.93,
+   "equal": true
+  },
+  {
+   "NT": 32,
+   "knob": "grid_dn=3sms,split_dn=4",
+   "us": 51.93,
+   "equal": true
+  },
+  {
+   "NT": 36,
+   "knob": "grid_gu=2sms",
+   "us": 112.33,
+   "equal": true
+  },
+  {
+   "NT": 36,
+   "knob": "grid_gu=1sms",
+   "us": 131.57,
+   "equal": true
+  },
+  {
+   "NT": 36,
+   "knob": "grid_gu=3sms",
+   "us": 114.6,
+   "equal": true
+  },
+  {
+   "NT": 36,
+   "knob": "grid_gu=4sms",
+   "us": 114.47,
+   "equal": true
+  },
+  {
+   "NT": 36,
+   "knob": "split_max=4",
+   "us": 112.23,
+   "equal": true
+  },
+  {
+   "NT": 36,
+   "knob": "split_max=2",
+   "us": 112.23,
+   "equal": true
+  },
+  {
+   "NT": 36,
+   "knob": "split_max=1",
+   "us": 112.21,
+   "equal": true
+  },
+  {
+   "NT": 36,
+   "knob": "grid_dn=2sms,split_dn=1",
+   "us": 61.1,
+   "equal": true
+  },
+  {
+   "NT": 36,
+   "knob": "grid_dn=2sms,split_dn=2",
+   "us": 61.03,
+   "equal": true
+  },
+  {
+   "NT": 36,
+   "knob": "grid_dn=2sms,split_dn=4",
+   "us": 61.24,
+   "equal": true
+  },
+  {
+   "NT": 36,
+   "knob": "grid_dn=3sms,split_dn=1",
+   "us": 62.86,
+   "equal": true
+  },
+  {
+   "NT": 36,
+   "knob": "grid_dn=3sms,split_dn=2",
+   "us": 63.04,
+   "equal": true
+  },
+  {
+   "NT": 36,
+   "knob": "grid_dn=3sms,split_dn=4",
+   "us": 62.89,
+   "equal": true
+  }
+ ]
+}

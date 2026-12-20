@@ -1,0 +1,31 @@
+[best-g1] NVIDIA A100 80GB PCIe sms=128 layer 2 rank 0: 244 cold experts, codes 2/2
+  kernel attribute query not in this library
+== NT sweep, M=6 (solo decode step)
+  M=   6 NT= 12 ctas=2 | prep     5.4 gemm_gu    45.7 quant     4.8 gemm_dn    23.8 combine     4.1 | total     83.7 us | gu   1162 GB/s dn   1115 GB/s
+  M=   6 NT= 18 ctas=2 | prep     5.3 gemm_gu    76.0 quant     4.8 gemm_dn    34.0 combine     4.1 | total    124.3 us | gu   1048 GB/s dn   1172 GB/s
+  M=   6 NT= 24 ctas=2 | prep     5.4 gemm_gu    77.1 quant     5.0 gemm_dn    42.3 combine     4.5 | total    134.2 us | gu   1378 GB/s dn   1255 GB/s
+  M=   6 NT= 25 ctas=2 | prep     5.4 gemm_gu    77.9 quant     5.4 gemm_dn    43.0 combine     4.5 | total    136.2 us | gu   1419 GB/s dn   1285 GB/s
+  M=   6 NT= 26 ctas=2 | prep     5.4 gemm_gu    78.9 quant     5.3 gemm_dn    50.2 combine     4.7 | total    144.5 us | gu   1458 GB/s dn   1146 GB/s
+  M=   6 NT= 27 ctas=2 | prep     5.4 gemm_gu    78.9 quant     5.3 gemm_dn    49.9 combine     4.7 | total    144.2 us | gu   1514 GB/s dn   1197 GB/s
+  M=   6 NT= 28 ctas=2 | prep     5.4 gemm_gu    80.4 quant     4.9 gemm_dn    50.7 combine     4.9 | total    146.3 us | gu   1541 GB/s dn   1222 GB/s
+  M=   6 NT= 29 ctas=2 | prep     5.4 gemm_gu   108.2 quant     4.9 gemm_dn    51.0 combine     4.9 | total    174.4 us | gu   1185 GB/s dn   1257 GB/s
+  M=   6 NT= 30 ctas=2 | prep     5.4 gemm_gu   111.0 quant     5.3 gemm_dn    51.4 combine     4.7 | total    177.7 us | gu   1195 GB/s dn   1292 GB/s
+  M=   6 NT= 32 ctas=2 | prep     5.4 gemm_gu   111.7 quant     5.4 gemm_dn    51.4 combine     4.8 | total    178.7 us | gu   1268 GB/s dn   1376 GB/s
+  M=   6 NT= 34 ctas=2 | prep     5.3 gemm_gu   110.6 quant     5.4 gemm_dn    60.2 combine     4.9 | total    186.4 us | gu   1360 GB/s dn   1250 GB/s
+  M=   6 NT= 36 ctas=2 | prep     5.4 gemm_gu   112.1 quant     5.5 gemm_dn    61.1 combine     5.0 | total    189.1 us | gu   1420 GB/s dn   1302 GB/s
+== M=24 (c=4) and M=1024 (prefill)
+  M=  24 NT= 48 ctas=2 | prep     5.5 gemm_gu   154.3 quant     5.5 gemm_dn    81.0 combine     5.0 | total    251.3 us | gu   1376 GB/s dn   1310 GB/s
+  M=  24 NT= 72 ctas=2 | prep     5.4 gemm_gu   230.0 quant     6.0 gemm_dn   118.4 combine     5.4 | total    365.2 us | gu   1385 GB/s dn   1345 GB/s
+  M=  24 NT= 96 ctas=2 | prep     5.4 gemm_gu   261.5 quant     5.9 gemm_dn   146.1 combine     5.0 | total    423.9 us | gu   1624 GB/s dn   1453 GB/s
+  M=  24 NT=120 ctas=2 | prep     5.4 gemm_gu   333.4 quant     5.8 gemm_dn   183.5 combine     8.4 | total    536.5 us | gu   1592 GB/s dn   1447 GB/s
+  M=1024 NT=244 ctas=2 | prep    35.4 gemm_gu  1011.0 quant    31.7 gemm_dn   650.2 combine    49.9 | total   1778.3 us | gu   1068 GB/s dn    830 GB/s
+== knob sweep, M=6, shipped kernels (2 CTAs per SM); '=' output equal to the default, '!' differs
+  NT=24 gate-up us: grid_gu=2sms   77.3=  grid_gu=1sms   88.2=  grid_gu=3sms   77.2=  grid_gu=4sms   76.2=  split_max=4   77.1=  split_max=2   77.2=  split_max=1   77.2=
+  NT=24 down us:    grid_dn=2sms,split_dn=1   42.4=  grid_dn=2sms,split_dn=2   42.3=  grid_dn=2sms,split_dn=4   42.5=  grid_dn=3sms,split_dn=1   42.6=  grid_dn=3sms,split_dn=2   42.6=  grid_dn=3sms,split_dn=4   42.7=
+  NT=28 gate-up us: grid_gu=2sms   80.5=  grid_gu=1sms   89.4=  grid_gu=3sms   80.8=  grid_gu=4sms   80.9=  split_max=4   80.5=  split_max=2   80.5=  split_max=1   80.5=
+  NT=28 down us:    grid_dn=2sms,split_dn=1   50.6=  grid_dn=2sms,split_dn=2   50.6=  grid_dn=2sms,split_dn=4   50.5=  grid_dn=3sms,split_dn=1   51.0=  grid_dn=3sms,split_dn=2   50.8=  grid_dn=3sms,split_dn=4   50.9=
+  NT=32 gate-up us: grid_gu=2sms  111.8=  grid_gu=1sms  130.7=  grid_gu=3sms  113.3=  grid_gu=4sms  113.5=  split_max=4  111.7=  split_max=2  111.7=  split_max=1  111.7=
+  NT=32 down us:    grid_dn=2sms,split_dn=1   51.5=  grid_dn=2sms,split_dn=2   51.6=  grid_dn=2sms,split_dn=4   51.4=  grid_dn=3sms,split_dn=1   52.0=  grid_dn=3sms,split_dn=2   51.9=  grid_dn=3sms,split_dn=4   51.9=
+  NT=36 gate-up us: grid_gu=2sms  112.3=  grid_gu=1sms  131.6=  grid_gu=3sms  114.6=  grid_gu=4sms  114.5=  split_max=4  112.2=  split_max=2  112.2=  split_max=1  112.2=
+  NT=36 down us:    grid_dn=2sms,split_dn=1   61.1=  grid_dn=2sms,split_dn=2   61.0=  grid_dn=2sms,split_dn=4   61.2=  grid_dn=3sms,split_dn=1   62.9=  grid_dn=3sms,split_dn=2   63.0=  grid_dn=3sms,split_dn=4   62.9=
+[best-g1] BENCH-WAVES-DONE

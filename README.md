@@ -24,6 +24,10 @@ FITQ 1.0 spec (Morrowmake/fitq `FORMAT.md`, CC BY 4.0). Ops: `fitq_code_id`, `fi
 - `tests/bench_hillclimb.py` + `tools/eval_candidate.sh <label>`: build, accuracy gate and timing on GPU 0.
 - `tests/bench_stages.py`: per-stage marginal cost and knob sweeps (short windows; the GPU power-throttles under
   sustained load). `tests/xcheck_paths.py`: fast vs general path on real layers.
+- `tests/bench_waves.py`: decode GEMM occupancy (registers, shared memory, CTAs per SM), time and achieved GB/s
+  against the number of distinct cold experts, knob sweeps, and `--save` / `--compare` for bit parity between two
+  builds. `FITQ_DECODE_CTAS=3` selects decode kernels compiled for 3 CTAs per SM (default 2; measured, not adopted:
+  `OVERNIGHT_OPT_RESULTS.md` section 3.3).
 - `tests/test_spec_vector.py`, `tests/check_vs_official.py`, `tests/test_kernel_gpu.py`: earlier v1 checks.
 - `tools/build.py`: build inside the vLLM 0.35.0 image (C++20, CUDA 13.2, torch 2.14).
   `tools/remote_py.sh <label> <script>`: 60 s one-off on GPU 0. `tools/artifact_info.py`: size / SHA-256 of a build.

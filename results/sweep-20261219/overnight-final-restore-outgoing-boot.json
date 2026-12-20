@@ -1,0 +1,23 @@
+{
+  "container_image": "",
+  "start": null,
+  "ready": null,
+  "boot_total_s": null,
+  "to_fitq_ext_loaded_s": null,
+  "fitq_pack_and_weight_processing_s": null,
+  "model_loading_line": null,
+  "init_engine_line": null,
+  "gpu_kv_line": null,
+  "memory_after_warmup": [],
+  "fastpack": [],
+  "jit_warmup_finished": [],
+  "graph_capture": [],
+  "tilelang_compiles": 0,
+  "jit_during_inference": [],
+  "errors": [],
+  "gpu_kv_tokens": null,
+  "nvidia_smi_idx_memused_eccunc_ecccorr": [
+    "0, 0 MiB, 0, 0",
+    "1, 0 MiB, 0, 0"
+  ]
+}

@@ -646,8 +646,9 @@ __device__ __forceinline__ void run_unit(const GemmParams& p, unsigned char* smr
   }
 }
 
-template <int KS, bool GU, int TR, int NST>
-__global__ void __launch_bounds__(kThreads, 2) gemm_kernel(const GemmParams p) {
+// OCC = CTAs per SM the kernel is compiled for (register budget 65536 / (OCC * 256) per thread on sm_80).
+template <int KS, bool GU, int TR, int NST, int OCC>
+__global__ void __launch_bounds__(kThreads, OCC) gemm_kernel(const GemmParams p) {
   extern __shared__ __align__(16) unsigned char gemm_sm[];
   const uint32_t sm = static_cast<uint32_t>(__cvta_generic_to_shared(gemm_sm));
   const int NB = GU ? p.I / 128 : p.nblk;
@@ -819,33 +820,70 @@ __global__ void __launch_bounds__(256) combine_kernel(const int16_t* __restrict_
   }
 }
 
-template <int KS, bool GU, int TR, int NST>
+template <int KS, bool GU, int TR, int NST, int OCC>
 void launch_gemm(const GemmParams& gp, int grid, cudaStream_t st) {
   constexpr int smem = GemmShape<KS, TR, NST>::SMEM;
   if (smem > 48 * 1024)
-    C10_CUDA_CHECK(cudaFuncSetAttribute(gemm_kernel<KS, GU, TR, NST>, cudaFuncAttributeMaxDynamicSharedMemorySize, smem));
-  gemm_kernel<KS, GU, TR, NST><<<grid, kThreads, smem, st>>>(gp);
+    C10_CUDA_CHECK(
+        cudaFuncSetAttribute(gemm_kernel<KS, GU, TR, NST, OCC>, cudaFuncAttributeMaxDynamicSharedMemorySize, smem));
+  gemm_kernel<KS, GU, TR, NST, OCC><<<grid, kThreads, smem, st>>>(gp);
 }
 
 constexpr int kNstDecode = 4, kNstPrefill = 3;
 
+// Decode tiles exist in two builds: 2 CTAs per SM (the shipped one) and 3 CTAs per SM (FITQ_DECODE_CTAS=3), so
+// that a solo step's units (tiles x output blocks) fit one grid without a second loop trip.
 template <int KS, bool GU>
-void launch_gemm_class(bool decode, const GemmParams& gp, int grid, cudaStream_t st) {
-  if (decode) launch_gemm<KS, GU, 8, kNstDecode>(gp, grid, st);
-  else launch_gemm<KS, GU, 64, kNstPrefill>(gp, grid, st);
+void launch_gemm_class(bool decode, int ctas, const GemmParams& gp, int grid, cudaStream_t st) {
+  if (!decode) launch_gemm<KS, GU, 64, kNstPrefill, 2>(gp, grid, st);
+  else if (ctas >= 3) launch_gemm<KS, GU, 8, kNstDecode, 3>(gp, grid, st);
+  else launch_gemm<KS, GU, 8, kNstDecode, 2>(gp, grid, st);
 }
 
 // Uniform SyAv layers: kS = 8 (t2), 10 (t2p5), 12 (t3).
 template <bool GU>
-void launch_gemm_code(int code, bool decode, const GemmParams& gp, int grid, cudaStream_t st) {
+void launch_gemm_code(int code, bool decode, int ctas, const GemmParams& gp, int grid, cudaStream_t st) {
   switch (code) {
-    case 0: launch_gemm_class<8, GU>(decode, gp, grid, st); break;
-    case 1: launch_gemm_class<10, GU>(decode, gp, grid, st); break;
-    default: launch_gemm_class<12, GU>(decode, gp, grid, st); break;
+    case 0: launch_gemm_class<8, GU>(decode, ctas, gp, grid, st); break;
+    case 1: launch_gemm_class<10, GU>(decode, ctas, gp, grid, st); break;
+    default: launch_gemm_class<12, GU>(decode, ctas, gp, grid, st); break;
   }
 }
 
+template <int KS, bool GU, int TR, int NST, int OCC>
+int64_t gemm_info(int what) {
+  constexpr int smem = GemmShape<KS, TR, NST>::SMEM;
+  cudaFuncAttributes at{};
+  C10_CUDA_CHECK(cudaFuncGetAttributes(&at, gemm_kernel<KS, GU, TR, NST, OCC>));
+  if (what == 1) return at.numRegs;
+  if (what == 2) return smem;
+  if (what == 3) return int64_t(at.sharedSizeBytes);
+  if (smem > 48 * 1024)
+    C10_CUDA_CHECK(
+        cudaFuncSetAttribute(gemm_kernel<KS, GU, TR, NST, OCC>, cudaFuncAttributeMaxDynamicSharedMemorySize, smem));
+  int nb = 0;
+  C10_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&nb, gemm_kernel<KS, GU, TR, NST, OCC>, kThreads, smem));
+  return nb;
+}
+
+template <int KS>
+int64_t gemm_info_ks(bool gu, bool decode, int ctas, int what) {
+  if (!decode) return gu ? gemm_info<KS, true, 64, kNstPrefill, 2>(what) : gemm_info<KS, false, 64, kNstPrefill, 2>(what);
+  if (ctas >= 3) return gu ? gemm_info<KS, true, 8, kNstDecode, 3>(what) : gemm_info<KS, false, 8, kNstDecode, 3>(what);
+  return gu ? gemm_info<KS, true, 8, kNstDecode, 2>(what) : gemm_info<KS, false, 8, kNstDecode, 2>(what);
+}
+
 }  // namespace
+
+// Debug (fitq_moe_debug_knob index kKnobKernelInfo): what = 0 CTAs per SM that fit (CUDA occupancy API on the
+// current device), 1 registers per thread, 2 dynamic shared memory bytes, 3 static shared memory bytes.
+int64_t gemm_kernel_info(int code, bool gu, bool decode, int ctas, int what) {
+  switch (code) {
+    case 0: return gemm_info_ks<8>(gu, decode, ctas, what);
+    case 1: return gemm_info_ks<10>(gu, decode, ctas, what);
+    default: return gemm_info_ks<12>(gu, decode, ctas, what);
+  }
+}
 
 bool fast_supported(const Call& c) {
   return c.gu_code >= 0 && c.gu_code <= 2 && c.dn_code >= 0 && c.dn_code <= 2 && c.D % 512 == 0 && c.D / 512 <= 32 && c.D % c.gu_rot_in == 0 &&
@@ -880,7 +918,8 @@ void run_fast(const Call& c, cudaStream_t st) {
   for (int r = 0; r < (dup == 1 ? 2 : 1); ++r) prep_kernel<<<M + 1, (D / 512) * 32, prep_smem, st>>>(pp);
   if (c.stages < 2) return;
 
-  const int grid = std::max(1, 2 * c.sms);
+  const int ctas = decode && kn[kKnobDecodeCtas] >= 3 ? 3 : 2;
+  const int grid = std::max(1, ctas * c.sms);
   const int grid_gu = kn[kKnobGridGu] > 0 ? kn[kKnobGridGu] : grid;
   const int grid_dn = kn[kKnobGridDn] > 0 ? kn[kKnobGridDn] : grid;
   GemmParams gp{};
@@ -889,7 +928,7 @@ void run_fast(const Call& c, cudaStream_t st) {
   gp.kcnt = w + L.kcnt; gp.parts = w + L.parts;
   gp.T = T; gp.D = D; gp.I = I; gp.pass = 0; gp.ycap = ycap; gp.limit = c.limit;
   gp.smax = kn[kKnobSplitMax];
-  for (int r = 0; r < (dup == 2 ? 2 : 1); ++r) launch_gemm_code<true>(c.gu_code, decode, gp, grid_gu, st);
+  for (int r = 0; r < (dup == 2 ? 2 : 1); ++r) launch_gemm_code<true>(c.gu_code, decode, ctas, gp, grid_gu, st);
   if (c.stages < 3) return;
 
   QuantParams qp{};
@@ -908,7 +947,7 @@ void run_fast(const Call& c, cudaStream_t st) {
   for (int b0 = 0; b0 < NB; b0 += nbp) {
     gp.blk0 = b0;
     gp.nblk = std::min(nbp, NB - b0);
-    for (int r = 0; r < (dup == 4 ? 2 : 1); ++r) launch_gemm_code<false>(c.dn_code, decode, gp, grid_dn, st);
+    for (int r = 0; r < (dup == 4 ? 2 : 1); ++r) launch_gemm_code<false>(c.dn_code, decode, ctas, gp, grid_dn, st);
     if (c.stages < 5) continue;
     for (int r = 0; r < (dup == 5 ? 2 : 1); ++r)
       launch_combine(c, y, yscale, w + L.slot_of, b0 * 256, gp.nblk * 256, gp.yrows, st);

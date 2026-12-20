@@ -1,0 +1,8 @@
+09:12:39 [overnight-final-restore] window start; overrides: sweep-envs/opt-sw4.env
+09:12:39 [overnight-final-restore] stopping deepseek-hosted.service
+09:12:39 [overnight-final-restore] starting deepseek-hosted.service
+09:16:11 [overnight-final-restore] engine healthy after 212 s
+09:16:11 [overnight-final-restore] router healthy
+09:16:11 [overnight-final-restore] GPU KV tokens 1563032 as expected
+09:16:11 [overnight-final-restore] window done (bench skipped)
+WINDOW-RC=0

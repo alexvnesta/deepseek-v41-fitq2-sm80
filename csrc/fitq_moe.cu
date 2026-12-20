@@ -447,6 +447,8 @@ int* knobs() {
     k[kKnobSplitMaxDn] = 1;    // largest down K-split
     k[kKnobPassKiB] = 65536;   // 64 MiB
     k[kKnobCombineSplitM] = 64;
+    const char* dc = std::getenv("FITQ_DECODE_CTAS");
+    k[kKnobDecodeCtas] = dc != nullptr && std::atoi(dc) >= 3 ? 3 : 2;  // default: the shipped 2 CTAs per SM
     return true;
   }();
   (void)init;
@@ -456,6 +458,9 @@ int* knobs() {
 
 int64_t fitq_moe_debug_knob(int64_t idx, int64_t value) {
   TORCH_CHECK(idx >= 0 && idx < fitq::kKnobCount, "_fitq_C: bad knob index");
+  if (idx == fitq::kKnobKernelInfo)
+    return fitq::gemm_kernel_info(int(value & 3), (value & 4) != 0, (value & 8) != 0, (value & 64) ? 3 : 2,
+                                  int((value >> 4) & 3));
   const int old = fitq::knobs()[idx];
   if (idx == fitq::kKnobPassKiB) TORCH_CHECK(value >= 64, "_fitq_C: pass budget must be at least 64 KiB");
   fitq::knobs()[idx] = (int)value;

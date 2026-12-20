@@ -1,0 +1,108 @@
+09:20:18 [final] start: suite,parity,router,stress,soak; image vllm-dsv41-fitq:0.35.0-sm80-vo1-sw4 sha256:98c1a36182b525b98ae6a8d6c35; started 2026-12-20T09:12:40.826719737Z
+09:20:18 [final] live overrides == sweep-envs/opt-sw4.env
+[overnight-final-run1] spec solo: {"num_drafts": 2066.0, "num_draft_tokens": 10330.0, "num_accepted_tokens": 4764.0, "tokens_per_step": 3.306, "acceptance_rate": 0.4612, "per_position_acceptance": [0.7585, 0.5552, 0.41, 0.3199, 0.2623], "pooled_decode_tok_s": 200.6, "foreign_token_share": 0.004, "ms_per_step": 16.42}
+[overnight-final-run1] spec greedy: {"num_drafts": 1376.0, "num_draft_tokens": 6880.0, "num_accepted_tokens": 3146.0, "tokens_per_step": 3.286, "acceptance_rate": 0.4573, "per_position_acceptance": [0.7551, 0.5472, 0.4106, 0.3234, 0.25], "pooled_decode_tok_s": 203.6, "foreign_token_share": 0.002, "ms_per_step": 16.1}
+[overnight-final-run1] c=4: {"agg_tok_s": 448.1, "mean_per_req_tok_s": 123.2, "wall_s": 4.57}
+09:21:19 [final] decode: kept results/overnight-final-bench-run1.json (max foreign_token_share 0.004)
+09:21:19 [overnight-final] measure start: c4,prefill,vision,accuracy; image vllm-dsv41-fitq:0.35.0-sm80-vo1-sw4
+[overnight-final] c=4 rep 1: {"agg_tok_s": 501.9, "sum_stream_decode_tok_s": 531.5, "wall_s": 6.38, "completion_tokens": 3200, "tokens_per_step": 3.624, "ms_per_draft_row": 27.26, "foreign_token_share": 0.001}
+[overnight-final] c=4 rep 2: {"agg_tok_s": 525.9, "sum_stream_decode_tok_s": 555.4, "wall_s": 6.08, "completion_tokens": 3200, "tokens_per_step": 3.701, "ms_per_draft_row": 26.64, "foreign_token_share": 0.002}
+[overnight-final] c=4 rep 3: {"agg_tok_s": 500.0, "sum_stream_decode_tok_s": 523.8, "wall_s": 6.4, "completion_tokens": 3200, "tokens_per_step": 3.542, "ms_per_draft_row": 27.03, "foreign_token_share": 0.002}
+[overnight-final] c=4 rep 4: {"agg_tok_s": 531.9, "sum_stream_decode_tok_s": 553.6, "wall_s": 6.02, "completion_tokens": 3200, "tokens_per_step": 3.721, "ms_per_draft_row": 26.86, "foreign_token_share": 0.001}
+[overnight-final] c=4 median over 4 reps (4 clean): agg=513.9 tok/s, sum of stream decode rates=542.55 tok/s, 26.95 ms per draft row
+[overnight-final-fresh] code:30     prompt=29705 cached=0 chars/tok=3.89 ttft=5.028s prefill=5907.9 tok/s engine_prefill=5984.9 tok/s queue=0.0168 engram_rd=63789.7 iops/294.13 MB/s l3_wr=5.01 MB/s cpu=4.21 cores gpu=[64.2, 64.2] foreign_gen=0
+[overnight-final-fresh] code:150    prompt=149651 cached=0 chars/tok=3.75 ttft=26.865s prefill=5570.5 tok/s engine_prefill=5754.3 tok/s queue=0.0647 engram_rd=62398.4 iops/290.01 MB/s l3_wr=5.98 MB/s cpu=4.76 cores gpu=[88.3, 88.4] foreign_gen=0
+[overnight-final-hot] code:30     prompt=29704 cached=0 chars/tok=3.89 ttft=5.026s prefill=5910.3 tok/s engine_prefill=5996.4 tok/s queue=0.0166 engram_rd=162.2 iops/0.88 MB/s l3_wr=4.56 MB/s cpu=3.7 cores gpu=[64.3, 64.2] foreign_gen=0
+[overnight-final-hot] code:150    prompt=149650 cached=0 chars/tok=3.75 ttft=26.129s prefill=5727.5 tok/s engine_prefill=5796.1 tok/s queue=0.0595 engram_rd=80.6 iops/0.43 MB/s l3_wr=6.62 MB/s cpu=4.41 cores gpu=[88.2, 90.3] foreign_gen=0
+[overnight-final-hot2] code:30     prompt=29705 cached=0 chars/tok=3.89 ttft=5.013s prefill=5925.4 tok/s engine_prefill=6007.2 tok/s queue=0.0165 engram_rd=50.9 iops/0.25 MB/s l3_wr=4.89 MB/s cpu=3.73 cores gpu=[67.5, 62.8] foreign_gen=0
+[overnight-final-hot2] code:150    prompt=149651 cached=0 chars/tok=3.75 ttft=26.311s prefill=5687.8 tok/s engine_prefill=5750.6 tok/s queue=0.0561 engram_rd=6.4 iops/0.03 MB/s l3_wr=6.68 MB/s cpu=4.4 cores gpu=[89.0, 92.0] foreign_gen=0
+[overnight-final-vision-lat1] latency 1 image(s): ttft=0.244s prompt=684 image_tokens=653 cached=0 decode=203.1 tok/s out=75 total=0.608s other_in_flight=0 gpu={'0': {'samples': 2, 'used_mib_min': 80433, 'used_mib_peak': 80433, 'free_mib_min': 1487}, '1': {'samples': 2, 'used_mib_min': 79995, 'used_mib_peak': 79995, 'free_mib_min': 1925}} error=None
+[overnight-final-vision-lat1] latency 4 image(s): ttft=0.856s prompt=2643 image_tokens=2612 cached=0 decode=223.5 tok/s out=220 total=1.835s other_in_flight=0 gpu={'0': {'samples': 7, 'used_mib_min': 80433, 'used_mib_peak': 80433, 'free_mib_min': 1487}, '1': {'samples': 7, 'used_mib_min': 79995, 'used_mib_peak': 79995, 'free_mib_min': 1925}} error=None
+[overnight-final-vision-lat1] latency 8 image(s): ttft=1.71s prompt=5255 image_tokens=5224 cached=0 decode=235.4 tok/s out=220 total=2.64s other_in_flight=0 gpu={'0': {'samples': 11, 'used_mib_min': 80433, 'used_mib_peak': 80433, 'free_mib_min': 1487}, '1': {'samples': 11, 'used_mib_min': 79995, 'used_mib_peak': 79995, 'free_mib_min': 1925}} error=None
+[overnight-final-vision-lat1] saved results/overnight-final-vision-lat1.json
+[overnight-final-vision-lat2] latency 1 image(s): ttft=0.245s prompt=684 image_tokens=653 cached=0 decode=230.4 tok/s out=143 total=0.862s other_in_flight=0 gpu={'0': {'samples': 3, 'used_mib_min': 80433, 'used_mib_peak': 80433, 'free_mib_min': 1487}, '1': {'samples': 3, 'used_mib_min': 79995, 'used_mib_peak': 79995, 'free_mib_min': 1925}} error=None
+[overnight-final-vision-lat2] latency 4 image(s): ttft=0.854s prompt=2643 image_tokens=2612 cached=0 decode=242.3 tok/s out=220 total=1.758s other_in_flight=0 gpu={'0': {'samples': 7, 'used_mib_min': 80433, 'used_mib_peak': 80433, 'free_mib_min': 1487}, '1': {'samples': 7, 'used_mib_min': 79995, 'used_mib_peak': 79995, 'free_mib_min': 1925}} error=None
+[overnight-final-vision-lat2] latency 8 image(s): ttft=1.688s prompt=5255 image_tokens=5224 cached=0 decode=225.5 tok/s out=220 total=2.659s other_in_flight=0 gpu={'0': {'samples': 10, 'used_mib_min': 80433, 'used_mib_peak': 80433, 'free_mib_min': 1487}, '1': {'samples': 10, 'used_mib_min': 79995, 'used_mib_peak': 79995, 'free_mib_min': 1925}} error=None
+[overnight-final-vision-lat2] saved results/overnight-final-vision-lat2.json
+[overnight-final-vision-lat3] latency 1 image(s): ttft=0.243s prompt=684 image_tokens=653 cached=0 decode=200.4 tok/s out=77 total=0.622s other_in_flight=0 gpu={'0': {'samples': 2, 'used_mib_min': 80433, 'used_mib_peak': 80433, 'free_mib_min': 1487}, '1': {'samples': 2, 'used_mib_min': 79995, 'used_mib_peak': 79995, 'free_mib_min': 1925}} error=None
+[overnight-final-vision-lat3] latency 4 image(s): ttft=0.872s prompt=2643 image_tokens=2612 cached=0 decode=225.6 tok/s out=220 total=1.843s other_in_flight=0 gpu={'0': {'samples': 7, 'used_mib_min': 80433, 'used_mib_peak': 80433, 'free_mib_min': 1487}, '1': {'samples': 7, 'used_mib_min': 79995, 'used_mib_peak': 79995, 'free_mib_min': 1925}} error=None
+[overnight-final-vision-lat3] latency 8 image(s): ttft=1.679s prompt=5255 image_tokens=5224 cached=0 decode=229.9 tok/s out=220 total=2.631s other_in_flight=0 gpu={'0': {'samples': 11, 'used_mib_min': 80433, 'used_mib_peak': 80433, 'free_mib_min': 1487}, '1': {'samples': 11, 'used_mib_min': 79995, 'used_mib_peak': 79995, 'free_mib_min': 1925}} error=None
+[overnight-final-vision-lat3] saved results/overnight-final-vision-lat3.json
+[overnight-final-vision-acc] accuracy table_read effort=none T=0: PASS fields={'batch': True, 'units': True, 'largest': True} gold={'batch': 'PRUV-1484', 'units': 5910, 'largest': 'COBALT'} got={'batch': 'PRUV-1484', 'units': 5910, 'largest': 'COBALT'} ttft=0.275s error=None
+[overnight-final-vision-acc] accuracy chart_read effort=none T=0: PASS fields={'tallest': True, 'tallest_value': True, 'shortest': True} gold={'tallest': 'HOK', 'tallest_value': 91, 'shortest': 'EPS'} got={'tallest': 'HOK', 'tallest_value': 91, 'shortest': 'EPS'} ttft=0.26s error=None
+[overnight-final-vision-acc] accuracy shape_count effort=none T=0: FAIL fields={'red_squares': False, 'blue_circles': True, 'green_triangles': True, 'yellow_squares': True} gold={'red_squares': 5, 'blue_circles': 5, 'green_triangles': 3, 'yellow_squares': 1} got={'red_squares': 4, 'blue_circles': 5, 'green_triangles': 3, 'yellow_squares': 1} ttft=0.265s error=None
+[overnight-final-vision-acc] accuracy two_image_compare effort=none T=0: PASS fields={'larger_site': True, 'difference': True} gold={'larger_site': 'SIERRA', 'difference': 572} got={'larger_site': 'SITE SIERRA', 'difference': 572} ttft=0.467s error=None
+[overnight-final-vision-acc] accuracy: {'tasks_correct': 3, 'tasks': 4, 'fields_correct': 11, 'fields': 12}
+[overnight-final-vision-acc] saved results/overnight-final-vision-acc.json
+[overnight-final] log errors: 0
+[overnight-final] engine 200 router 200
+09:24:09 [overnight-final] MEASURE-DONE
+09:24:09 [final] jitter
+[overnight-final]   warm2    150K prompt=149719 cached=149632 ttft=0.76s prefill=114.4 decode=68.4 tok/s out=520 gap p50/p95/max=21.7/134.3/196.8 ms ok
+[overnight-final]   warm1    150K prompt=149544 cached=149376 ttft=0.788s prefill=213.3 decode=65.5 tok/s out=495 gap p50/p95/max=21.7/134.2/155.0 ms ok
+[overnight-final]   warm2    150K prompt=149718 cached=149632 ttft=0.738s prefill=116.6 decode=69.6 tok/s out=495 gap p50/p95/max=21.6/140.5/192.8 ms ok
+[overnight-final]   warm1    150K prompt=149545 cached=149376 ttft=0.798s prefill=211.9 decode=75.4 tok/s out=520 gap p50/p95/max=21.7/140.4/160.0 ms ok
+[overnight-final]   warm2    150K prompt=149717 cached=149632 ttft=0.783s prefill=108.6 decode=75.8 tok/s out=520 gap p50/p95/max=21.5/140.7/153.4 ms ok
+[overnight-final]   warm1    150K prompt=149548 cached=149504 ttft=0.761s prefill=57.8 decode=75.5 tok/s out=520 gap p50/p95/max=21.5/140.7/153.4 ms ok
+[overnight-final]   warm2    150K prompt=149724 cached=149632 ttft=0.775s prefill=118.7 decode=66.5 tok/s out=520 gap p50/p95/max=21.6/144.2/194.2 ms ok
+[overnight-final]   warm1    150K prompt=149551 cached=149376 ttft=0.958s prefill=182.6 decode=62.8 tok/s out=520 gap p50/p95/max=21.5/144.2/187.1 ms ok
+[overnight-final]   warm2    150K prompt=149714 cached=149632 ttft=0.6s prefill=136.6 decode=55.2 tok/s out=488 gap p50/p95/max=21.8/141.4/195.3 ms ok
+[overnight-final]   warm1    150K prompt=149543 cached=149376 ttft=0.563s prefill=296.4 decode=59.9 tok/s out=514 gap p50/p95/max=21.8/141.7/149.5 ms ok
+[overnight-final]   warm2    150K prompt=149719 cached=149632 ttft=0.553s prefill=157.4 decode=144.1 tok/s out=446 gap p50/p95/max=21.2/26.2/123.7 ms ok
+[overnight-final]   warm1    150K prompt=149551 cached=149376 ttft=0.447s prefill=391.7 decode=149.7 tok/s out=480 gap p50/p95/max=21.1/25.3/32.3 ms ok
+[overnight-final] jitter: cold 149228 tokens prefilled in 56.2s (2654.6 tok/s under load; warm sessions alone [5743.9, 5653.1]). Two decoding streams before: 156.3 tok/s pooled, gap p50/p95/max 21.0/22.6/157.6 ms; during: 67.1 tok/s pooled, gap p50/p95/max 21.6/140.8/196.8 ms, tokens per chunk 3.36 -> 3.33; follow-up TTFT during [0.811, 0.865, 0.76, 0.788, 0.738, 0.798, 0.783, 0.761, 0.775, 0.958, 0.6, 0.563, 0.553]
+[overnight-final] log errors: []; saved results/overnight-final-jitter.json
+09:26:18 [final] vision cache + concurrent
+[overnight-final-vision-cache] cache 1 image(s) follow-up: ttft=0.125s prompt=776 cached=640 (82.5%) counters={'external_prefix_cache_queries_total': 136.0, 'mm_cache_hits_total': 1.0, 'mm_cache_queries_total': 1.0, 'prefix_cache_hits_total': 640.0, 'prefix_cache_queries_total': 776.0, 'prompt_tokens_cached_by_source_total': 640.0, 'prompt_tokens_cached_total': 640.0} error=None
+[overnight-final-vision-cache] cache 4 image(s) follow-up: ttft=0.127s prompt=2883 cached=2816 (97.7%) counters={'external_prefix_cache_queries_total': 67.0, 'mm_cache_hits_total': 4.0, 'mm_cache_queries_total': 4.0, 'prefix_cache_hits_total': 2816.0, 'prefix_cache_queries_total': 2883.0, 'prompt_tokens_cached_by_source_total': 2816.0, 'prompt_tokens_cached_total': 2816.0} error=None
+[overnight-final-vision-cache] saved results/overnight-final-vision-cache.json
+[overnight-final-vision-conc] concurrent: warm text session prompt=249962 ttft=44.477s error=None
+[overnight-final-vision-conc] concurrent: text prompt=249962 cached=249856 out=6000 decode=241.0 tok/s; vision ttft=1.801s total=2.991s error=None; gaps before={'chunks': 352, 'p50_ms': 17.3, 'p95_ms': 18.3, 'max_ms': 25.9} during={'chunks': 94, 'p50_ms': 21.3, 'p95_ms': 121.2, 'max_ms': 200.2}; gpu={'0': {'samples': 280, 'used_mib_min': 80009, 'used_mib_peak': 80683, 'free_mib_min': 1237}, '1': {'samples': 280, 'used_mib_min': 80021, 'used_mib_peak': 80699, 'free_mib_min': 1221}}; log_errors=0
+[overnight-final-vision-conc] saved results/overnight-final-vision-conc.json
+09:27:33 [final] parity: 300K real code, salt overnight-p0-p11, seeds 1..8
+[overnight-final-parity] synth 300K high seed1 PASS prompt=299363 cached=0 ttft=55.792s prefill=5365.7 decode=205.3 tok/s out=6552 (think 3331, reply 3219) total=87.697s finish=stop structured=19/19 review_ok=True words=1563 think_distinct4=0.977/1.003
+[overnight-final-parity] synth 300K high seed4 PASS prompt=299363 cached=299264 ttft=0.756s prefill=131.0 decode=119.2 tok/s out=6911 (think 3475, reply 3434) total=58.715s finish=stop structured=19/19 review_ok=True words=1575 think_distinct4=0.967/0.992
+[overnight-final-parity] synth 300K high seed3 PASS prompt=299363 cached=299264 ttft=1.079s prefill=91.7 decode=120.5 tok/s out=7981 (think 3631, reply 4348) total=67.279s finish=stop structured=19/19 review_ok=True words=2161 think_distinct4=0.949/1.002
+[overnight-final-parity] synth 300K high seed2 PASS prompt=299363 cached=299264 ttft=1.092s prefill=90.7 decode=123.3 tok/s out=8616 (think 4764, reply 3850) total=70.946s finish=stop structured=19/19 review_ok=True words=1797 think_distinct4=0.935/0.969
+[overnight-final-parity] synth 300K high seed5 PASS prompt=299363 cached=299264 ttft=1.066s prefill=92.9 decode=125.7 tok/s out=11983 (think 8299, reply 3682) total=96.39s finish=stop structured=19/19 review_ok=True words=1828 think_distinct4=0.916/0.99
+[overnight-final-parity] synth 300K high seed6 PASS prompt=299363 cached=299264 ttft=0.749s prefill=132.2 decode=122.8 tok/s out=6402 (think 3039, reply 3361) total=52.89s finish=stop structured=19/19 review_ok=True words=1523 think_distinct4=0.957/0.997
+[overnight-final-parity] synth 300K high seed7 PASS prompt=299363 cached=299264 ttft=0.72s prefill=137.6 decode=142.8 tok/s out=8430 (think 5189, reply 3239) total=59.748s finish=stop structured=19/19 review_ok=True words=1499 think_distinct4=0.938/0.995
+[overnight-final-parity] synth 300K high seed8 PASS prompt=299363 cached=299264 ttft=0.863s prefill=114.8 decode=147.6 tok/s out=8603 (think 5268, reply 3333) total=59.137s finish=stop structured=19/19 review_ok=True words=1522 think_distinct4=0.917/1.0
+[overnight-final-parity] saved results/overnight-final-parity.json
+09:31:13 [final] router checks
+[0] default=0.7/0.95 repeat=True omitted==rec:True omitted==stock:False greedy repeats:True greedy!=omitted:True
+[1] default=0.7/0.95 repeat=True omitted==rec:True omitted==stock:False greedy repeats:True greedy!=omitted:True
+[2] default=0.7/0.95 repeat=True omitted==rec:True omitted==stock:False greedy repeats:True greedy!=omitted:True
+[3] default=0.7/0.95 repeat=True omitted==rec:True omitted==stock:False greedy repeats:True greedy!=omitted:True
+{"url": "http://127.0.0.1:8012", "defaults_applied": "0.7/0.95", "explicit_values_respected": true}
+{"stream": false, "seed": 1, "finish_reason": "tool_calls", "calls": [["set_point", {"x": 1}], ["submit_job", {"arguments": {"x": 1}}]], "ok": true}
+{"stream": false, "seed": 2, "finish_reason": "tool_calls", "calls": [["set_point", {"x": 1}], ["submit_job", {"arguments": {"x": 1}}]], "ok": true}
+{"stream": true, "seed": 1, "finish_reason": "tool_calls", "calls": [["set_point", {"x": 1}], ["submit_job", {"arguments": {"x": 1}}]], "ok": true}
+{"stream": true, "seed": 2, "finish_reason": "tool_calls", "calls": [["set_point", {"x": 1}], ["submit_job", {"arguments": {"x": 1}}]], "ok": true}
+ALL OK
+09:31:37 [final] stress
+ "gpu_mem_mib_peak_used": [
+  80627,
+  80381
+ ],
+ "gpu_mem_mib_min_free": [
+  1293,
+  1539
+ ],
+ "log_errors": []
+}
+09:32:34 [final] soak: 25 minutes
+09:57:36 [final] soak rc=0: [soak] SOAK-VERDICT: PASS
+[soak] 2026-12-20T09:57:36Z done in 1500.1 s: {'requests': 575, 'http_errors': 0, 'content_errors': 0, 'completion_tokens': 64774, 'ttft_p50_s': 0.685, 'ttft_p95_s': 44.08, 'ttft_max_s': 228.95}
+  bucket 0-5 min: 88 requests, 0 HTTP errors, 0 content errors, 33.4 output tok/s, first token p50 0.785 s p95 44.08 s
+  bucket 5-10 min: 153 requests, 0 HTTP errors, 0 content errors, 59.0 output tok/s, first token p50 0.651 s p95 10.301 s
+  bucket 10-15 min: 99 requests, 0 HTTP errors, 0 content errors, 38.1 output tok/s, first token p50 0.818 s p95 153.276 s
+  bucket 15-20 min: 98 requests, 0 HTTP errors, 0 content errors, 35.6 output tok/s, first token p50 0.688 s p95 15.511 s
+  bucket 20-25 min: 137 requests, 0 HTTP errors, 0 content errors, 49.9 output tok/s, first token p50 0.676 s p95 9.339 s
+  GPU 0: used [80627, 80629] MiB (first/last [80627, 80629]), least free 570 MiB, max 70.31 C, max 251.52 W, volatile ECC 0/0
+  GPU 1: used [80381, 80383] MiB (first/last [80381, 80383]), least free 816 MiB, max 68.59 C, max 246.42 W, volatile ECC 0/0
+  peaks {'running': 7.0, 'waiting': 10.0, 'kv_usage': 0.5188577586206897, 'cpu_kv_usage': 0.00022125270516002793}; KV offload counters: {'kv_offload_total_bytes_total{transfer_type="CPU_to_GPU"}': 21333312.0, 'kv_offload_total_bytes_total{transfer_type="GPU_to_CPU"}': 4474955232.0, 'kv_offload_total_time_total{transfer_type="CPU_to_GPU"}': 0.0009, 'kv_offload_total_time_total{transfer_type="GPU_to_CPU"}': 0.6172, 'kv_offload_size_count{transfer_type="CPU_to_GPU"}': 4.0, 'kv_offload_size_sum{transfer_type="CPU_to_GPU"}': 21333312.0, 'kv_offload_size_count{transfer_type="GPU_to_CPU"}': 8773.0, 'kv_offload_size_sum{transfer_type="GPU_to_CPU"}': 4474955232.0, 'kv_offload_cpu_allocation_size_count': 8773.0, 'kv_offload_cpu_allocation_size_sum': 38177.0, 'kv_offload_cpu_chunk_time_to_first_demand_seconds_count': 91.0, 'kv_offload_cpu_chunk_time_to_first_demand_seconds_sum': 21304.0372, 'kv_offload_tiering_lookup_sync_delay_seconds_count{tier="0:primary"}': 37914.0, 'kv_offload_tiering_lookup_sync_delay_seconds_sum{tier="0:primary"}': 0.0143, 'kv_offload_tiering_lookup_sync_delay_seconds_count{tier="1:fs"}': 363.0, 'kv_offload_tiering_lookup_sync_delay_seconds_sum{tier="1:fs"}': 0.0136, 'kv_offload_tiering_lookup_async_delay_seconds_count{tier="1:fs"}': 363.0, 'kv_offload_tiering_lookup_async_delay_seconds_sum{tier="1:fs"}': 337.2651, 'kv_offload_tiering_write_bytes_total{tier="1:fs"}': 4534816768.0, 'kv_offload_tiering_write_time_total{tier="1:fs"}': 18.8946, 'kv_offload_tiering_chunk_queries_total{tier="0:primary"}': 37914.0, 'kv_offload_tiering_chunk_queries_total{tier="1:fs"}': 363.0, 'kv_offload_tiering_chunk_hits_total{tier="0:primary"}': 91.0, 'kv_offload_load_bytes_total': 21333312.0, 'kv_offload_load_time_total': 0.0009, 'kv_offload_load_size_count': 4.0, 'kv_offload_load_size_sum': 21333312.0, 'kv_offload_store_bytes_total': 4474955232.0, 'kv_offload_store_time_total': 0.6172, 'kv_offload_store_size_count': 8773.0, 'kv_offload_store_size_sum': 4474955232.0, 'kv_offload_lookup_sync_delay_seconds_count': 1579.0, 'kv_offload_lookup_sync_delay_seconds_sum': 0.3953, 'kv_offload_lookup_async_delay_seconds_count': 363.0, 'kv_offload_lookup_async_delay_seconds_sum': 337.2816, 'request_num_preemptions_count': 575.0}
+  container restarted: False; log lines flagged since boot: 0; unfinished workers: 0
+09:57:36 [final] log lines flagged since boot: 0
+09:57:36 [final] engine 200 router 200
+09:57:36 [final] FINAL-QUEUE-DONE (suite,parity,router,stress,soak)

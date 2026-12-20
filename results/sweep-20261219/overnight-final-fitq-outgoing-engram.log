@@ -1,0 +1,2 @@
+(Worker_TP0 pid=390) INFO 12-20 08:35:30 [dsv41_engram_fastio.py:353] Engram fast staging on (heads 0..11): mode=buffered, 32 reader threads, scale plane in RAM 2.86 GiB, read-ahead on, verify 0 steps; set up in 47.0 s
+(Worker_TP1 pid=391) INFO 12-20 08:35:49 [dsv41_engram_fastio.py:353] Engram fast staging on (heads 12..23): mode=buffered, 32 reader threads, scale plane in RAM 2.86 GiB, read-ahead on, verify 0 steps; set up in 66.0 s

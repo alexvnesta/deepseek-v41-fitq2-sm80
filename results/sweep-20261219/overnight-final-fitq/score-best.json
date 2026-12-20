@@ -1,0 +1,86 @@
+{
+  "gate_pass": true,
+  "workspace_mib": 81.66,
+  "composite_ratio": 0.9131,
+  "checks": {
+    "L2_r0": {
+      "rel": 0.001710988648728975,
+      "cos": 0.99999911821611,
+      "zero_ok": true,
+      "pass": true
+    },
+    "L2_r1": {
+      "rel": 0.0016565554542803708,
+      "cos": 0.999999045800705,
+      "zero_ok": true,
+      "pass": true
+    },
+    "L36_r0": {
+      "rel": 0.0016614022439328524,
+      "cos": 0.9999988410042999,
+      "zero_ok": true,
+      "pass": true
+    },
+    "L36_r1": {
+      "rel": 0.001650636005230035,
+      "cos": 0.999998940277417,
+      "zero_ok": true,
+      "pass": true
+    },
+    "L2_M32_MMA": {
+      "rel": 0.0016568409741773138,
+      "cos": 1.0000008488284526,
+      "pass": true
+    }
+  },
+  "timings": {
+    "1": {
+      "unique_experts": 6,
+      "ms": 0.0582,
+      "eff_gb_s": 684.1,
+      "target_ms": 0.045,
+      "det": true,
+      "graph": true
+    },
+    "6": {
+      "unique_experts": 33,
+      "ms": 0.1919,
+      "eff_gb_s": 1141.0,
+      "target_ms": 0.2,
+      "det": true,
+      "graph": true
+    },
+    "16": {
+      "unique_experts": 80,
+      "ms": 0.3742,
+      "eff_gb_s": 1418.8,
+      "target_ms": 0.45,
+      "det": true,
+      "graph": true
+    },
+    "48": {
+      "unique_experts": 174,
+      "ms": 0.8419,
+      "eff_gb_s": 1371.3,
+      "target_ms": 0.9,
+      "det": true,
+      "graph": true
+    },
+    "256": {
+      "unique_experts": 244,
+      "ms": 1.2555,
+      "eff_gb_s": 1289.6,
+      "target_ms": 1.6,
+      "det": true,
+      "graph": true
+    },
+    "2048": {
+      "unique_experts": 244,
+      "ms": 2.6789,
+      "eff_gb_s": 604.4,
+      "target_ms": 3.5,
+      "det": true,
+      "graph": true
+    }
+  }
+}

@@ -30,6 +30,8 @@ enum Knob {
   kKnobPassKiB,      // big-buffer budget per down pass / general gate_up chunk (default 65536 = 64 MiB). Changes
                      // the workspace layout: set it before fitq_moe_workspace_size (tests only).
   kKnobCombineSplitM, // batches up to this many tokens split each token's combine over several blocks
+  kKnobDecodeCtas,    // decode GEMM CTAs per SM: 2 (shipped) or 3 (env FITQ_DECODE_CTAS=3); sets the default grids
+  kKnobKernelInfo = 15, // read-only query, value = code + 4 * gate_up + 8 * decode + 16 * what + 64 * (ctas == 3)
   kKnobCount = 16
 };
 int* knobs();
@@ -121,6 +123,7 @@ struct Call {
   int stages;  // debug: stop after this many launches
 };
 
+int64_t gemm_kernel_info(int code, bool gu, bool decode, int ctas, int what);
 bool fast_supported(const Call& c);
 void run_fast(const Call& c, cudaStream_t st);
 // out[m, row] = sum_k w[m, k] * yscale[slot, row / 128] * y[slot, row - row0] over the routed slots of token m.

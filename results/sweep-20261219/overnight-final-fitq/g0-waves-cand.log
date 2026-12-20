@@ -1,0 +1,44 @@
+[cand-g0] NVIDIA A100 80GB PCIe sms=124 layer 2 rank 0: 244 cold experts, codes 2/2
+  kernel gate_up_decode_occ2: {'ctas_per_sm_fit': 2, 'registers': 96, 'dyn_smem_bytes': 35024, 'static_smem_bytes': 0}
+  kernel gate_up_prefill_occ2: {'ctas_per_sm_fit': 2, 'registers': 128, 'dyn_smem_bytes': 39568, 'static_smem_bytes': 0}
+  kernel down_decode_occ2: {'ctas_per_sm_fit': 2, 'registers': 95, 'dyn_smem_bytes': 35024, 'static_smem_bytes': 0}
+  kernel down_prefill_occ2: {'ctas_per_sm_fit': 2, 'registers': 128, 'dyn_smem_bytes': 39568, 'static_smem_bytes': 0}
+  kernel gate_up_decode_occ3: {'ctas_per_sm_fit': 3, 'registers': 80, 'dyn_smem_bytes': 35024, 'static_smem_bytes': 0}
+  kernel down_decode_occ3: {'ctas_per_sm_fit': 3, 'registers': 79, 'dyn_smem_bytes': 35024, 'static_smem_bytes': 0}
+== NT sweep, M=6 (solo decode step)
+  M=   6 NT= 12 ctas=2 | prep     5.4 gemm_gu    45.7 quant     4.9 gemm_dn    23.9 combine     4.2 | total     84.1 us | gu   1163 GB/s dn   1112 GB/s
+  M=   6 NT= 12 ctas=3 | prep     5.4 gemm_gu    44.9 quant     5.0 gemm_dn    23.7 combine     4.1 | total     83.0 us | gu   1184 GB/s dn   1119 GB/s
+  M=   6 NT= 18 ctas=2 | prep     5.4 gemm_gu    75.7 quant     5.0 gemm_dn    33.8 combine     4.1 | total    124.0 us | gu   1052 GB/s dn   1176 GB/s
+  M=   6 NT= 18 ctas=3 | prep     5.4 gemm_gu    73.2 quant     5.1 gemm_dn    31.5 combine     4.3 | total    119.4 us | gu   1088 GB/s dn   1266 GB/s
+  M=   6 NT= 24 ctas=2 | prep     5.4 gemm_gu    76.8 quant     5.0 gemm_dn    42.8 combine     4.3 | total    134.2 us | gu   1382 GB/s dn   1242 GB/s
+  M=   6 NT= 24 ctas=3 | prep     5.4 gemm_gu    76.4 quant     4.9 gemm_dn    45.8 combine     4.1 | total    136.6 us | gu   1389 GB/s dn   1160 GB/s
+  M=   6 NT= 25 ctas=2 | prep     5.4 gemm_gu    77.9 quant     5.0 gemm_dn    49.9 combine     4.9 | total    143.1 us | gu   1419 GB/s dn   1108 GB/s
+  M=   6 NT= 25 ctas=3 | prep     5.4 gemm_gu    77.5 quant     4.9 gemm_dn    46.0 combine     4.4 | total    138.1 us | gu   1427 GB/s dn   1203 GB/s
+  M=   6 NT= 26 ctas=2 | prep     5.3 gemm_gu    79.1 quant     5.3 gemm_dn    50.1 combine     5.0 | total    144.7 us | gu   1455 GB/s dn   1149 GB/s
+  M=   6 NT= 26 ctas=3 | prep     5.4 gemm_gu    78.1 quant     5.1 gemm_dn    46.5 combine     4.5 | total    139.6 us | gu   1472 GB/s dn   1238 GB/s
+  M=   6 NT= 27 ctas=2 | prep     5.3 gemm_gu    79.3 quant     5.4 gemm_dn    49.8 combine     4.9 | total    144.7 us | gu   1506 GB/s dn   1198 GB/s
+  M=   6 NT= 27 ctas=3 | prep     5.4 gemm_gu    78.7 quant     5.4 gemm_dn    46.5 combine     4.5 | total    140.4 us | gu   1518 GB/s dn   1285 GB/s
+  M=   6 NT= 28 ctas=2 | prep     5.4 gemm_gu   109.6 quant     5.0 gemm_dn    51.1 combine     4.6 | total    175.8 us | gu   1130 GB/s dn   1212 GB/s
+  M=   6 NT= 28 ctas=3 | prep     5.4 gemm_gu   105.4 quant     5.1 gemm_dn    47.5 combine     4.5 | total    167.9 us | gu   1175 GB/s dn   1303 GB/s
+  M=   6 NT= 29 ctas=2 | prep     5.4 gemm_gu   109.0 quant     5.1 gemm_dn    50.8 combine     5.0 | total    175.2 us | gu   1177 GB/s dn   1263 GB/s
+  M=   6 NT= 29 ctas=3 | prep     5.4 gemm_gu   106.0 quant     5.2 gemm_dn    48.1 combine     4.8 | total    169.5 us | gu   1210 GB/s dn   1332 GB/s
+  M=   6 NT= 30 ctas=2 | prep     5.4 gemm_gu   110.4 quant     5.0 gemm_dn    51.2 combine     5.2 | total    177.2 us | gu   1202 GB/s dn   1296 GB/s
+  M=   6 NT= 30 ctas=3 | prep     5.4 gemm_gu   106.2 quant     5.2 gemm_dn    47.9 combine     4.8 | total    169.6 us | gu   1250 GB/s dn   1385 GB/s
+  M=   6 NT= 32 ctas=2 | prep     5.3 gemm_gu   110.8 quant     5.5 gemm_dn    60.4 combine     4.5 | total    186.5 us | gu   1277 GB/s dn   1172 GB/s
+  M=   6 NT= 32 ctas=3 | prep     5.4 gemm_gu   107.1 quant     5.2 gemm_dn    56.2 combine     4.7 | total    178.6 us | gu   1322 GB/s dn   1259 GB/s
+  M=   6 NT= 34 ctas=2 | prep     5.4 gemm_gu   110.1 quant     5.5 gemm_dn    60.2 combine     4.6 | total    185.9 us | gu   1366 GB/s dn   1249 GB/s
+  M=   6 NT= 34 ctas=3 | prep     5.3 gemm_gu   107.8 quant     5.4 gemm_dn    56.3 combine     5.0 | total    179.8 us | gu   1395 GB/s dn   1336 GB/s
+  M=   6 NT= 36 ctas=2 | prep     5.4 gemm_gu   111.8 quant     5.4 gemm_dn    60.9 combine     5.3 | total    188.7 us | gu   1425 GB/s dn   1308 GB/s
+  M=   6 NT= 36 ctas=3 | prep     5.4 gemm_gu   108.6 quant     5.1 gemm_dn    56.9 combine     5.2 | total    181.2 us | gu   1467 GB/s dn   1399 GB/s
+== M=24 (c=4) and M=1024 (prefill)
+  M=  24 NT= 48 ctas=2 | prep     5.5 gemm_gu   154.2 quant     5.7 gemm_dn    81.6 combine     5.3 | total    252.3 us | gu   1377 GB/s dn   1301 GB/s
+  M=  24 NT= 48 ctas=3 | prep     5.5 gemm_gu   170.5 quant     5.4 gemm_dn    74.5 combine     5.4 | total    261.3 us | gu   1246 GB/s dn   1424 GB/s
+  M=  24 NT= 72 ctas=2 | prep     5.6 gemm_gu   229.6 quant     5.7 gemm_dn   118.6 combine     5.3 | total    364.8 us | gu   1387 GB/s dn   1343 GB/s
+  M=  24 NT= 72 ctas=3 | prep     5.6 gemm_gu   216.7 quant     5.6 gemm_dn   111.7 combine     5.5 | total    345.1 us | gu   1470 GB/s dn   1426 GB/s
+  M=  24 NT= 96 ctas=2 | prep     5.5 gemm_gu   262.0 quant     6.0 gemm_dn   156.8 combine     4.9 | total    435.3 us | gu   1621 GB/s dn   1354 GB/s
+  M=  24 NT= 96 ctas=3 | prep     5.6 gemm_gu   273.0 quant     5.7 gemm_dn   149.9 combine     6.3 | total    440.5 us | gu   1556 GB/s dn   1417 GB/s
+  M=  24 NT=120 ctas=2 | prep     5.5 gemm_gu   333.0 quant     5.9 gemm_dn   201.4 combine    -2.5 | total    543.4 us | gu   1594 GB/s dn   1318 GB/s
+  M=  24 NT=120 ctas=3 | prep     5.6 gemm_gu   324.9 quant     5.6 gemm_dn   181.3 combine     0.7 | total    518.2 us | gu   1634 GB/s dn   1464 GB/s
+  M=1024 NT=244 ctas=2 | prep    35.8 gemm_gu  1003.2 quant    33.5 gemm_dn   676.1 combine    45.4 | total   1794.0 us | gu   1076 GB/s dn    798 GB/s
+  M=1024 NT=244 ctas=3 | prep    35.8 gemm_gu  1002.7 quant    33.7 gemm_dn   674.0 combine    43.8 | total   1790.0 us | gu   1076 GB/s dn    801 GB/s
+[cand-g0] BENCH-WAVES-DONE
