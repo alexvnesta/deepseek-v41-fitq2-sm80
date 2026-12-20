@@ -1,0 +1,4 @@
+[overnight-p0-greedy16-s2-base] multihop 16K synthesis_think_high_seed1  FAIL  prompt=16024 cached=16000 ttft=0.423s prefill=56.8 tok/s decode=143.0 tok/s out=6000 finish=length foreign_gen=24746 reply=''
+[overnight-p0-greedy16-s2-base] multihop 16K synthesis_think_high_seed2  PASS  prompt=16024 cached=16000 ttft=0.297s prefill=80.9 tok/s decode=119.8 tok/s out=812 finish=stop foreign_gen=3209
+[overnight-p0-greedy16-s2-base] multihop 16K synthesis_think_high_seed3  PASS  prompt=16024 cached=16000 ttft=0.267s prefill=89.8 tok/s decode=114.9 tok/s out=958 finish=stop foreign_gen=3903
+[overnight-p0-greedy16-s2-base] 2/3 requests correct, 0 errors; saved results/overnight-p0-greedy16-s2-base.json

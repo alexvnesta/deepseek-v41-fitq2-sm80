@@ -1,0 +1,3860 @@
+{
+ "trace": "c1_dp0_pp0_tp0_pcp0_dcp0_ep0_rank0.1797742427858048660.pt.trace.json.gz",
+ "gpu_events": 65387,
+ "steps_in_trace": {
+  "execute_context_0(0)_generation_1(6)": 17,
+  "execute_context_0(0)_generation_2(12)": 12,
+  "execute_context_1(512)_generation_1(6)": 1,
+  "execute_context_1(512)_generation_2(12)": 4,
+  "execute_context_2(1018)_generation_1(6)": 4,
+  "execute_context_2(637)_generation_1(6)": 1
+ },
+ "by_phase": [
+  {
+   "phase": "eager",
+   "mean_ms": 160.848,
+   "share": 0.839,
+   "scaled_ms": 160.848
+  },
+  {
+   "phase": "-",
+   "mean_ms": 18.956,
+   "share": 0.0989,
+   "scaled_ms": 18.956
+  },
+  {
+   "phase": "target graph",
+   "mean_ms": 10.302,
+   "share": 0.0537,
+   "scaled_ms": 10.302
+  },
+  {
+   "phase": "drafter graph",
+   "mean_ms": 1.608,
+   "share": 0.0084,
+   "scaled_ms": 1.608
+  }
+ ],
+ "by_category": [
+  {
+   "category": "FITQ cold MoE",
+   "mean_ms": 52.744,
+   "share": 0.2751,
+   "scaled_ms": 52.744
+  },
+  {
+   "category": "all-reduce / all-gather, NCCL",
+   "mean_ms": 28.514,
+   "share": 0.1487,
+   "scaled_ms": 28.514
+  },
+  {
+   "category": "dense linears (Marlin MXFP8)",
+   "mean_ms": 26.291,
+   "share": 0.1371,
+   "scaled_ms": 26.291
+  },
+  {
+   "category": "attention: sparse MLA + q-norm/RoPE/KV quant insert",
+   "mean_ms": 22.296,
+   "share": 0.1163,
+   "scaled_ms": 22.296
+  },
+  {
+   "category": "gpu idle (CPU work, launch gaps, waits)",
+   "mean_ms": 18.956,
+   "share": 0.0989,
+   "scaled_ms": 18.956
+  },
+  {
+   "category": "all-reduce, vLLM custom (cross_device_reduce)",
+   "mean_ms": 14.395,
+   "share": 0.0751,
+   "scaled_ms": 14.395
+  },
+  {
+   "category": "BF16 GEMM (cuBLAS/CUTLASS: wo_a, heads, router)",
+   "mean_ms": 7.695,
+   "share": 0.0401,
+   "scaled_ms": 7.695
+  },
+  {
+   "category": "hot MoE (Marlin MXFP4)",
+   "mean_ms": 7.125,
+   "share": 0.0372,
+   "scaled_ms": 7.125
+  },
+  {
+   "category": "mHC",
+   "mean_ms": 6.141,
+   "share": 0.032,
+   "scaled_ms": 6.141
+  },
+  {
+   "category": "sparse indexer, top-k, compressor",
+   "mean_ms": 3.059,
+   "share": 0.016,
+   "scaled_ms": 3.059
+  },
+  {
+   "category": "PyTorch elementwise, index, reduce",
+   "mean_ms": 1.678,
+   "share": 0.0088,
+   "scaled_ms": 1.678
+  },
+  {
+   "category": "all-reduce, PCIe Lamport (Ampere two-shot)",
+   "mean_ms": 0.98,
+   "share": 0.0051,
+   "scaled_ms": 0.98
+  },
+  {
+   "category": "other",
+   "mean_ms": 0.701,
+   "share": 0.0037,
+   "scaled_ms": 0.701
+  },
+  {
+   "category": "memcpy / memset",
+   "mean_ms": 0.581,
+   "share": 0.003,
+   "scaled_ms": 0.581
+  },
+  {
+   "category": "activation, RMSNorm",
+   "mean_ms": 0.277,
+   "share": 0.0014,
+   "scaled_ms": 0.277
+  },
+  {
+   "category": "Engram (GPU part)",
+   "mean_ms": 0.176,
+   "share": 0.0009,
+   "scaled_ms": 0.176
+  },
+  {
+   "category": "sampling",
+   "mean_ms": 0.105,
+   "share": 0.0005,
+   "scaled_ms": 0.105
+  }
+ ],
+ "steps_selected": 5,
+ "step_pattern": "execute_context_2\\((1018|637)\\)_generation_1\\(6\\)",
+ "step_wall_ms_mean": 191.713,
+ "step_wall_ms_median": 189.147,
+ "step_wall_ms_min_max": [
+  187.41,
+  199.555
+ ],
+ "execute_model_ms_mean": 187.053,
+ "scale_to_ms": null,
+ "gpu_events_per_step": 2743.0,
+ "timeline_ms_median": {},
+ "table": [
+  {
+   "phase": "eager",
+   "category": "FITQ cold MoE",
+   "mean_ms": 48.778,
+   "median_ms": 49.624,
+   "share": 0.2544,
+   "scaled_ms": 48.778,
+   "gpu_launches_per_step": 172.0
+  },
+  {
+   "phase": "eager",
+   "category": "all-reduce / all-gather, NCCL",
+   "mean_ms": 28.514,
+   "median_ms": 35.915,
+   "share": 0.1487,
+   "scaled_ms": 28.514,
+   "gpu_launches_per_step": 36.8
+  },
+  {
+   "phase": "eager",
+   "category": "dense linears (Marlin MXFP8)",
+   "mean_ms": 23.907,
+   "median_ms": 24.666,
+   "share": 0.1247,
+   "scaled_ms": 23.907,
+   "gpu_launches_per_step": 284.8
+  },
+  {
+   "phase": "eager",
+   "category": "attention: sparse MLA + q-norm/RoPE/KV quant insert",
+   "mean_ms": 21.553,
+   "median_ms": 22.625,
+   "share": 0.1124,
+   "scaled_ms": 21.553,
+   "gpu_launches_per_step": 142.4
+  },
+  {
+   "phase": "-",
+   "category": "gpu idle (CPU work, launch gaps, waits)",
+   "mean_ms": 18.956,
+   "median_ms": 12.256,
+   "share": 0.0989,
+   "scaled_ms": 18.956,
+   "gpu_launches_per_step": 0.0
+  },
+  {
+   "phase": "eager",
+   "category": "all-reduce, vLLM custom (cross_device_reduce)",
+   "mean_ms": 14.395,
+   "median_ms": 6.373,
+   "share": 0.0751,
+   "scaled_ms": 14.395,
+   "gpu_launches_per_step": 38.6
+  },
+  {
+   "phase": "eager",
+   "category": "BF16 GEMM (cuBLAS/CUTLASS: wo_a, heads, router)",
+   "mean_ms": 6.142,
+   "median_ms": 6.321,
+   "share": 0.032,
+   "scaled_ms": 6.142,
+   "gpu_launches_per_step": 133.2
+  },
+  {
+   "phase": "eager",
+   "category": "hot MoE (Marlin MXFP4)",
+   "mean_ms": 6.115,
+   "median_ms": 5.213,
+   "share": 0.0319,
+   "scaled_ms": 6.115,
+   "gpu_launches_per_step": 53.8
+  },
+  {
+   "phase": "eager",
+   "category": "mHC",
+   "mean_ms": 5.62,
+   "median_ms": 5.872,
+   "share": 0.0293,
+   "scaled_ms": 5.62,
+   "gpu_launches_per_step": 211.6
+  },
+  {
+   "phase": "target graph",
+   "category": "FITQ cold MoE",
+   "mean_ms": 3.966,
+   "median_ms": 3.959,
+   "share": 0.0207,
+   "scaled_ms": 3.966,
+   "gpu_launches_per_step": 148.4
+  },
+  {
+   "phase": "eager",
+   "category": "sparse indexer, top-k, compressor",
+   "mean_ms": 2.714,
+   "median_ms": 2.791,
+   "share": 0.0142,
+   "scaled_ms": 2.714,
+   "gpu_launches_per_step": 189.0
+  },
+  {
+   "phase": "target graph",
+   "category": "dense linears (Marlin MXFP8)",
+   "mean_ms": 2.111,
+   "median_ms": 2.036,
+   "share": 0.011,
+   "scaled_ms": 2.111,
+   "gpu_launches_per_step": 158.2
+  },
+  {
+   "phase": "eager",
+   "category": "PyTorch elementwise, index, reduce",
+   "mean_ms": 1.439,
+   "median_ms": 1.458,
+   "share": 0.0075,
+   "scaled_ms": 1.439,
+   "gpu_launches_per_step": 196.0
+  },
+  {
+   "phase": "target graph",
+   "category": "BF16 GEMM (cuBLAS/CUTLASS: wo_a, heads, router)",
+   "mean_ms": 0.96,
+   "median_ms": 0.921,
+   "share": 0.005,
+   "scaled_ms": 0.96,
+   "gpu_launches_per_step": 111.8
+  },
+  {
+   "phase": "target graph",
+   "category": "all-reduce, PCIe Lamport (Ampere two-shot)",
+   "mean_ms": 0.747,
+   "median_ms": 0.755,
+   "share": 0.0039,
+   "scaled_ms": 0.747,
+   "gpu_launches_per_step": 64.4
+  },
+  {
+   "phase": "target graph",
+   "category": "hot MoE (Marlin MXFP4)",
+   "mean_ms": 0.743,
+   "median_ms": 0.702,
+   "share": 0.0039,
+   "scaled_ms": 0.743,
+   "gpu_launches_per_step": 43.2
+  },
+  {
+   "phase": "target graph",
+   "category": "attention: sparse MLA + q-norm/RoPE/KV quant insert",
+   "mean_ms": 0.659,
+   "median_ms": 0.633,
+   "share": 0.0034,
+   "scaled_ms": 0.659,
+   "gpu_launches_per_step": 90.6
+  },
+  {
+   "phase": "drafter graph",
+   "category": "BF16 GEMM (cuBLAS/CUTLASS: wo_a, heads, router)",
+   "mean_ms": 0.593,
+   "median_ms": 0.582,
+   "share": 0.0031,
+   "scaled_ms": 0.593,
+   "gpu_launches_per_step": 15.8
+  },
+  {
+   "phase": "eager",
+   "category": "memcpy / memset",
+   "mean_ms": 0.579,
+   "median_ms": 0.523,
+   "share": 0.003,
+   "scaled_ms": 0.579,
+   "gpu_launches_per_step": 61.4
+  },
+  {
+   "phase": "eager",
+   "category": "other",
+   "mean_ms": 0.567,
+   "median_ms": 0.561,
+   "share": 0.003,
+   "scaled_ms": 0.567,
+   "gpu_launches_per_step": 111.6
+  },
+  {
+   "phase": "target graph",
+   "category": "mHC",
+   "mean_ms": 0.45,
+   "median_ms": 0.433,
+   "share": 0.0023,
+   "scaled_ms": 0.45,
+   "gpu_launches_per_step": 62.4
+  },
+  {
+   "phase": "target graph",
+   "category": "sparse indexer, top-k, compressor",
+   "mean_ms": 0.338,
+   "median_ms": 0.329,
+   "share": 0.0018,
+   "scaled_ms": 0.338,
+   "gpu_launches_per_step": 87.6
+  },
+  {
+   "phase": "drafter graph",
+   "category": "dense linears (Marlin MXFP8)",
+   "mean_ms": 0.273,
+   "median_ms": 0.236,
+   "share": 0.0014,
+   "scaled_ms": 0.273,
+   "gpu_launches_per_step": 19.0
+  },
+  {
+   "phase": "drafter graph",
+   "category": "hot MoE (Marlin MXFP4)",
+   "mean_ms": 0.267,
+   "median_ms": 0.241,
+   "share": 0.0014,
+   "scaled_ms": 0.267,
+   "gpu_launches_per_step": 19.2
+  },
+  {
+   "phase": "target graph",
+   "category": "PyTorch elementwise, index, reduce",
+   "mean_ms": 0.178,
+   "median_ms": 0.17,
+   "share": 0.0009,
+   "scaled_ms": 0.178,
+   "gpu_launches_per_step": 68.4
+  },
+  {
+   "phase": "eager",
+   "category": "activation, RMSNorm",
+   "mean_ms": 0.176,
+   "median_ms": 0.173,
+   "share": 0.0009,
+   "scaled_ms": 0.176,
+   "gpu_launches_per_step": 35.8
+  },
+  {
+   "phase": "eager",
+   "category": "Engram (GPU part)",
+   "mean_ms": 0.171,
+   "median_ms": 0.183,
+   "share": 0.0009,
+   "scaled_ms": 0.171,
+   "gpu_launches_per_step": 4.0
+  },
+  {
+   "phase": "drafter graph",
+   "category": "all-reduce, PCIe Lamport (Ampere two-shot)",
+   "mean_ms": 0.16,
+   "median_ms": 0.124,
+   "share": 0.0008,
+   "scaled_ms": 0.16,
+   "gpu_launches_per_step": 10.0
+  },
+  {
+   "phase": "eager",
+   "category": "sampling",
+   "mean_ms": 0.105,
+   "median_ms": 0.097,
+   "share": 0.0005,
+   "scaled_ms": 0.105,
+   "gpu_launches_per_step": 14.2
+  },
+  {
+   "phase": "drafter graph",
+   "category": "attention: sparse MLA + q-norm/RoPE/KV quant insert",
+   "mean_ms": 0.084,
+   "median_ms": 0.073,
+   "share": 0.0004,
+   "scaled_ms": 0.084,
+   "gpu_launches_per_step": 13.8
+  },
+  {
+   "phase": "target graph",
+   "category": "other",
+   "mean_ms": 0.08,
+   "median_ms": 0.077,
+   "share": 0.0004,
+   "scaled_ms": 0.08,
+   "gpu_launches_per_step": 37.4
+  },
+  {
+   "phase": "eager",
+   "category": "all-reduce, PCIe Lamport (Ampere two-shot)",
+   "mean_ms": 0.073,
+   "median_ms": 0.063,
+   "share": 0.0004,
+   "scaled_ms": 0.073,
+   "gpu_launches_per_step": 1.2
+  },
+  {
+   "phase": "drafter graph",
+   "category": "mHC",
+   "mean_ms": 0.071,
+   "median_ms": 0.065,
+   "share": 0.0004,
+   "scaled_ms": 0.071,
+   "gpu_launches_per_step": 7.6
+  },
+  {
+   "phase": "target graph",
+   "category": "activation, RMSNorm",
+   "mean_ms": 0.065,
+   "median_ms": 0.063,
+   "share": 0.0003,
+   "scaled_ms": 0.065,
+   "gpu_launches_per_step": 32.2
+  },
+  {
+   "phase": "drafter graph",
+   "category": "PyTorch elementwise, index, reduce",
+   "mean_ms": 0.061,
+   "median_ms": 0.057,
+   "share": 0.0003,
+   "scaled_ms": 0.061,
+   "gpu_launches_per_step": 23.4
+  },
+  {
+   "phase": "drafter graph",
+   "category": "other",
+   "mean_ms": 0.054,
+   "median_ms": 0.051,
+   "share": 0.0003,
+   "scaled_ms": 0.054,
+   "gpu_launches_per_step": 25.4
+  },
+  {
+   "phase": "drafter graph",
+   "category": "activation, RMSNorm",
+   "mean_ms": 0.036,
+   "median_ms": 0.032,
+   "share": 0.0002,
+   "scaled_ms": 0.036,
+   "gpu_launches_per_step": 12.2
+  },
+  {
+   "phase": "drafter graph",
+   "category": "sparse indexer, top-k, compressor",
+   "mean_ms": 0.007,
+   "median_ms": 0.006,
+   "share": 0.0,
+   "scaled_ms": 0.007,
+   "gpu_launches_per_step": 3.6
+  },
+  {
+   "phase": "target graph",
+   "category": "Engram (GPU part)",
+   "mean_ms": 0.005,
+   "median_ms": 0.005,
+   "share": 0.0,
+   "scaled_ms": 0.005,
+   "gpu_launches_per_step": 1.0
+  },
+  {
+   "phase": "drafter graph",
+   "category": "memcpy / memset",
+   "mean_ms": 0.002,
+   "median_ms": 0.002,
+   "share": 0.0,
+   "scaled_ms": 0.002,
+   "gpu_launches_per_step": 1.0
+  }
+ ],
+ "detail": {
+  "eager | FITQ cold MoE": [
+   {
+    "kernel": "void fitq::(anonymous namespace)::gemm_kernel<12, true, 64, 3>(fitq::(anonymous namespace)::GemmParams)",
+    "launches_per_step": 34.4,
+    "exclusive_ms_per_step": 28.4094,
+    "duration_us": {
+     "n": 172,
+     "min": 339.4,
+     "p10": 510.1,
+     "p50": 862.7,
+     "p90": 1186.5,
+     "max": 1269.1
+    },
+    "grids": {
+     "[248, 1, 1]x[256, 1, 1]": 390
+    }
+   },
+   {
+    "kernel": "void fitq::(anonymous namespace)::gemm_kernel<12, false, 64, 3>(fitq::(anonymous namespace)::GemmParams)",
+    "launches_per_step": 34.4,
+    "exclusive_ms_per_step": 17.6671,
+    "duration_us": {
+     "n": 172,
+     "min": 191.7,
+     "p10": 305.0,
+     "p50": 538.0,
+     "p90": 753.2,
+     "max": 800.5
+    },
+    "grids": {
+     "[248, 1, 1]x[256, 1, 1]": 390
+    }
+   },
+   {
+    "kernel": "void fitq::(anonymous namespace)::combine_kernel<float>(short const*, float const*, int const*, float const*, int, int, int, int, int, __nv_bfloat1...",
+    "launches_per_step": 34.4,
+    "exclusive_ms_per_step": 1.0251,
+    "duration_us": {
+     "n": 172,
+     "min": 12.5,
+     "p10": 16.6,
+     "p50": 27.8,
+     "p90": 45.8,
+     "max": 46.5
+    },
+    "grids": {
+     "[6, 5, 1]x[256, 1, 1]": 663,
+     "[12, 5, 1]x[256, 1, 1]": 507,
+     "[1024, 1, 1]x[256, 1, 1]": 80,
+     "[524, 1, 1]x[256, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "fitq::(anonymous namespace)::quant_kernel(fitq::(anonymous namespace)::QuantParams)",
+    "launches_per_step": 34.4,
+    "exclusive_ms_per_step": 0.8488,
+    "duration_us": {
+     "n": 172,
+     "min": 7.9,
+     "p10": 13.2,
+     "p50": 25.3,
+     "p90": 38.6,
+     "max": 39.1
+    },
+    "grids": {
+     "[36, 1, 1]x[288, 1, 1]": 663,
+     "[72, 1, 1]x[288, 1, 1]": 507,
+     "[6144, 1, 1]x[288, 1, 1]": 80,
+     "[3144, 1, 1]x[288, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "fitq::(anonymous namespace)::prep_kernel(fitq::(anonymous namespace)::PrepParams)",
+    "launches_per_step": 34.4,
+    "exclusive_ms_per_step": 0.8275,
+    "duration_us": {
+     "n": 172,
+     "min": 10.1,
+     "p10": 10.8,
+     "p50": 23.9,
+     "p90": 36.7,
+     "max": 38.4
+    },
+    "grids": {
+     "[7, 1, 1]x[320, 1, 1]": 663,
+     "[13, 1, 1]x[320, 1, 1]": 507,
+     "[1025, 1, 1]x[320, 1, 1]": 80,
+     "[525, 1, 1]x[320, 1, 1]": 80
+    }
+   }
+  ],
+  "eager | all-reduce / all-gather, NCCL": [
+   {
+    "kernel": "ncclDevKernel_AllReduce_bf16_RING(ncclDevKernelArgsStorage<4096ul>)",
+    "launches_per_step": 32.8,
+    "exclusive_ms_per_step": 24.6224,
+    "duration_us": {
+     "n": 164,
+     "min": 575.8,
+     "p10": 581.0,
+     "p50": 642.1,
+     "p90": 692.5,
+     "max": 5079.9
+    },
+    "grids": {
+     "[4, 1, 1]x[544, 1, 1]": 164
+    }
+   },
+   {
+    "kernel": "ncclDevKernel_AllGather_RING(ncclDevKernelArgsStorage<4096ul>)",
+    "launches_per_step": 4.0,
+    "exclusive_ms_per_step": 3.8921,
+    "duration_us": {
+     "n": 20,
+     "min": 253.7,
+     "p10": 391.0,
+     "p50": 1079.2,
+     "p90": 1703.7,
+     "max": 1729.3
+    },
+    "grids": {
+     "[4, 1, 1]x[544, 1, 1]": 40
+    }
+   }
+  ],
+  "eager | dense linears (Marlin MXFP8)": [
+   {
+    "kernel": "void marlin::Marlin<1125899906909960l, 2814749767172868l, 1125899906909960l, 2814749767106568l, 256, 4, 16, 4, false, 4, 2, false>(int4 const*, int...",
+    "launches_per_step": 169.6,
+    "exclusive_ms_per_step": 21.7942,
+    "duration_us": {
+     "n": 848,
+     "min": 29.9,
+     "p10": 30.7,
+     "p50": 85.7,
+     "p90": 273.6,
+     "max": 904.8
+    },
+    "grids": {
+     "[124, 1, 1]x[256, 1, 1]": 1830
+    }
+   },
+   {
+    "kernel": "void marlin::Marlin<1125899906909960l, 2814749767172868l, 1125899906909960l, 2814749767106568l, 256, 1, 8, 8, true, 4, 2, false>(int4 const*, int4 ...",
+    "launches_per_step": 61.6,
+    "exclusive_ms_per_step": 0.8836,
+    "duration_us": {
+     "n": 308,
+     "min": 9.7,
+     "p10": 10.1,
+     "p50": 16.0,
+     "p90": 16.8,
+     "max": 46.9
+    },
+    "grids": {
+     "[124, 1, 1]x[256, 1, 1]": 2900
+    }
+   },
+   {
+    "kernel": "void marlin::Marlin<1125899906909960l, 2814749767172868l, 1125899906909960l, 2814749767106568l, 128, 4, 4, 8, false, 4, 2, false>(int4 const*, int4...",
+    "launches_per_step": 15.6,
+    "exclusive_ms_per_step": 0.7152,
+    "duration_us": {
+     "n": 78,
+     "min": 26.4,
+     "p10": 48.6,
+     "p50": 49.3,
+     "p90": 51.1,
+     "max": 88.4
+    },
+    "grids": {
+     "[124, 1, 1]x[128, 1, 1]": 312
+    }
+   },
+   {
+    "kernel": "void marlin::Marlin<1125899906909960l, 2814749767172868l, 1125899906909960l, 2814749767106568l, 128, 1, 4, 8, true, 4, 2, false>(int4 const*, int4 ...",
+    "launches_per_step": 38.0,
+    "exclusive_ms_per_step": 0.5144,
+    "duration_us": {
+     "n": 190,
+     "min": 12.8,
+     "p10": 13.1,
+     "p50": 13.7,
+     "p90": 15.1,
+     "max": 17.3
+    },
+    "grids": {
+     "[124, 1, 1]x[128, 1, 1]": 1801
+    }
+   }
+  ],
+  "eager | attention: sparse MLA + q-norm/RoPE/KV quant insert": [
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperesparse_mlaSparseMlaPartial_object_at__ptrbf16gmemalign16_ptrf32gmemalign1...",
+    "launches_per_step": 70.4,
+    "exclusive_ms_per_step": 19.9331,
+    "duration_us": {
+     "n": 352,
+     "min": 9.9,
+     "p10": 11.0,
+     "p50": 166.2,
+     "p90": 916.6,
+     "max": 918.7
+    },
+    "grids": {
+     "[10, 6, 2]x[256, 1, 1]": 874,
+     "[5, 12, 2]x[256, 1, 1]": 646,
+     "[1, 512, 2]x[256, 1, 1]": 100,
+     "[1, 128, 2]x[256, 1, 1]": 100
+    }
+   },
+   {
+    "kernel": "void vllm::deepseek_v4_fused_ops::fusedDeepseekV4QNormRopeKVRopeQuantInsertKernelReducedGrid<c10::BFloat16, 32, false, false>(c10::BFloat16 const*,...",
+    "launches_per_step": 16.0,
+    "exclusive_ms_per_step": 0.9132,
+    "duration_us": {
+     "n": 80,
+     "min": 54.7,
+     "p10": 55.4,
+     "p50": 57.0,
+     "p90": 59.1,
+     "max": 60.4
+    },
+    "grids": {
+     "[1024, 1, 1]x[256, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "void vllm::deepseek_v4_fused_ops::fusedDeepseekV4QNormRopeKVRopeQuantInsertKernel<c10::BFloat16, 32, false, false>(c10::BFloat16 const*, c10::BFloa...",
+    "launches_per_step": 19.2,
+    "exclusive_ms_per_step": 0.4845,
+    "duration_us": {
+     "n": 96,
+     "min": 20.9,
+     "p10": 21.5,
+     "p50": 22.1,
+     "p90": 37.4,
+     "max": 38.8
+    },
+    "grids": {
+     "[25, 1, 1]x[256, 1, 1]": 680,
+     "[50, 1, 1]x[256, 1, 1]": 520,
+     "[1081, 1, 1]x[256, 1, 1]": 80,
+     "[2162, 1, 1]x[256, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperesparse_mlaSparseMlaMerge_object_at__ptrf32gmemalign16_ptrf32gmemalign8_pt...",
+    "launches_per_step": 35.2,
+    "exclusive_ms_per_step": 0.2115,
+    "duration_us": {
+     "n": 176,
+     "min": 4.0,
+     "p10": 6.0,
+     "p50": 6.1,
+     "p90": 6.2,
+     "max": 6.3
+    },
+    "grids": {
+     "[6, 32, 1]x[128, 1, 1]": 920,
+     "[12, 32, 1]x[128, 1, 1]": 680,
+     "[5, 32, 1]x[128, 1, 1]": 51,
+     "[10, 32, 1]x[128, 1, 1]": 42
+    }
+   },
+   {
+    "kernel": "void vllm::deepseek_v4_fused_ops::fusedDeepseekV4QNormRopeKVRopeQuantInsertKernel<c10::BFloat16, 0, false, false>(c10::BFloat16 const*, c10::BFloat...",
+    "launches_per_step": 1.6,
+    "exclusive_ms_per_step": 0.0111,
+    "duration_us": {
+     "n": 8,
+     "min": 5.6,
+     "p10": 5.6,
+     "p50": 7.7,
+     "p90": 7.9,
+     "max": 7.9
+    },
+    "grids": {
+     "[1, 1, 1]x[256, 1, 1]": 51,
+     "[2, 1, 1]x[256, 1, 1]": 42,
+     "[3, 1, 1]x[256, 1, 1]": 27,
+     "[64, 1, 1]x[256, 1, 1]": 15
+    }
+   }
+  ],
+  "eager | all-reduce, vLLM custom (cross_device_reduce)": [
+   {
+    "kernel": "void vllm::cross_device_reduce_1stage<__nv_bfloat16, 2>(vllm::RankData*, vllm::RankSignals, vllm::Signal*, __nv_bfloat16*, int, int)",
+    "launches_per_step": 38.6,
+    "exclusive_ms_per_step": 14.3954,
+    "duration_us": {
+     "n": 193,
+     "min": 146.8,
+     "p10": 174.1,
+     "p50": 219.7,
+     "p90": 789.5,
+     "max": 3385.4
+    },
+    "grids": {
+     "[36, 1, 1]x[512, 1, 1]": 656
+    }
+   }
+  ],
+  "eager | hot MoE (Marlin MXFP4)": [
+   {
+    "kernel": "void marlin_moe_wna16::Marlin<1125899906909960l, 562949953487106l, 1125899906909960l, 2814749767106568l, 128, 2, 8, 4, false, 4, 2, false>(int4 con...",
+    "launches_per_step": 11.2,
+    "exclusive_ms_per_step": 3.6933,
+    "duration_us": {
+     "n": 56,
+     "min": 90.3,
+     "p10": 134.8,
+     "p50": 255.4,
+     "p90": 668.6,
+     "max": 1007.9
+    },
+    "grids": {
+     "[248, 1, 1]x[128, 1, 1]": 56
+    }
+   },
+   {
+    "kernel": "void marlin_moe_wna16::Marlin<1125899906909960l, 562949953487106l, 1125899906909960l, 2814749767106568l, 128, 1, 8, 4, true, 4, 2, false>(int4 cons...",
+    "launches_per_step": 4.0,
+    "exclusive_ms_per_step": 1.2881,
+    "duration_us": {
+     "n": 20,
+     "min": 110.0,
+     "p10": 113.9,
+     "p50": 234.8,
+     "p90": 622.5,
+     "max": 1151.9
+    },
+    "grids": {
+     "[496, 1, 1]x[128, 1, 1]": 1060
+    }
+   },
+   {
+    "kernel": "void marlin_moe_wna16::Marlin<1125899906909960l, 562949953487106l, 1125899906909960l, 2814749767106568l, 128, 1, 8, 4, false, 4, 2, false>(int4 con...",
+    "launches_per_step": 2.8,
+    "exclusive_ms_per_step": 0.7805,
+    "duration_us": {
+     "n": 14,
+     "min": 68.0,
+     "p10": 101.2,
+     "p50": 220.7,
+     "p90": 608.6,
+     "max": 755.7
+    },
+    "grids": {
+     "[372, 1, 1]x[128, 1, 1]": 84
+    }
+   },
+   {
+    "kernel": "_swiglu_limit_pad_aware_kernel",
+    "launches_per_step": 8.8,
+    "exclusive_ms_per_step": 0.1326,
+    "duration_us": {
+     "n": 44,
+     "min": 7.0,
+     "p10": 8.2,
+     "p50": 15.3,
+     "p90": 22.4,
+     "max": 25.1
+    },
+    "grids": {
+     "[36, 2, 1]x[128, 1, 1]": 187,
+     "[72, 2, 1]x[128, 1, 1]": 143,
+     "[256, 2, 1]x[128, 1, 1]": 110
+    }
+   },
+   {
+    "kernel": "void vllm::moe::moe_sum_vec_kernel<c10::BFloat16, int, 6, true>(c10::BFloat16*, c10::BFloat16 const*, long, int, long, long, int const*, int const*...",
+    "launches_per_step": 8.8,
+    "exclusive_ms_per_step": 0.1238,
+    "duration_us": {
+     "n": 44,
+     "min": 6.8,
+     "p10": 7.6,
+     "p50": 13.3,
+     "p90": 22.7,
+     "max": 27.1
+    },
+    "grids": {
+     "[15, 1, 1]x[256, 1, 1]": 187,
+     "[30, 1, 1]x[256, 1, 1]": 143,
+     "[2560, 1, 1]x[256, 1, 1]": 28,
+     "[1310, 1, 1]x[256, 1, 1]": 28
+    }
+   },
+   {
+    "kernel": "void vllm::moe::moe_align_block_size_kernel<int>(int const*, int*, int*, int*, int*, int, int, int, int, unsigned long, int*, int, int, bool)",
+    "launches_per_step": 9.0,
+    "exclusive_ms_per_step": 0.0684,
+    "duration_us": {
+     "n": 45,
+     "min": 5.8,
+     "p10": 6.9,
+     "p50": 7.7,
+     "p90": 8.3,
+     "max": 8.6
+    },
+    "grids": {
+     "[2, 1, 1]x[1024, 1, 1]": 600
+    }
+   },
+   {
+    "kernel": "void vllm::moe::count_and_sort_expert_tokens_kernel<int>(int const*, int*, int*, int*, unsigned long, int, int, int, bool, int*)",
+    "launches_per_step": 9.0,
+    "exclusive_ms_per_step": 0.0262,
+    "duration_us": {
+     "n": 45,
+     "min": 2.5,
+     "p10": 2.6,
+     "p50": 2.8,
+     "p90": 3.6,
+     "max": 3.7
+    },
+    "grids": {
+     "[1, 1, 1]x[256, 1, 1]": 480,
+     "[1, 13, 1]x[256, 1, 1]": 35,
+     "[1, 24, 1]x[256, 1, 1]": 28,
+     "[1, 4, 1]x[256, 1, 1]": 25
+    }
+   },
+   {
+    "kernel": "void vllm::moe::moe_sum_vec_kernel<c10::BFloat16, int, 6, false>(c10::BFloat16*, c10::BFloat16 const*, long, int, long, long, int const*, int const...",
+    "launches_per_step": 0.2,
+    "exclusive_ms_per_step": 0.0022,
+    "duration_us": {
+     "n": 1,
+     "min": 11.1,
+     "p10": 11.1,
+     "p50": 11.1,
+     "p90": 11.1,
+     "max": 11.1
+    },
+    "grids": {
+     "[15, 1, 1]x[256, 1, 1]": 17,
+     "[30, 1, 1]x[256, 1, 1]": 13,
+     "[655, 1, 1]x[256, 1, 1]": 4,
+     "[350, 1, 1]x[256, 1, 1]": 4
+    }
+   }
+  ],
+  "eager | BF16 GEMM (cuBLAS/CUTLASS: wo_a, heads, router)": [
+   {
+    "kernel": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x5_tn_align8>(cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_3...",
+    "launches_per_step": 16.0,
+    "exclusive_ms_per_step": 3.0897,
+    "duration_us": {
+     "n": 80,
+     "min": 191.3,
+     "p10": 192.0,
+     "p50": 193.0,
+     "p90": 194.3,
+     "max": 195.5
+    },
+    "grids": {
+     "[64, 1, 4]x[128, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "ampere_bf16_s16816gemm_bf16_128x128_ldg8_f2f_stages_32x5_tn",
+    "launches_per_step": 18.8,
+    "exclusive_ms_per_step": 1.3713,
+    "duration_us": {
+     "n": 94,
+     "min": 59.3,
+     "p10": 59.4,
+     "p50": 59.7,
+     "p90": 122.2,
+     "max": 123.2
+    },
+    "grids": {
+     "[8, 5, 4]x[128, 1, 1]": 100,
+     "[8, 3, 4]x[128, 1, 1]": 100,
+     "[8, 2, 4]x[128, 1, 1]": 80,
+     "[8, 6, 4]x[128, 1, 1]": 20
+    }
+   },
+   {
+    "kernel": "ampere_s16816gemm_bf16_128x128_ldg8_stages_64x3_tn",
+    "launches_per_step": 16.8,
+    "exclusive_ms_per_step": 0.5572,
+    "duration_us": {
+     "n": 84,
+     "min": 14.6,
+     "p10": 18.8,
+     "p50": 21.9,
+     "p90": 142.3,
+     "max": 180.8
+    },
+    "grids": {
+     "[3, 5, 7]x[128, 1, 1]": 55,
+     "[3, 8, 5]x[128, 1, 1]": 44,
+     "[8, 5, 3]x[128, 1, 1]": 15,
+     "[8, 8, 1]x[128, 1, 1]": 12
+    }
+   },
+   {
+    "kernel": "ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_64x3_tn",
+    "launches_per_step": 1.2,
+    "exclusive_ms_per_step": 0.4045,
+    "duration_us": {
+     "n": 6,
+     "min": 334.5,
+     "p10": 334.5,
+     "p50": 336.8,
+     "p90": 340.5,
+     "max": 340.5
+    },
+    "grids": {
+     "[505, 1, 3]x[128, 1, 1]": 54
+    }
+   },
+   {
+    "kernel": "void cublasLt::splitKreduce_kernel<32, 16, int, float, float, float, float, false, float, float, float, true, false, false, false>(cublasLt::cublas...",
+    "launches_per_step": 36.6,
+    "exclusive_ms_per_step": 0.1817,
+    "duration_us": {
+     "n": 183,
+     "min": 3.2,
+     "p10": 3.3,
+     "p50": 5.0,
+     "p90": 6.3,
+     "max": 79.3
+    },
+    "grids": {
+     "[7, 1, 1]x[32, 16, 1]": 570,
+     "[9, 1, 1]x[32, 16, 1]": 240,
+     "[10, 1, 1]x[32, 16, 1]": 210,
+     "[8, 1, 1]x[32, 16, 1]": 180
+    }
+   },
+   {
+    "kernel": "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_128x128_64x3_tn_align2>(cutlass_80_tensorop_s16816gemm_bf16_128x128_64x3_tn_align2::Params)",
+    "launches_per_step": 6.0,
+    "exclusive_ms_per_step": 0.158,
+    "duration_us": {
+     "n": 30,
+     "min": 19.9,
+     "p10": 20.2,
+     "p50": 26.6,
+     "p90": 32.5,
+     "max": 32.8
+    },
+    "grids": {
+     "[10, 1, 12]x[128, 1, 1]": 25,
+     "[16, 1, 7]x[128, 1, 1]": 20,
+     "[20, 1, 7]x[128, 1, 1]": 5,
+     "[12, 1, 10]x[128, 1, 1]": 5
+    }
+   },
+   {
+    "kernel": "ampere_s16816gemm_bf16_128x64_ldg8_stages_64x4_tn",
+    "launches_per_step": 14.2,
+    "exclusive_ms_per_step": 0.1571,
+    "duration_us": {
+     "n": 71,
+     "min": 9.5,
+     "p10": 9.6,
+     "p50": 9.6,
+     "p90": 18.7,
+     "max": 19.5
+    },
+    "grids": {
+     "[2, 5, 8]x[128, 1, 1]": 75,
+     "[3, 11, 3]x[128, 1, 1]": 11,
+     "[4, 3, 8]x[128, 1, 1]": 5
+    }
+   },
+   {
+    "kernel": "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_64x64_64x6_tn_align8>(cutlass_80_tensorop_s16816gemm_bf16_64x64_64x6_tn_align8::Params)",
+    "launches_per_step": 8.6,
+    "exclusive_ms_per_step": 0.1232,
+    "duration_us": {
+     "n": 43,
+     "min": 6.5,
+     "p10": 6.8,
+     "p50": 17.6,
+     "p90": 73.8,
+     "max": 119.7
+    },
+    "grids": {
+     "[4, 1, 16]x[128, 1, 1]": 540,
+     "[4, 2, 16]x[128, 1, 1]": 420,
+     "[8, 2, 5]x[128, 1, 1]": 90,
+     "[12, 1, 8]x[128, 1, 1]": 75
+    }
+   },
+   {
+    "kernel": "void cublasLt::splitKreduce_kernel<32, 16, int, float, __nv_bfloat16, float, __nv_bfloat16, false, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, tru...",
+    "launches_per_step": 8.0,
+    "exclusive_ms_per_step": 0.0409,
+    "duration_us": {
+     "n": 40,
+     "min": 3.2,
+     "p10": 3.7,
+     "p50": 4.7,
+     "p90": 40.9,
+     "max": 43.0
+    },
+    "grids": {
+     "[1, 1, 1]x[32, 16, 1]": 240,
+     "[4, 1, 1]x[32, 16, 1]": 120,
+     "[1, 9, 1]x[32, 16, 1]": 25,
+     "[1, 17, 1]x[32, 16, 1]": 25
+    }
+   },
+   {
+    "kernel": "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x6_tn",
+    "launches_per_step": 4.0,
+    "exclusive_ms_per_step": 0.0276,
+    "duration_us": {
+     "n": 20,
+     "min": 6.6,
+     "p10": 6.7,
+     "p50": 7.6,
+     "p90": 7.8,
+     "max": 8.1
+    },
+    "grids": {
+     "[1010, 1, 2]x[128, 1, 1]": 17,
+     "[2, 16, 1]x[128, 1, 1]": 16,
+     "[2, 11, 1]x[128, 1, 1]": 4
+    }
+   },
+   {
+    "kernel": "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_128x64_64x4_tn_align2>(cutlass_80_tensorop_s16816gemm_bf16_128x64_64x4_tn_align2::Params)",
+    "launches_per_step": 2.0,
+    "exclusive_ms_per_step": 0.0274,
+    "duration_us": {
+     "n": 10,
+     "min": 13.5,
+     "p10": 13.6,
+     "p50": 13.7,
+     "p90": 14.0,
+     "max": 14.0
+    },
+    "grids": {
+     "[6, 1, 16]x[128, 1, 1]": 10,
+     "[10, 1, 12]x[128, 1, 1]": 10
+    }
+   },
+   {
+    "kernel": "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x5_tn",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0036,
+    "duration_us": {
+     "n": 5,
+     "min": 6.4,
+     "p10": 6.4,
+     "p50": 6.5,
+     "p90": 6.5,
+     "max": 6.5
+    },
+    "grids": {
+     "[16, 1, 4]x[128, 1, 1]": 1320,
+     "[2, 9, 1]x[128, 1, 1]": 20,
+     "[16, 3, 4]x[128, 1, 1]": 20,
+     "[2, 5, 1]x[128, 1, 1]": 5
+    }
+   }
+  ],
+  "target graph | FITQ cold MoE": [
+   {
+    "kernel": "void fitq::(anonymous namespace)::gemm_kernel<12, true, 8, 4>(fitq::(anonymous namespace)::GemmParams)",
+    "launches_per_step": 29.4,
+    "exclusive_ms_per_step": 2.2723,
+    "duration_us": {
+     "n": 147,
+     "min": 27.1,
+     "p10": 73.6,
+     "p50": 76.5,
+     "p90": 82.1,
+     "max": 144.5
+    },
+    "grids": {
+     "[248, 1, 1]x[256, 1, 1]": 1170
+    }
+   },
+   {
+    "kernel": "void fitq::(anonymous namespace)::gemm_kernel<12, false, 8, 4>(fitq::(anonymous namespace)::GemmParams)",
+    "launches_per_step": 29.8,
+    "exclusive_ms_per_step": 1.2453,
+    "duration_us": {
+     "n": 149,
+     "min": 15.1,
+     "p10": 33.1,
+     "p50": 41.7,
+     "p90": 50.3,
+     "max": 51.0
+    },
+    "grids": {
+     "[248, 1, 1]x[256, 1, 1]": 1170
+    }
+   },
+   {
+    "kernel": "fitq::(anonymous namespace)::prep_kernel(fitq::(anonymous namespace)::PrepParams)",
+    "launches_per_step": 29.4,
+    "exclusive_ms_per_step": 0.1658,
+    "duration_us": {
+     "n": 147,
+     "min": 4.8,
+     "p10": 4.9,
+     "p50": 8.6,
+     "p90": 12.4,
+     "max": 13.1
+    },
+    "grids": {
+     "[7, 1, 1]x[320, 1, 1]": 663,
+     "[13, 1, 1]x[320, 1, 1]": 507,
+     "[1025, 1, 1]x[320, 1, 1]": 80,
+     "[525, 1, 1]x[320, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "fitq::(anonymous namespace)::quant_kernel(fitq::(anonymous namespace)::QuantParams)",
+    "launches_per_step": 29.8,
+    "exclusive_ms_per_step": 0.1494,
+    "duration_us": {
+     "n": 149,
+     "min": 4.0,
+     "p10": 4.9,
+     "p50": 5.1,
+     "p90": 5.4,
+     "max": 5.6
+    },
+    "grids": {
+     "[36, 1, 1]x[288, 1, 1]": 663,
+     "[72, 1, 1]x[288, 1, 1]": 507,
+     "[6144, 1, 1]x[288, 1, 1]": 80,
+     "[3144, 1, 1]x[288, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "void fitq::(anonymous namespace)::combine_kernel<float>(short const*, float const*, int const*, float const*, int, int, int, int, int, __nv_bfloat1...",
+    "launches_per_step": 30.0,
+    "exclusive_ms_per_step": 0.1331,
+    "duration_us": {
+     "n": 150,
+     "min": 2.9,
+     "p10": 4.0,
+     "p50": 4.4,
+     "p90": 5.0,
+     "max": 5.3
+    },
+    "grids": {
+     "[6, 5, 1]x[256, 1, 1]": 663,
+     "[12, 5, 1]x[256, 1, 1]": 507,
+     "[1024, 1, 1]x[256, 1, 1]": 80,
+     "[524, 1, 1]x[256, 1, 1]": 80
+    }
+   }
+  ],
+  "eager | mHC": [
+   {
+    "kernel": "mhc_post_tilelang_kernel",
+    "launches_per_step": 70.0,
+    "exclusive_ms_per_step": 2.1125,
+    "duration_us": {
+     "n": 350,
+     "min": 10.9,
+     "p10": 11.5,
+     "p50": 29.9,
+     "p90": 47.9,
+     "max": 49.0
+    },
+    "grids": {
+     "[262, 1, 1]x[128, 1, 1]": 164,
+     "[1024, 1, 1]x[128, 1, 1]": 160,
+     "[524, 1, 1]x[128, 1, 1]": 160,
+     "[6, 1, 1]x[128, 1, 1]": 51
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperemhc_projectionMhcProjection_object_at__ptrbf16gmemalign16__ptrf32gmem_ptr...",
+    "launches_per_step": 70.8,
+    "exclusive_ms_per_step": 1.9242,
+    "duration_us": {
+     "n": 354,
+     "min": 8.6,
+     "p10": 21.4,
+     "p50": 24.0,
+     "p90": 34.1,
+     "max": 35.2
+    },
+    "grids": {
+     "[16, 5, 1]x[256, 1, 1]": 205,
+     "[16, 3, 1]x[256, 1, 1]": 200,
+     "[16, 8, 1]x[256, 1, 1]": 164,
+     "[16, 6, 1]x[256, 1, 1]": 41
+    }
+   },
+   {
+    "kernel": "mhc_pre_big_fuse_with_norm_tilelang_kernel",
+    "launches_per_step": 70.8,
+    "exclusive_ms_per_step": 1.5838,
+    "duration_us": {
+     "n": 354,
+     "min": 11.3,
+     "p10": 11.8,
+     "p50": 23.6,
+     "p90": 32.2,
+     "max": 41.8
+    },
+    "grids": {
+     "[1024, 1, 1]x[96, 1, 1]": 164,
+     "[524, 1, 1]x[96, 1, 1]": 164,
+     "[262, 1, 1]x[96, 1, 1]": 160,
+     "[518, 1, 1]x[96, 1, 1]": 41
+    }
+   }
+  ],
+  "eager | sparse indexer, top-k, compressor": [
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperemqa_logitsMqaLogits_object_at____ptrf32gmem_ptrf32gmem_______________S333...",
+    "launches_per_step": 10.0,
+    "exclusive_ms_per_step": 1.6933,
+    "duration_us": {
+     "n": 50,
+     "min": 9.5,
+     "p10": 9.9,
+     "p50": 192.6,
+     "p90": 336.5,
+     "max": 368.5
+    },
+    "grids": {
+     "[166, 6, 1]x[256, 1, 1]": 144,
+     "[83, 12, 1]x[256, 1, 1]": 16,
+     "[6, 1018, 1]x[256, 1, 1]": 6,
+     "[7, 1018, 1]x[256, 1, 1]": 6
+    }
+   },
+   {
+    "kernel": "_dsv4_topk_kernel",
+    "launches_per_step": 34.6,
+    "exclusive_ms_per_step": 0.2128,
+    "duration_us": {
+     "n": 173,
+     "min": 4.6,
+     "p10": 4.7,
+     "p50": 6.1,
+     "p90": 8.3,
+     "max": 8.6
+    },
+    "grids": {
+     "[6, 1, 1]x[32, 1, 1]": 680,
+     "[12, 1, 1]x[32, 1, 1]": 520,
+     "[1024, 1, 1]x[32, 1, 1]": 80,
+     "[262, 1, 1]x[32, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "_compute_global_topk_indices_and_lens_kernel",
+    "launches_per_step": 66.4,
+    "exclusive_ms_per_step": 0.2087,
+    "duration_us": {
+     "n": 332,
+     "min": 2.3,
+     "p10": 2.5,
+     "p50": 2.8,
+     "p90": 4.4,
+     "max": 4.7
+    },
+    "grids": {
+     "[6, 1, 1]x[128, 1, 1]": 874,
+     "[12, 1, 1]x[128, 1, 1]": 646,
+     "[128, 1, 1]x[128, 1, 1]": 100,
+     "[512, 1, 1]x[128, 1, 1]": 90
+    }
+   },
+   {
+    "kernel": "void vllm::topKPerRowPrefill<512, false>(float const*, int const*, int const*, int*, int, int, int, int)",
+    "launches_per_step": 7.0,
+    "exclusive_ms_per_step": 0.1471,
+    "duration_us": {
+     "n": 35,
+     "min": 13.4,
+     "p10": 14.2,
+     "p50": 19.2,
+     "p90": 33.2,
+     "max": 36.0
+    },
+    "grids": {
+     "[128, 1, 1]x[512, 1, 1]": 25,
+     "[256, 1, 1]x[512, 1, 1]": 20,
+     "[512, 1, 1]x[512, 1, 1]": 15,
+     "[1018, 1, 1]x[512, 1, 1]": 12
+    }
+   },
+   {
+    "kernel": "_compute_swa_indices_and_lens_kernel",
+    "launches_per_step": 34.0,
+    "exclusive_ms_per_step": 0.1203,
+    "duration_us": {
+     "n": 170,
+     "min": 2.8,
+     "p10": 2.8,
+     "p50": 3.4,
+     "p90": 5.2,
+     "max": 5.3
+    },
+    "grids": {
+     "[6, 1, 1]x[128, 1, 1]": 238,
+     "[12, 1, 1]x[128, 1, 1]": 172,
+     "[128, 1, 1]x[128, 1, 1]": 45,
+     "[512, 1, 1]x[128, 1, 1]": 40
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperetopkDecodeTopK_object_at__ptrf32gmemalign16_ptri32gmem_ptri32gmem___ptri3...",
+    "launches_per_step": 13.0,
+    "exclusive_ms_per_step": 0.0988,
+    "duration_us": {
+     "n": 65,
+     "min": 2.0,
+     "p10": 2.2,
+     "p50": 9.8,
+     "p90": 14.2,
+     "max": 16.0
+    },
+    "grids": {
+     "[6, 1, 1]x[1024, 1, 1]": 324,
+     "[10, 6, 1]x[1024, 1, 1]": 108,
+     "[5, 6, 1]x[1024, 1, 1]": 36,
+     "[20, 6, 1]x[1024, 1, 1]": 36
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperequantizeIndexerQuery_object_at__ptrbf16gmem_ptri64gmem_ptrf32gmem_ptrbf16...",
+    "launches_per_step": 7.0,
+    "exclusive_ms_per_step": 0.0809,
+    "duration_us": {
+     "n": 35,
+     "min": 6.8,
+     "p10": 6.8,
+     "p50": 7.1,
+     "p90": 19.1,
+     "max": 19.3
+    },
+    "grids": {
+     "[24, 1, 1]x[256, 1, 1]": 136,
+     "[48, 1, 1]x[256, 1, 1]": 104,
+     "[1048, 1, 1]x[256, 1, 1]": 20,
+     "[560, 1, 1]x[256, 1, 1]": 20
+    }
+   },
+   {
+    "kernel": "_fused_save_compress_norm_kernel",
+    "launches_per_step": 5.0,
+    "exclusive_ms_per_step": 0.063,
+    "duration_us": {
+     "n": 25,
+     "min": 3.4,
+     "p10": 3.4,
+     "p50": 12.3,
+     "p90": 47.5,
+     "max": 48.6
+    },
+    "grids": {
+     "[4, 1, 1]x[128, 1, 1]": 51,
+     "[8, 1, 1]x[128, 1, 1]": 39,
+     "[6, 1, 1]x[128, 1, 1]": 17,
+     "[12, 1, 1]x[128, 1, 1]": 13
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperemqa_logitsMqaLogits_object_at____ptrf32gmem_ptrf32gmem_______________S333...",
+    "launches_per_step": 4.0,
+    "exclusive_ms_per_step": 0.0546,
+    "duration_us": {
+     "n": 20,
+     "min": 13.5,
+     "p10": 13.5,
+     "p50": 13.6,
+     "p90": 13.9,
+     "max": 14.0
+    },
+    "grids": {
+     "[496, 1, 1]x[256, 1, 1]": 144,
+     "[248, 2, 1]x[256, 1, 1]": 16
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperequantizeCompressedRecord_object_at__ptrbf16gmem_ptri64gmem_ptri64gmemalig...",
+    "launches_per_step": 5.0,
+    "exclusive_ms_per_step": 0.027,
+    "duration_us": {
+     "n": 25,
+     "min": 5.2,
+     "p10": 5.9,
+     "p50": 6.3,
+     "p90": 7.0,
+     "max": 7.2
+    },
+    "grids": {
+     "[1, 1, 1]x[256, 1, 1]": 68,
+     "[2, 1, 1]x[256, 1, 1]": 52,
+     "[128, 1, 1]x[256, 1, 1]": 16,
+     "[66, 1, 1]x[256, 1, 1]": 16
+    }
+   },
+   {
+    "kernel": "_token_request_mapping_kernel",
+    "launches_per_step": 3.0,
+    "exclusive_ms_per_step": 0.0076,
+    "duration_us": {
+     "n": 15,
+     "min": 2.5,
+     "p10": 2.5,
+     "p50": 2.5,
+     "p90": 2.6,
+     "max": 2.6
+    },
+    "grids": {
+     "[1, 1, 1]x[128, 1, 1]": 430,
+     "[2, 1, 1]x[128, 1, 1]": 10,
+     "[3, 1, 1]x[128, 1, 1]": 6,
+     "[4, 1, 1]x[128, 1, 1]": 4
+    }
+   }
+  ],
+  "target graph | dense linears (Marlin MXFP8)": [
+   {
+    "kernel": "void marlin::Marlin<1125899906909960l, 2814749767172868l, 1125899906909960l, 2814749767106568l, 256, 1, 8, 8, true, 4, 2, false>(int4 const*, int4 ...",
+    "launches_per_step": 97.8,
+    "exclusive_ms_per_step": 1.3928,
+    "duration_us": {
+     "n": 489,
+     "min": 11.2,
+     "p10": 12.2,
+     "p50": 17.4,
+     "p90": 18.3,
+     "max": 45.2
+    },
+    "grids": {
+     "[124, 1, 1]x[256, 1, 1]": 2900
+    }
+   },
+   {
+    "kernel": "void marlin::Marlin<1125899906909960l, 2814749767172868l, 1125899906909960l, 2814749767106568l, 128, 1, 4, 8, true, 4, 2, false>(int4 const*, int4 ...",
+    "launches_per_step": 60.4,
+    "exclusive_ms_per_step": 0.7179,
+    "duration_us": {
+     "n": 302,
+     "min": 19.1,
+     "p10": 20.9,
+     "p50": 21.3,
+     "p90": 22.2,
+     "max": 24.6
+    },
+    "grids": {
+     "[124, 1, 1]x[128, 1, 1]": 1801
+    }
+   }
+  ],
+  "target graph | BF16 GEMM (cuBLAS/CUTLASS: wo_a, heads, router)": [
+   {
+    "kernel": "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x5_tn",
+    "launches_per_step": 30.2,
+    "exclusive_ms_per_step": 0.7466,
+    "duration_us": {
+     "n": 151,
+     "min": 24.0,
+     "p10": 24.3,
+     "p50": 24.7,
+     "p90": 25.2,
+     "max": 25.7
+    },
+    "grids": {
+     "[16, 1, 4]x[128, 1, 1]": 1320,
+     "[2, 9, 1]x[128, 1, 1]": 20,
+     "[16, 3, 4]x[128, 1, 1]": 20,
+     "[2, 5, 1]x[128, 1, 1]": 5
+    }
+   },
+   {
+    "kernel": "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_bf16_64x64_64x6_tn_align8>(cutlass_80_tensorop_s16816gemm_bf16_64x64_64x6_tn_align8::Params)",
+    "launches_per_step": 28.0,
+    "exclusive_ms_per_step": 0.1076,
+    "duration_us": {
+     "n": 140,
+     "min": 7.9,
+     "p10": 9.2,
+     "p50": 9.7,
+     "p90": 10.0,
+     "max": 11.6
+    },
+    "grids": {
+     "[4, 1, 16]x[128, 1, 1]": 540,
+     "[4, 2, 16]x[128, 1, 1]": 420,
+     "[8, 2, 5]x[128, 1, 1]": 90,
+     "[12, 1, 8]x[128, 1, 1]": 75
+    }
+   },
+   {
+    "kernel": "void cublasLt::splitKreduce_kernel<32, 16, int, float, float, float, float, false, float, float, float, true, false, false, false>(cublasLt::cublas...",
+    "launches_per_step": 32.4,
+    "exclusive_ms_per_step": 0.048,
+    "duration_us": {
+     "n": 162,
+     "min": 2.2,
+     "p10": 2.3,
+     "p50": 2.4,
+     "p90": 6.0,
+     "max": 7.2
+    },
+    "grids": {
+     "[7, 1, 1]x[32, 16, 1]": 570,
+     "[9, 1, 1]x[32, 16, 1]": 240,
+     "[10, 1, 1]x[32, 16, 1]": 210,
+     "[8, 1, 1]x[32, 16, 1]": 180
+    }
+   },
+   {
+    "kernel": "void cutlass::Kernel2<cutlass_80_wmma_tensorop_s161616gemm_bf16_32x32_128x1_tn_align2>(cutlass_80_wmma_tensorop_s161616gemm_bf16_32x32_128x1_tn_ali...",
+    "launches_per_step": 4.4,
+    "exclusive_ms_per_step": 0.0281,
+    "duration_us": {
+     "n": 22,
+     "min": 14.2,
+     "p10": 14.3,
+     "p50": 14.8,
+     "p90": 14.9,
+     "max": 15.2
+    },
+    "grids": {
+     "[8, 1, 27]x[128, 1, 1]": 210,
+     "[8, 2, 27]x[128, 1, 1]": 30
+    }
+   },
+   {
+    "kernel": "void cublasLt::splitKreduce_kernel<32, 16, int, float, __nv_bfloat16, float, __nv_bfloat16, false, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, tru...",
+    "launches_per_step": 8.4,
+    "exclusive_ms_per_step": 0.0128,
+    "duration_us": {
+     "n": 42,
+     "min": 2.9,
+     "p10": 3.0,
+     "p50": 4.4,
+     "p90": 4.8,
+     "max": 5.4
+    },
+    "grids": {
+     "[1, 1, 1]x[32, 16, 1]": 240,
+     "[4, 1, 1]x[32, 16, 1]": 120,
+     "[1, 9, 1]x[32, 16, 1]": 25,
+     "[1, 17, 1]x[32, 16, 1]": 25
+    }
+   },
+   {
+    "kernel": "ampere_s16816gemm_bf16_64x64_ldg8_stages_64x5_tn",
+    "launches_per_step": 6.2,
+    "exclusive_ms_per_step": 0.0127,
+    "duration_us": {
+     "n": 31,
+     "min": 5.1,
+     "p10": 5.2,
+     "p50": 6.1,
+     "p90": 8.8,
+     "max": 9.1
+    },
+    "grids": {
+     "[1, 1, 27]x[128, 1, 1]": 240,
+     "[2, 1, 27]x[128, 1, 1]": 120
+    }
+   },
+   {
+    "kernel": "ampere_s16816gemm_bf16_64x64_ldg8_stages_64x6_tn",
+    "launches_per_step": 2.2,
+    "exclusive_ms_per_step": 0.0045,
+    "duration_us": {
+     "n": 11,
+     "min": 3.7,
+     "p10": 3.7,
+     "p50": 3.9,
+     "p90": 3.9,
+     "max": 3.9
+    },
+    "grids": {
+     "[2, 1, 8]x[128, 1, 1]": 120
+    }
+   }
+  ],
+  "target graph | all-reduce, PCIe Lamport (Ampere two-shot)": [
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeampereall_reduceTwoShotAllReducePostCollapse_object_at_________________cutlassc...",
+    "launches_per_step": 59.4,
+    "exclusive_ms_per_step": 0.7062,
+    "duration_us": {
+     "n": 297,
+     "min": 9.9,
+     "p10": 10.5,
+     "p50": 11.6,
+     "p90": 13.5,
+     "max": 21.1
+    },
+    "grids": {
+     "[6, 1, 1]x[640, 1, 1]": 1309,
+     "[12, 1, 1]x[640, 1, 1]": 1001,
+     "[5, 1, 1]x[640, 1, 1]": 85,
+     "[10, 1, 1]x[640, 1, 1]": 70
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeampereall_gatherAllGatherRows_object_at________0",
+    "launches_per_step": 2.0,
+    "exclusive_ms_per_step": 0.0207,
+    "duration_us": {
+     "n": 10,
+     "min": 4.9,
+     "p10": 6.3,
+     "p50": 12.9,
+     "p90": 15.7,
+     "max": 15.7
+    },
+    "grids": {
+     "[6, 1, 1]x[128, 1, 1]": 104,
+     "[6, 1, 1]x[512, 1, 1]": 51,
+     "[12, 1, 1]x[512, 1, 1]": 39,
+     "[6, 1, 1]x[384, 1, 1]": 34
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeampereall_reduceTwoShotAllReduce_object_at________0",
+    "launches_per_step": 2.0,
+    "exclusive_ms_per_step": 0.0185,
+    "duration_us": {
+     "n": 10,
+     "min": 8.3,
+     "p10": 8.4,
+     "p50": 8.9,
+     "p90": 11.9,
+     "max": 11.9
+    },
+    "grids": {
+     "[6, 1, 1]x[640, 1, 1]": 68,
+     "[12, 1, 1]x[640, 1, 1]": 52,
+     "[5, 1, 1]x[640, 1, 1]": 34,
+     "[10, 1, 1]x[640, 1, 1]": 28
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperemhcPostCollapse_object_at_____________cutlasscutecorestructobjectat_0",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0018,
+    "duration_us": {
+     "n": 5,
+     "min": 3.5,
+     "p10": 3.5,
+     "p50": 3.6,
+     "p90": 3.6,
+     "max": 3.6
+    },
+    "grids": {
+     "[140, 1, 1]x[640, 1, 1]": 160,
+     "[6, 1, 1]x[640, 1, 1]": 51,
+     "[134, 1, 1]x[640, 1, 1]": 40,
+     "[12, 1, 1]x[640, 1, 1]": 39
+    }
+   }
+  ],
+  "eager | PyTorch elementwise, index, reduce": [
+   {
+    "kernel": "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambd...",
+    "launches_per_step": 38.8,
+    "exclusive_ms_per_step": 0.6606,
+    "duration_us": {
+     "n": 194,
+     "min": 6.7,
+     "p10": 6.8,
+     "p50": 17.2,
+     "p90": 17.8,
+     "max": 99.8
+    },
+    "grids": {
+     "[48, 1, 1]x[128, 1, 1]": 680,
+     "[96, 1, 1]x[128, 1, 1]": 520,
+     "[8192, 1, 1]x[128, 1, 1]": 80,
+     "[2096, 1, 1]x[128, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::BFloat16>, std::array<char*, 3ul>, false>(int, at::native::CUDAF...",
+    "launches_per_step": 43.4,
+    "exclusive_ms_per_step": 0.4026,
+    "duration_us": {
+     "n": 217,
+     "min": 4.5,
+     "p10": 4.8,
+     "p50": 8.9,
+     "p90": 13.7,
+     "max": 14.2
+    },
+    "grids": {
+     "[30, 1, 1]x[128, 1, 1]": 867,
+     "[60, 1, 1]x[128, 1, 1]": 663,
+     "[5120, 1, 1]x[128, 1, 1]": 108,
+     "[2620, 1, 1]x[128, 1, 1]": 108
+    }
+   },
+   {
+    "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::compare_scalar_kernel<long>(at::TensorIteratorBase&, at::native::(anonymous namespace...",
+    "launches_per_step": 17.0,
+    "exclusive_ms_per_step": 0.0398,
+    "duration_us": {
+     "n": 85,
+     "min": 2.0,
+     "p10": 2.1,
+     "p50": 2.3,
+     "p90": 2.5,
+     "max": 2.6
+    },
+    "grids": {
+     "[1, 1, 1]x[128, 1, 1]": 530
+    }
+   },
+   {
+    "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1ul>, false>(int, at::native::FillFunctor<int>, s...",
+    "launches_per_step": 17.0,
+    "exclusive_ms_per_step": 0.035,
+    "duration_us": {
+     "n": 85,
+     "min": 1.8,
+     "p10": 1.8,
+     "p50": 2.0,
+     "p90": 2.6,
+     "max": 2.8
+    },
+    "grids": {
+     "[1, 1, 1]x[128, 1, 1]": 282,
+     "[64, 1, 1]x[128, 1, 1]": 25,
+     "[128, 1, 1]x[128, 1, 1]": 20,
+     "[256, 1, 1]x[128, 1, 1]": 15
+    }
+   },
+   {
+    "kernel": "void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<int>, std::array<char*, 1ul>, false>(int, at::native::FillFunctor<int>, s...",
+    "launches_per_step": 17.0,
+    "exclusive_ms_per_step": 0.0334,
+    "duration_us": {
+     "n": 85,
+     "min": 1.9,
+     "p10": 1.9,
+     "p50": 2.0,
+     "p90": 2.0,
+     "max": 2.0
+    },
+    "grids": {
+     "[1, 1, 1]x[128, 1, 1]": 238
+    }
+   },
+   {
+    "kernel": "void at::native::sbtopk::gatherTopK<float, unsigned int, 2, false>(at::cuda::detail::TensorInfo<float const, unsigned int>, unsigned int, unsigned ...",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0313,
+    "duration_us": {
+     "n": 5,
+     "min": 28.4,
+     "p10": 28.4,
+     "p50": 31.8,
+     "p90": 32.7,
+     "max": 32.7
+    },
+    "grids": {
+     "[128, 1, 1]x[1024, 1, 1]": 3,
+     "[128, 1, 1]x[608, 1, 1]": 1,
+     "[256, 1, 1]x[672, 1, 1]": 1,
+     "[256, 1, 1]x[736, 1, 1]": 1
+    }
+   },
+   {
+    "kernel": "void at::native::vectorized_gather_kernel<16, long>(char*, char*, long*, int, long, long, long, long, bool)",
+    "launches_per_step": 6.2,
+    "exclusive_ms_per_step": 0.0302,
+    "duration_us": {
+     "n": 31,
+     "min": 2.4,
+     "p10": 2.4,
+     "p50": 2.7,
+     "p90": 11.6,
+     "max": 12.5
+    },
+    "grids": {
+     "[6, 3, 1]x[256, 1, 1]": 17,
+     "[5, 3, 1]x[256, 1, 1]": 17,
+     "[10, 3, 1]x[256, 1, 1]": 14,
+     "[12, 3, 1]x[256, 1, 1]": 13
+    }
+   },
+   {
+    "kernel": "void at::native::radixSortKVInPlace<2, -1, 32, 32, float, long, unsigned int>(at::cuda::detail::TensorInfo<float, unsigned int>, unsigned int, unsi...",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0262,
+    "duration_us": {
+     "n": 5,
+     "min": 25.9,
+     "p10": 25.9,
+     "p50": 26.3,
+     "p90": 26.4,
+     "max": 26.4
+    },
+    "grids": {
+     "[256, 1, 1]x[32, 1, 1]": 4,
+     "[128, 1, 1]x[32, 1, 1]": 3,
+     "[253, 1, 1]x[32, 1, 1]": 1
+    }
+   },
+   {
+    "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<int>, std::array<char*, 3ul>, false>(int, at::native::CUDAFunctor_add...",
+    "launches_per_step": 7.0,
+    "exclusive_ms_per_step": 0.0152,
+    "duration_us": {
+     "n": 35,
+     "min": 2.0,
+     "p10": 2.0,
+     "p50": 2.1,
+     "p90": 2.3,
+     "max": 2.3
+    },
+    "grids": {
+     "[1, 1, 1]x[128, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFunctor<int, int, int, at::native::binary_internal::div_floor_kernel_cuda(at::T...",
+    "launches_per_step": 6.0,
+    "exclusive_ms_per_step": 0.0142,
+    "duration_us": {
+     "n": 30,
+     "min": 2.2,
+     "p10": 2.2,
+     "p50": 2.4,
+     "p90": 2.5,
+     "max": 2.6
+    },
+    "grids": {
+     "[1, 1, 1]x[128, 1, 1]": 120
+    }
+   },
+   {
+    "kernel": "void at::native::index_elementwise_kernel<128, 4, at::native::index_copy_kernel_impl<at::native::OpaqueType<2> >(at::TensorIterator&, long, long, l...",
+    "launches_per_step": 0.8,
+    "exclusive_ms_per_step": 0.0117,
+    "duration_us": {
+     "n": 4,
+     "min": 10.2,
+     "p10": 10.2,
+     "p50": 10.4,
+     "p90": 27.5,
+     "max": 27.5
+    },
+    "grids": {
+     "[2620, 1, 1]x[128, 1, 1]": 12,
+     "[1400, 1, 1]x[128, 1, 1]": 12,
+     "[10480, 1, 1]x[128, 1, 1]": 4,
+     "[5600, 1, 1]x[128, 1, 1]": 4
+    }
+   },
+   {
+    "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<int, int, bool, at::native::(anonymous namespace)::CompareEqFunctor<int...",
+    "launches_per_step": 5.0,
+    "exclusive_ms_per_step": 0.0114,
+    "duration_us": {
+     "n": 25,
+     "min": 2.0,
+     "p10": 2.0,
+     "p50": 2.3,
+     "p90": 2.6,
+     "max": 2.6
+    },
+    "grids": {
+     "[1, 1, 1]x[128, 1, 1]": 140
+    }
+   }
+  ],
+  "target graph | hot MoE (Marlin MXFP4)": [
+   {
+    "kernel": "void marlin_moe_wna16::Marlin<1125899906909960l, 562949953487106l, 1125899906909960l, 2814749767106568l, 128, 1, 8, 4, true, 4, 2, false>(int4 cons...",
+    "launches_per_step": 14.8,
+    "exclusive_ms_per_step": 0.6578,
+    "duration_us": {
+     "n": 74,
+     "min": 16.2,
+     "p10": 18.4,
+     "p50": 36.3,
+     "p90": 72.6,
+     "max": 130.4
+    },
+    "grids": {
+     "[496, 1, 1]x[128, 1, 1]": 1060
+    }
+   },
+   {
+    "kernel": "void vllm::moe::moe_align_block_size_kernel<int>(int const*, int*, int*, int*, int*, int, int, int, int, unsigned long, int*, int, int, bool)",
+    "launches_per_step": 7.2,
+    "exclusive_ms_per_step": 0.0273,
+    "duration_us": {
+     "n": 36,
+     "min": 4.9,
+     "p10": 5.9,
+     "p50": 7.5,
+     "p90": 8.6,
+     "max": 9.2
+    },
+    "grids": {
+     "[2, 1, 1]x[1024, 1, 1]": 600
+    }
+   },
+   {
+    "kernel": "void vllm::moe::moe_sum_vec_kernel<c10::BFloat16, int, 6, true>(c10::BFloat16*, c10::BFloat16 const*, long, int, long, long, int const*, int const*...",
+    "launches_per_step": 6.4,
+    "exclusive_ms_per_step": 0.0265,
+    "duration_us": {
+     "n": 32,
+     "min": 3.2,
+     "p10": 3.5,
+     "p50": 4.1,
+     "p90": 5.0,
+     "max": 5.3
+    },
+    "grids": {
+     "[15, 1, 1]x[256, 1, 1]": 187,
+     "[30, 1, 1]x[256, 1, 1]": 143,
+     "[2560, 1, 1]x[256, 1, 1]": 28,
+     "[1310, 1, 1]x[256, 1, 1]": 28
+    }
+   },
+   {
+    "kernel": "_swiglu_limit_pad_aware_kernel",
+    "launches_per_step": 6.4,
+    "exclusive_ms_per_step": 0.0173,
+    "duration_us": {
+     "n": 32,
+     "min": 2.3,
+     "p10": 2.5,
+     "p50": 2.8,
+     "p90": 2.9,
+     "max": 3.0
+    },
+    "grids": {
+     "[36, 2, 1]x[128, 1, 1]": 187,
+     "[72, 2, 1]x[128, 1, 1]": 143,
+     "[256, 2, 1]x[128, 1, 1]": 110
+    }
+   },
+   {
+    "kernel": "void vllm::moe::count_and_sort_expert_tokens_kernel<int>(int const*, int*, int*, int*, unsigned long, int, int, int, bool, int*)",
+    "launches_per_step": 7.4,
+    "exclusive_ms_per_step": 0.0108,
+    "duration_us": {
+     "n": 37,
+     "min": 1.8,
+     "p10": 1.9,
+     "p50": 2.1,
+     "p90": 3.2,
+     "max": 3.9
+    },
+    "grids": {
+     "[1, 1, 1]x[256, 1, 1]": 480,
+     "[1, 13, 1]x[256, 1, 1]": 35,
+     "[1, 24, 1]x[256, 1, 1]": 28,
+     "[1, 4, 1]x[256, 1, 1]": 25
+    }
+   },
+   {
+    "kernel": "void vllm::moe::moe_sum_vec_kernel<c10::BFloat16, int, 6, false>(c10::BFloat16*, c10::BFloat16 const*, long, int, long, long, int const*, int const...",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0029,
+    "duration_us": {
+     "n": 5,
+     "min": 2.9,
+     "p10": 2.9,
+     "p50": 3.0,
+     "p90": 3.2,
+     "max": 3.2
+    },
+    "grids": {
+     "[15, 1, 1]x[256, 1, 1]": 17,
+     "[30, 1, 1]x[256, 1, 1]": 13,
+     "[655, 1, 1]x[256, 1, 1]": 4,
+     "[350, 1, 1]x[256, 1, 1]": 4
+    }
+   }
+  ],
+  "target graph | mHC": [
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperemhcCoefficientsMma_object_at____________________cutlasscutecorestructobje...",
+    "launches_per_step": 60.4,
+    "exclusive_ms_per_step": 0.4377,
+    "duration_us": {
+     "n": 302,
+     "min": 13.6,
+     "p10": 14.5,
+     "p50": 15.7,
+     "p90": 16.4,
+     "max": 18.5
+    },
+    "grids": {
+     "[16, 1, 1]x[256, 1, 1]": 2810
+    }
+   },
+   {
+    "kernel": "mhc_post_tilelang_kernel",
+    "launches_per_step": 2.0,
+    "exclusive_ms_per_step": 0.0118,
+    "duration_us": {
+     "n": 10,
+     "min": 5.8,
+     "p10": 5.9,
+     "p50": 5.9,
+     "p90": 6.0,
+     "max": 6.0
+    },
+    "grids": {
+     "[262, 1, 1]x[128, 1, 1]": 164,
+     "[1024, 1, 1]x[128, 1, 1]": 160,
+     "[524, 1, 1]x[128, 1, 1]": 160,
+     "[6, 1, 1]x[128, 1, 1]": 51
+    }
+   }
+  ],
+  "eager | memcpy / memset": [
+   {
+    "kernel": "Memcpy DtoD (Device -> Device)",
+    "launches_per_step": 40.2,
+    "exclusive_ms_per_step": 0.3243,
+    "duration_us": {
+     "n": 201,
+     "min": 1.9,
+     "p10": 6.8,
+     "p50": 8.0,
+     "p90": 10.3,
+     "max": 11.9
+    },
+    "grids": {
+     "NonexNone": 718
+    }
+   },
+   {
+    "kernel": "Memcpy HtoD (Pinned -> Device)",
+    "launches_per_step": 11.6,
+    "exclusive_ms_per_step": 0.2358,
+    "duration_us": {
+     "n": 58,
+     "min": 1.1,
+     "p10": 2.0,
+     "p50": 4.3,
+     "p90": 108.2,
+     "max": 121.9
+    },
+    "grids": {
+     "NonexNone": 440
+    }
+   },
+   {
+    "kernel": "Memcpy DtoH (Device -> Pinned)",
+    "launches_per_step": 6.8,
+    "exclusive_ms_per_step": 0.0155,
+    "duration_us": {
+     "n": 34,
+     "min": 1.5,
+     "p10": 1.5,
+     "p50": 1.8,
+     "p90": 5.2,
+     "max": 5.7
+    },
+    "grids": {
+     "NonexNone": 242
+    }
+   },
+   {
+    "kernel": "Memset (Device)",
+    "launches_per_step": 1.8,
+    "exclusive_ms_per_step": 0.0027,
+    "duration_us": {
+     "n": 9,
+     "min": 1.2,
+     "p10": 1.2,
+     "p50": 1.5,
+     "p90": 2.1,
+     "max": 2.1
+    },
+    "grids": {
+     "NonexNone": 83
+    }
+   },
+   {
+    "kernel": "Memcpy HtoD (Pageable -> Device)",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0012,
+    "duration_us": {
+     "n": 5,
+     "min": 1.0,
+     "p10": 1.0,
+     "p50": 1.2,
+     "p90": 1.5,
+     "max": 1.5
+    },
+    "grids": {
+     "NonexNone": 10
+    }
+   }
+  ],
+  "drafter graph | BF16 GEMM (cuBLAS/CUTLASS: wo_a, heads, router)": [
+   {
+    "kernel": "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x6_tn",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.3217,
+    "duration_us": {
+     "n": 5,
+     "min": 320.8,
+     "p10": 320.8,
+     "p50": 321.9,
+     "p90": 322.1,
+     "max": 322.1
+    },
+    "grids": {
+     "[1010, 1, 2]x[128, 1, 1]": 17,
+     "[2, 16, 1]x[128, 1, 1]": 16,
+     "[2, 11, 1]x[128, 1, 1]": 4
+    }
+   },
+   {
+    "kernel": "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_64x1_tn_align8>(cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_64x...",
+    "launches_per_step": 5.0,
+    "exclusive_ms_per_step": 0.1742,
+    "duration_us": {
+     "n": 25,
+     "min": 34.1,
+     "p10": 34.4,
+     "p50": 34.8,
+     "p90": 35.8,
+     "max": 36.1
+    },
+    "grids": {
+     "[8, 1010, 1]x[32, 1, 1]": 200
+    }
+   },
+   {
+    "kernel": "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x5_tn",
+    "launches_per_step": 3.4,
+    "exclusive_ms_per_step": 0.0824,
+    "duration_us": {
+     "n": 17,
+     "min": 23.6,
+     "p10": 23.9,
+     "p50": 24.2,
+     "p90": 25.1,
+     "max": 25.5
+    },
+    "grids": {
+     "[16, 1, 4]x[128, 1, 1]": 1320,
+     "[2, 9, 1]x[128, 1, 1]": 20,
+     "[16, 3, 4]x[128, 1, 1]": 20,
+     "[2, 5, 1]x[128, 1, 1]": 5
+    }
+   },
+   {
+    "kernel": "ampere_s16816gemm_bf16_64x64_ldg8_stages_64x5_tn",
+    "launches_per_step": 3.2,
+    "exclusive_ms_per_step": 0.0093,
+    "duration_us": {
+     "n": 16,
+     "min": 6.7,
+     "p10": 6.8,
+     "p50": 7.6,
+     "p90": 8.9,
+     "max": 9.0
+    },
+    "grids": {
+     "[1, 1, 27]x[128, 1, 1]": 240,
+     "[2, 1, 27]x[128, 1, 1]": 120
+    }
+   },
+   {
+    "kernel": "void cublasLt::splitKreduce_kernel<32, 16, int, float, float, float, float, false, float, float, float, true, false, false, false>(cublasLt::cublas...",
+    "launches_per_step": 3.2,
+    "exclusive_ms_per_step": 0.005,
+    "duration_us": {
+     "n": 16,
+     "min": 2.8,
+     "p10": 3.0,
+     "p50": 3.1,
+     "p90": 3.3,
+     "max": 3.9
+    },
+    "grids": {
+     "[7, 1, 1]x[32, 16, 1]": 570,
+     "[9, 1, 1]x[32, 16, 1]": 240,
+     "[10, 1, 1]x[32, 16, 1]": 210,
+     "[8, 1, 1]x[32, 16, 1]": 180
+    }
+   }
+  ],
+  "target graph | attention: sparse MLA + q-norm/RoPE/KV quant insert": [
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperesparse_mlaSparseMlaPartial_object_at__ptrbf16gmemalign16_ptrf32gmemalign1...",
+    "launches_per_step": 30.2,
+    "exclusive_ms_per_step": 0.315,
+    "duration_us": {
+     "n": 151,
+     "min": 10.3,
+     "p10": 10.3,
+     "p50": 10.4,
+     "p90": 10.5,
+     "max": 10.9
+    },
+    "grids": {
+     "[10, 6, 2]x[256, 1, 1]": 874,
+     "[5, 12, 2]x[256, 1, 1]": 646,
+     "[1, 512, 2]x[256, 1, 1]": 100,
+     "[1, 128, 2]x[256, 1, 1]": 100
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperesparse_mlaSparseMlaMerge_object_at__ptrf32gmemalign16_ptrf32gmemalign8_pt...",
+    "launches_per_step": 30.2,
+    "exclusive_ms_per_step": 0.1733,
+    "duration_us": {
+     "n": 151,
+     "min": 5.6,
+     "p10": 5.7,
+     "p50": 5.7,
+     "p90": 5.8,
+     "max": 5.8
+    },
+    "grids": {
+     "[6, 32, 1]x[128, 1, 1]": 920,
+     "[12, 32, 1]x[128, 1, 1]": 680,
+     "[5, 32, 1]x[128, 1, 1]": 51,
+     "[10, 32, 1]x[128, 1, 1]": 42
+    }
+   },
+   {
+    "kernel": "void vllm::deepseek_v4_fused_ops::fusedDeepseekV4QNormRopeKVRopeQuantInsertKernel<c10::BFloat16, 32, false, false>(c10::BFloat16 const*, c10::BFloa...",
+    "launches_per_step": 30.2,
+    "exclusive_ms_per_step": 0.1706,
+    "duration_us": {
+     "n": 151,
+     "min": 5.3,
+     "p10": 5.4,
+     "p50": 5.6,
+     "p90": 5.9,
+     "max": 6.6
+    },
+    "grids": {
+     "[25, 1, 1]x[256, 1, 1]": 680,
+     "[50, 1, 1]x[256, 1, 1]": 520,
+     "[1081, 1, 1]x[256, 1, 1]": 80,
+     "[2162, 1, 1]x[256, 1, 1]": 80
+    }
+   }
+  ],
+  "eager | other": [
+   {
+    "kernel": "Kernel",
+    "launches_per_step": 58.2,
+    "exclusive_ms_per_step": 0.2416,
+    "duration_us": {
+     "n": 291,
+     "min": 2.0,
+     "p10": 2.0,
+     "p50": 3.5,
+     "p90": 7.0,
+     "max": 7.6
+    },
+    "grids": {
+     "[6, 2, 1]x[256, 1, 1]": 680,
+     "[12, 2, 1]x[256, 1, 1]": 520,
+     "[1, 1, 1]x[128, 1, 1]": 219,
+     "[1024, 2, 1]x[256, 1, 1]": 84
+    }
+   },
+   {
+    "kernel": "_zero_kv_blocks_kernel",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0377,
+    "duration_us": {
+     "n": 5,
+     "min": 26.5,
+     "p10": 26.5,
+     "p50": 41.3,
+     "p90": 42.9,
+     "max": 42.9
+    },
+    "grids": {
+     "[8, 15, 9]x[128, 1, 1]": 5,
+     "[132, 15, 9]x[128, 1, 1]": 3,
+     "[140, 15, 9]x[128, 1, 1]": 2,
+     "[264, 15, 9]x[128, 1, 1]": 2
+    }
+   },
+   {
+    "kernel": "void vllm::cp_gather_indexer_k_quant_cache_kernel<32>(char const*, char*, char*, int const*, int const*, int, long, long, long, long, long, int, in...",
+    "launches_per_step": 7.0,
+    "exclusive_ms_per_step": 0.0342,
+    "duration_us": {
+     "n": 35,
+     "min": 4.5,
+     "p10": 4.6,
+     "p50": 4.9,
+     "p90": 5.2,
+     "max": 5.3
+    },
+    "grids": {
+     "[148, 1, 1]x[8, 32, 1]": 5,
+     "[320, 1, 1]x[8, 32, 1]": 5,
+     "[352, 1, 1]x[8, 32, 1]": 5,
+     "[384, 1, 1]x[8, 32, 1]": 5
+    }
+   },
+   {
+    "kernel": "_hc_expand_kernel",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.027,
+    "duration_us": {
+     "n": 5,
+     "min": 16.6,
+     "p10": 16.6,
+     "p50": 29.5,
+     "p90": 30.1,
+     "max": 30.1
+    },
+    "grids": {
+     "[30, 1, 1]x[128, 1, 1]": 17,
+     "[60, 1, 1]x[128, 1, 1]": 13,
+     "[5120, 1, 1]x[128, 1, 1]": 4,
+     "[2620, 1, 1]x[128, 1, 1]": 4
+    }
+   },
+   {
+    "kernel": "_prepare_dflash_inputs_kernel",
+    "launches_per_step": 3.6,
+    "exclusive_ms_per_step": 0.0222,
+    "duration_us": {
+     "n": 18,
+     "min": 5.9,
+     "p10": 5.9,
+     "p50": 6.3,
+     "p90": 7.6,
+     "max": 7.7
+    },
+    "grids": {
+     "[33, 1, 1]x[128, 1, 1]": 51,
+     "[34, 1, 1]x[128, 1, 1]": 39,
+     "[35, 5, 1]x[128, 1, 1]": 27,
+     "[34, 5, 1]x[128, 1, 1]": 3
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperequantizeIndexKey_object_at__ptrbf16gmem_ptri64gmem_ptri64gmemalign4_ptrbf...",
+    "launches_per_step": 5.0,
+    "exclusive_ms_per_step": 0.0208,
+    "duration_us": {
+     "n": 25,
+     "min": 3.6,
+     "p10": 3.6,
+     "p50": 4.2,
+     "p90": 4.5,
+     "max": 4.6
+    },
+    "grids": {
+     "[1, 1, 1]x[256, 1, 1]": 68,
+     "[2, 1, 1]x[256, 1, 1]": 52,
+     "[128, 1, 1]x[256, 1, 1]": 16,
+     "[66, 1, 1]x[256, 1, 1]": 16
+    }
+   },
+   {
+    "kernel": "_candidate_flags_kernel",
+    "launches_per_step": 3.0,
+    "exclusive_ms_per_step": 0.0137,
+    "duration_us": {
+     "n": 15,
+     "min": 4.5,
+     "p10": 4.5,
+     "p50": 4.6,
+     "p90": 4.7,
+     "max": 4.8
+    },
+    "grids": {
+     "[128, 1, 1]x[128, 1, 1]": 20,
+     "[256, 1, 1]x[128, 1, 1]": 16,
+     "[253, 1, 1]x[128, 1, 1]": 4
+    }
+   },
+   {
+    "kernel": "_mask_candidates_kernel",
+    "launches_per_step": 3.0,
+    "exclusive_ms_per_step": 0.0132,
+    "duration_us": {
+     "n": 15,
+     "min": 4.1,
+     "p10": 4.1,
+     "p50": 4.5,
+     "p90": 4.5,
+     "max": 4.5
+    },
+    "grids": {
+     "[256, 6, 1]x[128, 1, 1]": 8,
+     "[256, 7, 1]x[128, 1, 1]": 8,
+     "[128, 8, 1]x[128, 1, 1]": 8,
+     "[128, 9, 1]x[128, 1, 1]": 8
+    }
+   },
+   {
+    "kernel": "_hash_ids_kernel",
+    "launches_per_step": 2.0,
+    "exclusive_ms_per_step": 0.0126,
+    "duration_us": {
+     "n": 10,
+     "min": 5.9,
+     "p10": 6.0,
+     "p50": 6.4,
+     "p90": 6.6,
+     "max": 6.6
+    },
+    "grids": {
+     "[1, 2, 1]x[128, 1, 1]": 30,
+     "[32, 2, 1]x[128, 1, 1]": 7,
+     "[16, 2, 1]x[128, 1, 1]": 6,
+     "[17, 2, 1]x[128, 1, 1]": 5
+    }
+   },
+   {
+    "kernel": "_apply_write_kernel",
+    "launches_per_step": 1.6,
+    "exclusive_ms_per_step": 0.0118,
+    "duration_us": {
+     "n": 8,
+     "min": 4.9,
+     "p10": 4.9,
+     "p50": 7.5,
+     "p90": 12.2,
+     "max": 12.2
+    },
+    "grids": {
+     "[8, 1, 1]x[128, 1, 1]": 5,
+     "[1, 1, 1]x[128, 1, 1]": 4,
+     "[9, 1, 1]x[128, 1, 1]": 4,
+     "[18, 1, 1]x[128, 1, 1]": 3
+    }
+   },
+   {
+    "kernel": "_compute_local_logits_stats_kernel",
+    "launches_per_step": 1.2,
+    "exclusive_ms_per_step": 0.0115,
+    "duration_us": {
+     "n": 6,
+     "min": 9.3,
+     "p10": 9.3,
+     "p50": 9.5,
+     "p90": 10.1,
+     "max": 10.1
+    },
+    "grids": {
+     "[6, 16, 1]x[128, 1, 1]": 17,
+     "[12, 16, 1]x[128, 1, 1]": 13,
+     "[8, 16, 1]x[128, 1, 1]": 5,
+     "[13, 16, 1]x[128, 1, 1]": 4
+    }
+   },
+   {
+    "kernel": "_temperature_kernel",
+    "launches_per_step": 1.2,
+    "exclusive_ms_per_step": 0.0112,
+    "duration_us": {
+     "n": 6,
+     "min": 8.7,
+     "p10": 8.7,
+     "p50": 9.2,
+     "p90": 10.3,
+     "max": 10.3
+    },
+    "grids": {
+     "[6, 16, 1]x[128, 1, 1]": 17,
+     "[12, 16, 1]x[128, 1, 1]": 13,
+     "[8, 16, 1]x[128, 1, 1]": 5,
+     "[13, 16, 1]x[128, 1, 1]": 4
+    }
+   }
+  ],
+  "drafter graph | hot MoE (Marlin MXFP4)": [
+   {
+    "kernel": "void marlin_moe_wna16::Marlin<1125899906909960l, 562949953487106l, 1125899906909960l, 2814749767106568l, 128, 1, 8, 4, true, 4, 2, false>(int4 cons...",
+    "launches_per_step": 6.4,
+    "exclusive_ms_per_step": 0.2318,
+    "duration_us": {
+     "n": 32,
+     "min": 21.7,
+     "p10": 23.0,
+     "p50": 39.2,
+     "p90": 47.6,
+     "max": 90.6
+    },
+    "grids": {
+     "[496, 1, 1]x[128, 1, 1]": 1060
+    }
+   },
+   {
+    "kernel": "void vllm::moe::topkGatingSoftplusSqrt<4, 128, 4, 16, 32, false, int, int, float>(float const*, bool const*, float*, int, int*, int*, int, int, int...",
+    "launches_per_step": 3.2,
+    "exclusive_ms_per_step": 0.0106,
+    "duration_us": {
+     "n": 16,
+     "min": 5.3,
+     "p10": 5.4,
+     "p50": 6.7,
+     "p90": 7.3,
+     "max": 9.4
+    },
+    "grids": {
+     "[2, 1, 1]x[32, 4, 1]": 51,
+     "[3, 1, 1]x[32, 4, 1]": 42,
+     "[4, 1, 1]x[32, 4, 1]": 27
+    }
+   },
+   {
+    "kernel": "void vllm::moe::moe_align_block_size_kernel<int>(int const*, int*, int*, int*, int*, int, int, int, int, unsigned long, int*, int, int, bool)",
+    "launches_per_step": 3.2,
+    "exclusive_ms_per_step": 0.0104,
+    "duration_us": {
+     "n": 16,
+     "min": 4.4,
+     "p10": 4.4,
+     "p50": 5.6,
+     "p90": 7.2,
+     "max": 7.3
+    },
+    "grids": {
+     "[2, 1, 1]x[1024, 1, 1]": 600
+    }
+   },
+   {
+    "kernel": "void vllm::moe::moe_sum_vec_dynamic_kernel<c10::BFloat16, int, false>(c10::BFloat16*, c10::BFloat16 const*, long, int, int, long, long, int const*,...",
+    "launches_per_step": 3.2,
+    "exclusive_ms_per_step": 0.0089,
+    "duration_us": {
+     "n": 16,
+     "min": 2.6,
+     "p10": 2.7,
+     "p50": 2.8,
+     "p90": 2.9,
+     "max": 3.3
+    },
+    "grids": {
+     "[13, 1, 1]x[256, 1, 1]": 51,
+     "[25, 1, 1]x[256, 1, 1]": 42,
+     "[38, 1, 1]x[256, 1, 1]": 27
+    }
+   },
+   {
+    "kernel": "void vllm::moe::count_and_sort_expert_tokens_kernel<int>(int const*, int*, int*, int*, unsigned long, int, int, int, bool, int*)",
+    "launches_per_step": 3.2,
+    "exclusive_ms_per_step": 0.005,
+    "duration_us": {
+     "n": 16,
+     "min": 1.8,
+     "p10": 1.9,
+     "p50": 2.0,
+     "p90": 2.2,
+     "max": 2.3
+    },
+    "grids": {
+     "[1, 1, 1]x[256, 1, 1]": 480,
+     "[1, 13, 1]x[256, 1, 1]": 35,
+     "[1, 24, 1]x[256, 1, 1]": 28,
+     "[1, 4, 1]x[256, 1, 1]": 25
+    }
+   }
+  ],
+  "eager | activation, RMSNorm": [
+   {
+    "kernel": "void vllm::act_and_mul_kernel<c10::BFloat16, __nv_bfloat162, &(c10::BFloat16 vllm::silu_kernel<c10::BFloat16>(c10::BFloat16 const&, float)), &(__nv...",
+    "launches_per_step": 34.8,
+    "exclusive_ms_per_step": 0.17,
+    "duration_us": {
+     "n": 174,
+     "min": 3.5,
+     "p10": 3.5,
+     "p50": 5.0,
+     "p90": 6.2,
+     "max": 8.5
+    },
+    "grids": {
+     "[6, 1, 1]x[144, 1, 1]": 680,
+     "[12, 1, 1]x[144, 1, 1]": 520,
+     "[1024, 1, 1]x[144, 1, 1]": 80,
+     "[262, 1, 1]x[144, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "void vllm::rms_norm_kernel<c10::BFloat16, 8, 2, true>(c10::BFloat16*, c10::BFloat16 const*, long, long, long, long, long, c10::BFloat16 const*, lon...",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0055,
+    "duration_us": {
+     "n": 5,
+     "min": 3.6,
+     "p10": 3.6,
+     "p50": 3.8,
+     "p90": 9.3,
+     "max": 9.3
+    },
+    "grids": {
+     "[6, 1, 1]x[64, 1, 1]": 51,
+     "[12, 1, 1]x[64, 1, 1]": 42,
+     "[6, 1, 1]x[640, 1, 1]": 34,
+     "[12, 1, 1]x[640, 1, 1]": 27
+    }
+   }
+  ],
+  "drafter graph | dense linears (Marlin MXFP8)": [
+   {
+    "kernel": "void marlin::Marlin<1125899906909960l, 2814749767172868l, 1125899906909960l, 2814749767106568l, 256, 1, 8, 8, true, 4, 2, false>(int4 const*, int4 ...",
+    "launches_per_step": 10.0,
+    "exclusive_ms_per_step": 0.1632,
+    "duration_us": {
+     "n": 50,
+     "min": 11.1,
+     "p10": 11.7,
+     "p50": 17.6,
+     "p90": 47.8,
+     "max": 49.4
+    },
+    "grids": {
+     "[124, 1, 1]x[256, 1, 1]": 2900
+    }
+   },
+   {
+    "kernel": "void marlin::Marlin<1125899906909960l, 2814749767172868l, 1125899906909960l, 2814749767106568l, 128, 1, 4, 8, true, 4, 2, false>(int4 const*, int4 ...",
+    "launches_per_step": 7.0,
+    "exclusive_ms_per_step": 0.0729,
+    "duration_us": {
+     "n": 35,
+     "min": 14.3,
+     "p10": 14.4,
+     "p50": 16.9,
+     "p90": 21.5,
+     "max": 21.8
+    },
+    "grids": {
+     "[124, 1, 1]x[128, 1, 1]": 1801
+    }
+   },
+   {
+    "kernel": "void marlin::Marlin<1125899906909960l, 2814749767172868l, 1125899906909960l, 2814749767106568l, 256, 1, 8, 8, false, 4, 2, false>(int4 const*, int4...",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0157,
+    "duration_us": {
+     "n": 5,
+     "min": 13.5,
+     "p10": 13.5,
+     "p50": 19.2,
+     "p90": 20.0,
+     "max": 20.0
+    },
+    "grids": {
+     "[124, 1, 1]x[256, 1, 1]": 2431
+    }
+   },
+   {
+    "kernel": "void marlin::Marlin<1125899906909960l, 2814749767172868l, 1125899906909960l, 2814749767106568l, 128, 2, 4, 8, false, 4, 2, false>(int4 const*, int4...",
+    "launches_per_step": 0.4,
+    "exclusive_ms_per_step": 0.0149,
+    "duration_us": {
+     "n": 2,
+     "min": 16.3,
+     "p10": 16.3,
+     "p50": 58.4,
+     "p90": 58.4,
+     "max": 58.4
+    },
+    "grids": {
+     "[124, 1, 1]x[128, 1, 1]": 18
+    }
+   },
+   {
+    "kernel": "void marlin::Marlin<1125899906909960l, 2814749767172868l, 1125899906909960l, 2814749767106568l, 128, 1, 4, 8, false, 4, 2, false>(int4 const*, int4...",
+    "launches_per_step": 0.6,
+    "exclusive_ms_per_step": 0.006,
+    "duration_us": {
+     "n": 3,
+     "min": 15.3,
+     "p10": 15.3,
+     "p50": 16.7,
+     "p90": 21.7,
+     "max": 21.7
+    },
+    "grids": {
+     "[124, 1, 1]x[128, 1, 1]": 1516
+    }
+   }
+  ],
+  "eager | Engram (GPU part)": [
+   {
+    "kernel": "_fused_engram_post_wkv_kernel",
+    "launches_per_step": 2.0,
+    "exclusive_ms_per_step": 0.1354,
+    "duration_us": {
+     "n": 10,
+     "min": 48.4,
+     "p10": 48.5,
+     "p50": 72.4,
+     "p90": 73.2,
+     "max": 73.2
+    },
+    "grids": {
+     "[24, 1, 1]x[256, 1, 1]": 34,
+     "[48, 1, 1]x[256, 1, 1]": 26,
+     "[4096, 1, 1]x[256, 1, 1]": 8,
+     "[2096, 1, 1]x[256, 1, 1]": 8
+    }
+   },
+   {
+    "kernel": "_engram_lookup_kernel",
+    "launches_per_step": 2.0,
+    "exclusive_ms_per_step": 0.0353,
+    "duration_us": {
+     "n": 10,
+     "min": 11.3,
+     "p10": 11.5,
+     "p50": 19.2,
+     "p90": 19.8,
+     "max": 19.8
+    },
+    "grids": {
+     "[5, 1, 1]x[128, 1, 1]": 34,
+     "[9, 1, 1]x[128, 1, 1]": 26,
+     "[124, 1, 1]x[128, 1, 1]": 20
+    }
+   }
+  ],
+  "target graph | PyTorch elementwise, index, reduce": [
+   {
+    "kernel": "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambd...",
+    "launches_per_step": 30.2,
+    "exclusive_ms_per_step": 0.1014,
+    "duration_us": {
+     "n": 151,
+     "min": 3.3,
+     "p10": 3.4,
+     "p50": 3.5,
+     "p90": 3.5,
+     "max": 3.6
+    },
+    "grids": {
+     "[48, 1, 1]x[128, 1, 1]": 680,
+     "[96, 1, 1]x[128, 1, 1]": 520,
+     "[8192, 1, 1]x[128, 1, 1]": 80,
+     "[2096, 1, 1]x[128, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::BFloat16>, std::array<char*, 3ul>, false>(int, at::native::CUDAF...",
+    "launches_per_step": 38.2,
+    "exclusive_ms_per_step": 0.077,
+    "duration_us": {
+     "n": 191,
+     "min": 1.9,
+     "p10": 2.0,
+     "p50": 2.1,
+     "p90": 2.2,
+     "max": 2.4
+    },
+    "grids": {
+     "[30, 1, 1]x[128, 1, 1]": 867,
+     "[60, 1, 1]x[128, 1, 1]": 663,
+     "[5120, 1, 1]x[128, 1, 1]": 108,
+     "[2620, 1, 1]x[128, 1, 1]": 108
+    }
+   }
+  ],
+  "target graph | sparse indexer, top-k, compressor": [
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperetopkDecodeTopK_object_at__ptrf32gmemalign16_ptri32gmem_ptri32gmem___ptri3...",
+    "launches_per_step": 10.4,
+    "exclusive_ms_per_step": 0.0898,
+    "duration_us": {
+     "n": 52,
+     "min": 1.7,
+     "p10": 1.8,
+     "p50": 10.4,
+     "p90": 15.4,
+     "max": 15.6
+    },
+    "grids": {
+     "[6, 1, 1]x[1024, 1, 1]": 324,
+     "[10, 6, 1]x[1024, 1, 1]": 108,
+     "[5, 6, 1]x[1024, 1, 1]": 36,
+     "[20, 6, 1]x[1024, 1, 1]": 36
+    }
+   },
+   {
+    "kernel": "_dsv4_topk_kernel",
+    "launches_per_step": 30.2,
+    "exclusive_ms_per_step": 0.0743,
+    "duration_us": {
+     "n": 151,
+     "min": 3.7,
+     "p10": 3.8,
+     "p50": 4.8,
+     "p90": 5.9,
+     "max": 10.0
+    },
+    "grids": {
+     "[6, 1, 1]x[32, 1, 1]": 680,
+     "[12, 1, 1]x[32, 1, 1]": 520,
+     "[1024, 1, 1]x[32, 1, 1]": 80,
+     "[262, 1, 1]x[32, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "_compute_global_topk_indices_and_lens_kernel",
+    "launches_per_step": 30.2,
+    "exclusive_ms_per_step": 0.0653,
+    "duration_us": {
+     "n": 151,
+     "min": 2.0,
+     "p10": 2.1,
+     "p50": 2.1,
+     "p90": 2.3,
+     "max": 2.4
+    },
+    "grids": {
+     "[6, 1, 1]x[128, 1, 1]": 874,
+     "[12, 1, 1]x[128, 1, 1]": 646,
+     "[128, 1, 1]x[128, 1, 1]": 100,
+     "[512, 1, 1]x[128, 1, 1]": 90
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperemqa_logitsMqaLogits_object_at____ptrf32gmem_ptrf32gmem_______________S333...",
+    "launches_per_step": 4.0,
+    "exclusive_ms_per_step": 0.0422,
+    "duration_us": {
+     "n": 20,
+     "min": 9.6,
+     "p10": 10.3,
+     "p50": 10.6,
+     "p90": 10.8,
+     "max": 10.8
+    },
+    "grids": {
+     "[166, 6, 1]x[256, 1, 1]": 144,
+     "[83, 12, 1]x[256, 1, 1]": 16,
+     "[6, 1018, 1]x[256, 1, 1]": 6,
+     "[7, 1018, 1]x[256, 1, 1]": 6
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperemqa_logitsMqaLogits_object_at____ptrf32gmem_ptrf32gmem_______________S333...",
+    "launches_per_step": 2.2,
+    "exclusive_ms_per_step": 0.0297,
+    "duration_us": {
+     "n": 11,
+     "min": 13.4,
+     "p10": 13.4,
+     "p50": 13.5,
+     "p90": 13.6,
+     "max": 13.6
+    },
+    "grids": {
+     "[496, 1, 1]x[256, 1, 1]": 144,
+     "[248, 2, 1]x[256, 1, 1]": 16
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperequantizeIndexerQuery_object_at__ptrbf16gmem_ptri64gmem_ptrf32gmem_ptrbf16...",
+    "launches_per_step": 6.2,
+    "exclusive_ms_per_step": 0.0177,
+    "duration_us": {
+     "n": 31,
+     "min": 2.8,
+     "p10": 2.8,
+     "p50": 2.8,
+     "p90": 2.9,
+     "max": 2.9
+    },
+    "grids": {
+     "[24, 1, 1]x[256, 1, 1]": 136,
+     "[48, 1, 1]x[256, 1, 1]": 104,
+     "[1048, 1, 1]x[256, 1, 1]": 20,
+     "[560, 1, 1]x[256, 1, 1]": 20
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperequantizeCompressedRecord_object_at__ptrbf16gmem_ptri64gmem_ptri64gmemalig...",
+    "launches_per_step": 2.2,
+    "exclusive_ms_per_step": 0.0102,
+    "duration_us": {
+     "n": 11,
+     "min": 9.0,
+     "p10": 9.0,
+     "p50": 9.1,
+     "p90": 9.4,
+     "max": 9.5
+    },
+    "grids": {
+     "[1, 1, 1]x[256, 1, 1]": 68,
+     "[2, 1, 1]x[256, 1, 1]": 52,
+     "[128, 1, 1]x[256, 1, 1]": 16,
+     "[66, 1, 1]x[256, 1, 1]": 16
+    }
+   },
+   {
+    "kernel": "_fused_save_compress_norm_kernel",
+    "launches_per_step": 2.2,
+    "exclusive_ms_per_step": 0.0087,
+    "duration_us": {
+     "n": 11,
+     "min": 5.1,
+     "p10": 5.1,
+     "p50": 8.8,
+     "p90": 11.3,
+     "max": 12.5
+    },
+    "grids": {
+     "[4, 1, 1]x[128, 1, 1]": 51,
+     "[8, 1, 1]x[128, 1, 1]": 39,
+     "[6, 1, 1]x[128, 1, 1]": 17,
+     "[12, 1, 1]x[128, 1, 1]": 13
+    }
+   }
+  ],
+  "drafter graph | all-reduce, PCIe Lamport (Ampere two-shot)": [
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeampereall_reduceTwoShotAllReducePostCollapse_object_at_________________cutlassc...",
+    "launches_per_step": 5.6,
+    "exclusive_ms_per_step": 0.08,
+    "duration_us": {
+     "n": 28,
+     "min": 9.8,
+     "p10": 10.2,
+     "p50": 14.8,
+     "p90": 18.1,
+     "max": 28.6
+    },
+    "grids": {
+     "[6, 1, 1]x[640, 1, 1]": 1309,
+     "[12, 1, 1]x[640, 1, 1]": 1001,
+     "[5, 1, 1]x[640, 1, 1]": 85,
+     "[10, 1, 1]x[640, 1, 1]": 70
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeampereall_reduceTwoShotAllReduce_object_at________0",
+    "launches_per_step": 2.2,
+    "exclusive_ms_per_step": 0.0418,
+    "duration_us": {
+     "n": 11,
+     "min": 6.4,
+     "p10": 6.4,
+     "p50": 8.2,
+     "p90": 18.0,
+     "max": 119.7
+    },
+    "grids": {
+     "[6, 1, 1]x[640, 1, 1]": 68,
+     "[12, 1, 1]x[640, 1, 1]": 52,
+     "[5, 1, 1]x[640, 1, 1]": 34,
+     "[10, 1, 1]x[640, 1, 1]": 28
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeampereall_gatherAllGatherRows_object_at________0",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0363,
+    "duration_us": {
+     "n": 5,
+     "min": 35.2,
+     "p10": 35.2,
+     "p50": 36.5,
+     "p90": 37.9,
+     "max": 37.9
+    },
+    "grids": {
+     "[6, 1, 1]x[128, 1, 1]": 104,
+     "[6, 1, 1]x[512, 1, 1]": 51,
+     "[12, 1, 1]x[512, 1, 1]": 39,
+     "[6, 1, 1]x[384, 1, 1]": 34
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperemhcPostCollapse_object_at_____________cutlasscutecorestructobjectat_0",
+    "launches_per_step": 1.2,
+    "exclusive_ms_per_step": 0.0021,
+    "duration_us": {
+     "n": 6,
+     "min": 3.4,
+     "p10": 3.4,
+     "p50": 3.6,
+     "p90": 3.6,
+     "max": 3.6
+    },
+    "grids": {
+     "[140, 1, 1]x[640, 1, 1]": 160,
+     "[6, 1, 1]x[640, 1, 1]": 51,
+     "[134, 1, 1]x[640, 1, 1]": 40,
+     "[12, 1, 1]x[640, 1, 1]": 39
+    }
+   }
+  ],
+  "eager | all-reduce, PCIe Lamport (Ampere two-shot)": [
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeampereall_gatherAllGatherRows_object_at________0",
+    "launches_per_step": 1.2,
+    "exclusive_ms_per_step": 0.0731,
+    "duration_us": {
+     "n": 6,
+     "min": 54.8,
+     "p10": 54.8,
+     "p50": 59.6,
+     "p90": 71.6,
+     "max": 71.6
+    },
+    "grids": {
+     "[6, 1, 1]x[128, 1, 1]": 104,
+     "[6, 1, 1]x[512, 1, 1]": 51,
+     "[12, 1, 1]x[512, 1, 1]": 39,
+     "[6, 1, 1]x[384, 1, 1]": 34
+    }
+   }
+  ],
+  "target graph | other": [
+   {
+    "kernel": "Kernel",
+    "launches_per_step": 30.2,
+    "exclusive_ms_per_step": 0.0662,
+    "duration_us": {
+     "n": 151,
+     "min": 2.0,
+     "p10": 2.0,
+     "p50": 2.2,
+     "p90": 2.3,
+     "max": 2.4
+    },
+    "grids": {
+     "[6, 2, 1]x[256, 1, 1]": 680,
+     "[12, 2, 1]x[256, 1, 1]": 520,
+     "[1, 1, 1]x[128, 1, 1]": 219,
+     "[1024, 2, 1]x[256, 1, 1]": 84
+    }
+   },
+   {
+    "kernel": "memcpy32_post",
+    "launches_per_step": 4.0,
+    "exclusive_ms_per_step": 0.0072,
+    "duration_us": {
+     "n": 20,
+     "min": 1.7,
+     "p10": 1.7,
+     "p50": 1.8,
+     "p90": 1.9,
+     "max": 1.9
+    },
+    "grids": {
+     "[60, 1, 1]x[256, 1, 1]": 85,
+     "[1, 1, 1]x[256, 1, 1]": 85,
+     "[120, 1, 1]x[256, 1, 1]": 66,
+     "[180, 1, 1]x[256, 1, 1]": 9
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperequantizeIndexKey_object_at__ptrbf16gmem_ptri64gmem_ptri64gmemalign4_ptrbf...",
+    "launches_per_step": 2.2,
+    "exclusive_ms_per_step": 0.0046,
+    "duration_us": {
+     "n": 11,
+     "min": 3.0,
+     "p10": 3.0,
+     "p50": 3.4,
+     "p90": 3.4,
+     "max": 3.4
+    },
+    "grids": {
+     "[1, 1, 1]x[256, 1, 1]": 68,
+     "[2, 1, 1]x[256, 1, 1]": 52,
+     "[128, 1, 1]x[256, 1, 1]": 16,
+     "[66, 1, 1]x[256, 1, 1]": 16
+    }
+   },
+   {
+    "kernel": "_hc_head_reduce_store_kernel",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.002,
+    "duration_us": {
+     "n": 5,
+     "min": 2.0,
+     "p10": 2.0,
+     "p50": 2.0,
+     "p90": 2.1,
+     "max": 2.1
+    },
+    "grids": {
+     "[6, 5, 1]x[128, 1, 1]": 17,
+     "[5, 5, 1]x[128, 1, 1]": 17,
+     "[10, 5, 1]x[128, 1, 1]": 14,
+     "[12, 5, 1]x[128, 1, 1]": 13
+    }
+   }
+  ],
+  "drafter graph | mHC": [
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperemhcCoefficientsMma_object_at____________________cutlasscutecorestructobje...",
+    "launches_per_step": 6.6,
+    "exclusive_ms_per_step": 0.0648,
+    "duration_us": {
+     "n": 33,
+     "min": 14.0,
+     "p10": 14.1,
+     "p50": 16.4,
+     "p90": 28.8,
+     "max": 30.5
+    },
+    "grids": {
+     "[16, 1, 1]x[256, 1, 1]": 2810
+    }
+   },
+   {
+    "kernel": "mhc_post_tilelang_kernel",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.006,
+    "duration_us": {
+     "n": 5,
+     "min": 5.9,
+     "p10": 5.9,
+     "p50": 6.0,
+     "p90": 6.1,
+     "max": 6.1
+    },
+    "grids": {
+     "[262, 1, 1]x[128, 1, 1]": 164,
+     "[1024, 1, 1]x[128, 1, 1]": 160,
+     "[524, 1, 1]x[128, 1, 1]": 160,
+     "[6, 1, 1]x[128, 1, 1]": 51
+    }
+   }
+  ],
+  "target graph | activation, RMSNorm": [
+   {
+    "kernel": "void vllm::act_and_mul_kernel<c10::BFloat16, __nv_bfloat162, &(c10::BFloat16 vllm::silu_kernel<c10::BFloat16>(c10::BFloat16 const&, float)), &(__nv...",
+    "launches_per_step": 31.2,
+    "exclusive_ms_per_step": 0.0616,
+    "duration_us": {
+     "n": 156,
+     "min": 2.8,
+     "p10": 3.2,
+     "p50": 3.5,
+     "p90": 4.7,
+     "max": 5.0
+    },
+    "grids": {
+     "[6, 1, 1]x[144, 1, 1]": 680,
+     "[12, 1, 1]x[144, 1, 1]": 520,
+     "[1024, 1, 1]x[144, 1, 1]": 80,
+     "[262, 1, 1]x[144, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "void vllm::rms_norm_kernel<c10::BFloat16, 8, 2, true>(c10::BFloat16*, c10::BFloat16 const*, long, long, long, long, long, c10::BFloat16 const*, lon...",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0031,
+    "duration_us": {
+     "n": 5,
+     "min": 3.1,
+     "p10": 3.1,
+     "p50": 3.1,
+     "p90": 3.2,
+     "max": 3.2
+    },
+    "grids": {
+     "[6, 1, 1]x[64, 1, 1]": 51,
+     "[12, 1, 1]x[64, 1, 1]": 42,
+     "[6, 1, 1]x[640, 1, 1]": 34,
+     "[12, 1, 1]x[640, 1, 1]": 27
+    }
+   }
+  ],
+  "eager | sampling": [
+   {
+    "kernel": "_topp_sb_step_kernel",
+    "launches_per_step": 6.0,
+    "exclusive_ms_per_step": 0.0531,
+    "duration_us": {
+     "n": 30,
+     "min": 3.4,
+     "p10": 3.5,
+     "p50": 4.2,
+     "p90": 21.5,
+     "max": 21.6
+    },
+    "grids": {
+     "[96, 1, 1]x[256, 1, 1]": 85,
+     "[192, 1, 1]x[256, 1, 1]": 65,
+     "[128, 1, 1]x[256, 1, 1]": 25,
+     "[208, 1, 1]x[256, 1, 1]": 20
+    }
+   },
+   {
+    "kernel": "_resample_kernel",
+    "launches_per_step": 1.2,
+    "exclusive_ms_per_step": 0.0124,
+    "duration_us": {
+     "n": 6,
+     "min": 9.3,
+     "p10": 9.3,
+     "p50": 10.5,
+     "p90": 11.0,
+     "max": 11.0
+    },
+    "grids": {
+     "[1, 127, 1]x[128, 1, 1]": 17,
+     "[2, 127, 1]x[128, 1, 1]": 14,
+     "[3, 127, 1]x[128, 1, 1]": 9
+    }
+   },
+   {
+    "kernel": "_topp_sb_mask_kernel",
+    "launches_per_step": 1.2,
+    "exclusive_ms_per_step": 0.0095,
+    "duration_us": {
+     "n": 6,
+     "min": 7.5,
+     "p10": 7.5,
+     "p50": 8.2,
+     "p90": 8.5,
+     "max": 8.5
+    },
+    "grids": {
+     "[96, 1, 1]x[256, 1, 1]": 17,
+     "[192, 1, 1]x[256, 1, 1]": 13,
+     "[128, 1, 1]x[256, 1, 1]": 5,
+     "[208, 1, 1]x[256, 1, 1]": 4
+    }
+   },
+   {
+    "kernel": "_insert_resampled_kernel",
+    "launches_per_step": 1.2,
+    "exclusive_ms_per_step": 0.0067,
+    "duration_us": {
+     "n": 6,
+     "min": 5.3,
+     "p10": 5.3,
+     "p50": 5.7,
+     "p90": 6.0,
+     "max": 6.0
+    },
+    "grids": {
+     "[1, 1, 1]x[32, 1, 1]": 17,
+     "[2, 1, 1]x[32, 1, 1]": 14,
+     "[3, 1, 1]x[32, 1, 1]": 9
+    }
+   },
+   {
+    "kernel": "_gather_draft_sampled_kernel",
+    "launches_per_step": 1.2,
+    "exclusive_ms_per_step": 0.0064,
+    "duration_us": {
+     "n": 6,
+     "min": 5.1,
+     "p10": 5.1,
+     "p50": 5.4,
+     "p90": 5.7,
+     "max": 5.7
+    },
+    "grids": {
+     "[1, 1, 1]x[128, 1, 1]": 40
+    }
+   },
+   {
+    "kernel": "_topp_sb_stats_kernel",
+    "launches_per_step": 1.2,
+    "exclusive_ms_per_step": 0.0059,
+    "duration_us": {
+     "n": 6,
+     "min": 4.9,
+     "p10": 4.9,
+     "p50": 4.9,
+     "p90": 5.0,
+     "max": 5.0
+    },
+    "grids": {
+     "[96, 1, 1]x[256, 1, 1]": 17,
+     "[192, 1, 1]x[256, 1, 1]": 13,
+     "[128, 1, 1]x[256, 1, 1]": 5,
+     "[208, 1, 1]x[256, 1, 1]": 4
+    }
+   },
+   {
+    "kernel": "_combine_sampled_and_draft_tokens_kernel",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0057,
+    "duration_us": {
+     "n": 5,
+     "min": 5.5,
+     "p10": 5.5,
+     "p50": 5.6,
+     "p90": 6.1,
+     "max": 6.1
+    },
+    "grids": {
+     "[1, 1, 1]x[128, 1, 1]": 17,
+     "[2, 1, 1]x[128, 1, 1]": 14,
+     "[3, 1, 1]x[128, 1, 1]": 9
+    }
+   },
+   {
+    "kernel": "_get_num_sampled_and_rejected_kernel",
+    "launches_per_step": 1.2,
+    "exclusive_ms_per_step": 0.0054,
+    "duration_us": {
+     "n": 6,
+     "min": 4.2,
+     "p10": 4.2,
+     "p50": 4.5,
+     "p90": 5.0,
+     "max": 5.0
+    },
+    "grids": {
+     "[1, 1, 1]x[128, 1, 1]": 17,
+     "[2, 1, 1]x[128, 1, 1]": 14,
+     "[3, 1, 1]x[128, 1, 1]": 9
+    }
+   }
+  ],
+  "drafter graph | attention: sparse MLA + q-norm/RoPE/KV quant insert": [
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperesparse_mlaSparseMlaPartial_object_at__ptrbf16gmemalign16_ptrf32gmemalign1...",
+    "launches_per_step": 3.4,
+    "exclusive_ms_per_step": 0.0315,
+    "duration_us": {
+     "n": 17,
+     "min": 9.1,
+     "p10": 9.1,
+     "p50": 9.2,
+     "p90": 9.7,
+     "max": 9.7
+    },
+    "grids": {
+     "[10, 6, 2]x[256, 1, 1]": 874,
+     "[5, 12, 2]x[256, 1, 1]": 646,
+     "[1, 512, 2]x[256, 1, 1]": 100,
+     "[1, 128, 2]x[256, 1, 1]": 100
+    }
+   },
+   {
+    "kernel": "void vllm::deepseek_v4_fused_ops::fusedDeepseekV4QNormRopeKVRopeQuantInsertKernel<c10::BFloat16, 32, false, false>(c10::BFloat16 const*, c10::BFloa...",
+    "launches_per_step": 3.4,
+    "exclusive_ms_per_step": 0.0188,
+    "duration_us": {
+     "n": 17,
+     "min": 5.2,
+     "p10": 5.2,
+     "p50": 5.6,
+     "p90": 5.8,
+     "max": 5.8
+    },
+    "grids": {
+     "[25, 1, 1]x[256, 1, 1]": 680,
+     "[50, 1, 1]x[256, 1, 1]": 520,
+     "[1081, 1, 1]x[256, 1, 1]": 80,
+     "[2162, 1, 1]x[256, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "void vllm::deepseek_v4_fused_ops::fusedDeepseekV4QNormRopeKVRopeQuantInsertKernel<c10::BFloat16, 0, false, false>(c10::BFloat16 const*, c10::BFloat...",
+    "launches_per_step": 3.6,
+    "exclusive_ms_per_step": 0.0187,
+    "duration_us": {
+     "n": 18,
+     "min": 4.7,
+     "p10": 4.8,
+     "p50": 5.1,
+     "p90": 5.6,
+     "max": 5.8
+    },
+    "grids": {
+     "[1, 1, 1]x[256, 1, 1]": 51,
+     "[2, 1, 1]x[256, 1, 1]": 42,
+     "[3, 1, 1]x[256, 1, 1]": 27,
+     "[64, 1, 1]x[256, 1, 1]": 15
+    }
+   },
+   {
+    "kernel": "kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiaspecialized_decodeamperesparse_mlaSparseMlaMerge_object_at__ptrf32gmemalign16_ptrf32gmemalign8_pt...",
+    "launches_per_step": 3.4,
+    "exclusive_ms_per_step": 0.015,
+    "duration_us": {
+     "n": 17,
+     "min": 4.3,
+     "p10": 4.3,
+     "p50": 4.4,
+     "p90": 4.8,
+     "max": 4.8
+    },
+    "grids": {
+     "[6, 32, 1]x[128, 1, 1]": 920,
+     "[12, 32, 1]x[128, 1, 1]": 680,
+     "[5, 32, 1]x[128, 1, 1]": 51,
+     "[10, 32, 1]x[128, 1, 1]": 42
+    }
+   }
+  ],
+  "drafter graph | PyTorch elementwise, index, reduce": [
+   {
+    "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::BFloat16>, std::array<char*, 3ul>, false>(int, at::native::CUDAF...",
+    "launches_per_step": 8.2,
+    "exclusive_ms_per_step": 0.0203,
+    "duration_us": {
+     "n": 41,
+     "min": 2.2,
+     "p10": 2.3,
+     "p50": 2.3,
+     "p90": 2.9,
+     "max": 3.1
+    },
+    "grids": {
+     "[30, 1, 1]x[128, 1, 1]": 867,
+     "[60, 1, 1]x[128, 1, 1]": 663,
+     "[5120, 1, 1]x[128, 1, 1]": 108,
+     "[2620, 1, 1]x[128, 1, 1]": 108
+    }
+   },
+   {
+    "kernel": "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambd...",
+    "launches_per_step": 4.6,
+    "exclusive_ms_per_step": 0.0156,
+    "duration_us": {
+     "n": 23,
+     "min": 3.3,
+     "p10": 3.4,
+     "p50": 3.4,
+     "p90": 3.7,
+     "max": 3.7
+    },
+    "grids": {
+     "[48, 1, 1]x[128, 1, 1]": 680,
+     "[96, 1, 1]x[128, 1, 1]": 520,
+     "[8192, 1, 1]x[128, 1, 1]": 80,
+     "[2096, 1, 1]x[128, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "void at::native::(anonymous namespace)::indexSelectSmallIndex<c10::BFloat16, long, unsigned int, 2, 2, -2>(at::cuda::detail::TensorInfo<c10::BFloat...",
+    "launches_per_step": 4.0,
+    "exclusive_ms_per_step": 0.0105,
+    "duration_us": {
+     "n": 20,
+     "min": 2.3,
+     "p10": 2.5,
+     "p50": 2.6,
+     "p90": 2.8,
+     "max": 2.8
+    },
+    "grids": {
+     "[2, 1, 1]x[128, 1, 1]": 160
+    }
+   },
+   {
+    "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::compare_scalar_kernel<long>(at::TensorIteratorBase&, at::native::(anonymous namespace...",
+    "launches_per_step": 3.6,
+    "exclusive_ms_per_step": 0.0071,
+    "duration_us": {
+     "n": 18,
+     "min": 1.9,
+     "p10": 1.9,
+     "p50": 2.0,
+     "p90": 2.0,
+     "max": 2.1
+    },
+    "grids": {
+     "[1, 1, 1]x[128, 1, 1]": 530
+    }
+   },
+   {
+    "kernel": "void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native::OpaqueType<4> >(at::Tensor...",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0028,
+    "duration_us": {
+     "n": 5,
+     "min": 2.8,
+     "p10": 2.8,
+     "p50": 2.8,
+     "p90": 3.0,
+     "max": 3.0
+    },
+    "grids": {
+     "[1, 1, 1]x[128, 1, 1]": 80
+    }
+   },
+   {
+    "kernel": "void at::native::(anonymous namespace)::indexSelectSmallIndex<c10::BFloat16, int, unsigned int, 2, 2, -2>(at::cuda::detail::TensorInfo<c10::BFloat1...",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0026,
+    "duration_us": {
+     "n": 5,
+     "min": 2.5,
+     "p10": 2.5,
+     "p50": 2.6,
+     "p90": 2.7,
+     "max": 2.7
+    },
+    "grids": {
+     "[2, 1, 1]x[128, 1, 1]": 40
+    }
+   },
+   {
+    "kernel": "void at::native::vectorized_gather_kernel<16, long>(char*, char*, long*, int, long, long, long, long, bool)",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0022,
+    "duration_us": {
+     "n": 5,
+     "min": 2.1,
+     "p10": 2.1,
+     "p50": 2.1,
+     "p90": 2.2,
+     "max": 2.2
+    },
+    "grids": {
+     "[6, 3, 1]x[256, 1, 1]": 17,
+     "[5, 3, 1]x[256, 1, 1]": 17,
+     "[10, 3, 1]x[256, 1, 1]": 14,
+     "[12, 3, 1]x[256, 1, 1]": 13
+    }
+   }
+  ],
+  "drafter graph | activation, RMSNorm": [
+   {
+    "kernel": "void vllm::rms_norm_kernel<c10::BFloat16, 8, 2, true>(c10::BFloat16*, c10::BFloat16 const*, long, long, long, long, long, c10::BFloat16 const*, lon...",
+    "launches_per_step": 5.8,
+    "exclusive_ms_per_step": 0.0189,
+    "duration_us": {
+     "n": 29,
+     "min": 2.4,
+     "p10": 2.5,
+     "p50": 2.6,
+     "p90": 5.8,
+     "max": 5.8
+    },
+    "grids": {
+     "[6, 1, 1]x[64, 1, 1]": 51,
+     "[12, 1, 1]x[64, 1, 1]": 42,
+     "[6, 1, 1]x[640, 1, 1]": 34,
+     "[12, 1, 1]x[640, 1, 1]": 27
+    }
+   },
+   {
+    "kernel": "void vllm::act_and_mul_kernel<c10::BFloat16, __nv_bfloat162, &(c10::BFloat16 vllm::silu_kernel<c10::BFloat16>(c10::BFloat16 const&, float)), &(__nv...",
+    "launches_per_step": 6.4,
+    "exclusive_ms_per_step": 0.017,
+    "duration_us": {
+     "n": 32,
+     "min": 2.4,
+     "p10": 2.5,
+     "p50": 3.2,
+     "p90": 3.6,
+     "max": 3.9
+    },
+    "grids": {
+     "[6, 1, 1]x[144, 1, 1]": 680,
+     "[12, 1, 1]x[144, 1, 1]": 520,
+     "[1024, 1, 1]x[144, 1, 1]": 80,
+     "[262, 1, 1]x[144, 1, 1]": 80
+    }
+   }
+  ],
+  "drafter graph | other": [
+   {
+    "kernel": "Kernel",
+    "launches_per_step": 7.0,
+    "exclusive_ms_per_step": 0.0161,
+    "duration_us": {
+     "n": 35,
+     "min": 2.0,
+     "p10": 2.0,
+     "p50": 2.8,
+     "p90": 3.4,
+     "max": 3.4
+    },
+    "grids": {
+     "[6, 2, 1]x[256, 1, 1]": 680,
+     "[12, 2, 1]x[256, 1, 1]": 520,
+     "[1, 1, 1]x[128, 1, 1]": 219,
+     "[1024, 2, 1]x[256, 1, 1]": 84
+    }
+   },
+   {
+    "kernel": "_argmax_partial",
+    "launches_per_step": 5.0,
+    "exclusive_ms_per_step": 0.0127,
+    "duration_us": {
+     "n": 25,
+     "min": 2.6,
+     "p10": 2.6,
+     "p50": 2.6,
+     "p90": 2.6,
+     "max": 2.6
+    },
+    "grids": {
+     "[1, 32, 1]x[128, 1, 1]": 85,
+     "[2, 32, 1]x[128, 1, 1]": 70,
+     "[3, 32, 1]x[128, 1, 1]": 45
+    }
+   },
+   {
+    "kernel": "memcpy32_post",
+    "launches_per_step": 6.2,
+    "exclusive_ms_per_step": 0.0106,
+    "duration_us": {
+     "n": 31,
+     "min": 1.7,
+     "p10": 1.7,
+     "p50": 1.7,
+     "p90": 1.8,
+     "max": 1.9
+    },
+    "grids": {
+     "[60, 1, 1]x[256, 1, 1]": 85,
+     "[1, 1, 1]x[256, 1, 1]": 85,
+     "[120, 1, 1]x[256, 1, 1]": 66,
+     "[180, 1, 1]x[256, 1, 1]": 9
+    }
+   },
+   {
+    "kernel": "_argmax_finish",
+    "launches_per_step": 5.0,
+    "exclusive_ms_per_step": 0.009,
+    "duration_us": {
+     "n": 25,
+     "min": 1.8,
+     "p10": 1.8,
+     "p50": 1.8,
+     "p90": 1.8,
+     "max": 1.9
+    },
+    "grids": {
+     "[1, 1, 1]x[32, 1, 1]": 85,
+     "[2, 1, 1]x[32, 1, 1]": 70,
+     "[3, 1, 1]x[32, 1, 1]": 45
+    }
+   },
+   {
+    "kernel": "void vllm::vocab_embedding::vocab_parallel_embedding_kernel<int, uint4>(uint4*, int const*, uint4 const*, long, long, long, long, long, long, long)",
+    "launches_per_step": 1.2,
+    "exclusive_ms_per_step": 0.0033,
+    "duration_us": {
+     "n": 6,
+     "min": 2.5,
+     "p10": 2.5,
+     "p50": 2.8,
+     "p90": 3.0,
+     "max": 3.0
+    },
+    "grids": {
+     "[3, 6, 1]x[256, 1, 1]": 17,
+     "[3, 5, 1]x[256, 1, 1]": 17,
+     "[3, 10, 1]x[256, 1, 1]": 14,
+     "[3, 12, 1]x[256, 1, 1]": 13
+    }
+   },
+   {
+    "kernel": "_hc_head_reduce_store_kernel",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0021,
+    "duration_us": {
+     "n": 5,
+     "min": 2.1,
+     "p10": 2.1,
+     "p50": 2.1,
+     "p90": 2.1,
+     "max": 2.1
+    },
+    "grids": {
+     "[6, 5, 1]x[128, 1, 1]": 17,
+     "[5, 5, 1]x[128, 1, 1]": 17,
+     "[10, 5, 1]x[128, 1, 1]": 14,
+     "[12, 5, 1]x[128, 1, 1]": 13
+    }
+   }
+  ],
+  "drafter graph | sparse indexer, top-k, compressor": [
+   {
+    "kernel": "_token_request_mapping_kernel",
+    "launches_per_step": 3.6,
+    "exclusive_ms_per_step": 0.0071,
+    "duration_us": {
+     "n": 18,
+     "min": 1.8,
+     "p10": 1.8,
+     "p50": 1.9,
+     "p90": 2.1,
+     "max": 2.3
+    },
+    "grids": {
+     "[1, 1, 1]x[128, 1, 1]": 430,
+     "[2, 1, 1]x[128, 1, 1]": 10,
+     "[3, 1, 1]x[128, 1, 1]": 6,
+     "[4, 1, 1]x[128, 1, 1]": 4
+    }
+   }
+  ],
+  "target graph | Engram (GPU part)": [
+   {
+    "kernel": "_fused_engram_post_wkv_kernel",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0046,
+    "duration_us": {
+     "n": 5,
+     "min": 4.5,
+     "p10": 4.5,
+     "p50": 4.7,
+     "p90": 4.7,
+     "max": 4.7
+    },
+    "grids": {
+     "[24, 1, 1]x[256, 1, 1]": 34,
+     "[48, 1, 1]x[256, 1, 1]": 26,
+     "[4096, 1, 1]x[256, 1, 1]": 8,
+     "[2096, 1, 1]x[256, 1, 1]": 8
+    }
+   }
+  ],
+  "drafter graph | memcpy / memset": [
+   {
+    "kernel": "Memset (Device)",
+    "launches_per_step": 1.0,
+    "exclusive_ms_per_step": 0.0016,
+    "duration_us": {
+     "n": 5,
+     "min": 1.6,
+     "p10": 1.6,
+     "p50": 1.6,
+     "p90": 1.6,
+     "max": 1.6
+    },
+    "grids": {
+     "NonexNone": 83
+    }
+   }
+  ]
+ }
+}

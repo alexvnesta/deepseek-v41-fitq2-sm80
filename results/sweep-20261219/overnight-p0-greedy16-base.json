@@ -1,0 +1,203 @@
+{
+  "label": "overnight-p0-greedy16-base",
+  "started_utc": "2026-12-20T04:42:29Z",
+  "url": "http://127.0.0.1:18141",
+  "engine_url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "max_model_len": 327680,
+  "salt": "overnight-p0-greedy16",
+  "seed": "longctx-v1",
+  "arms": [
+    {
+      "family": "multihop",
+      "target_k": 16,
+      "target_tokens": 16000,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 15996,
+          "cached_tokens": 512,
+          "completion_tokens": 53,
+          "ttft_s": 6.119,
+          "total_s": 6.492,
+          "prefill_tok_s": 2530.6,
+          "decode_tok_s": 139.2,
+          "finish_reason": "stop",
+          "reasoning_chars": 0,
+          "reasoning_tail": "",
+          "name": "synthesis_direct",
+          "reasoning_effort": "none",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 400,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-13\",\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":3391}",
+          "correct": false,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": false,
+            "red_budget_total": false,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": -26,
+          "prompt_sha256": "41f72b1df5bd8db4",
+          "requests_running_before": 2.0,
+          "kv_cache_usage_after": 0.2015759698275862,
+          "foreign_prompt_tokens": 31992,
+          "foreign_generation_tokens": 557
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16022,
+          "cached_tokens": 0,
+          "completion_tokens": 941,
+          "ttft_s": 6.112,
+          "total_s": 14.227,
+          "prefill_tok_s": 2621.4,
+          "decode_tok_s": 115.8,
+          "finish_reason": "stop",
+          "reasoning_chars": 2688,
+          "reasoning_tail": "D-24: allocated budget D-24: 521 thousand credits (entry 00069). Status amended RED, budget unchanged.\nD-26: allocated budget D-26: 555 thousand credits (entry 00075).\n\nSum: 395 + 638 = 1033. +518 = 1551. +185 = 1736. +521 = 2257. +555 = 2812. Check arithmetic. 395+638=1033; +518=1551; +185=1736; +521=2257; +555=2812. Integer.\n\nNeed output single JSON object exactly keys. red_reports IDs ascending. Format likely [\"D-16\",...]. facility_code \"BK-8977\". red_budget_total 2812.\n\nNeed ensure no extra.",
+          "name": "synthesis_think_high_seed1",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 1,
+          "max_tokens": 12000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2812}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "41f72b1df5bd8db4",
+          "requests_running_before": 4.0,
+          "kv_cache_usage_after": 0.19901670258620685,
+          "foreign_prompt_tokens": 347613,
+          "foreign_generation_tokens": 3694
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16022,
+          "cached_tokens": 16000,
+          "completion_tokens": 12000,
+          "ttft_s": 0.308,
+          "total_s": 83.864,
+          "prefill_tok_s": 71.5,
+          "decode_tok_s": 143.6,
+          "finish_reason": "length",
+          "reasoning_chars": 17089,
+          "reasoning_tail": "? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-",
+          "name": "synthesis_think_high_seed2",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 2,
+          "max_tokens": 12000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "",
+          "correct": false,
+          "checks": {
+            "parsed": false
+          },
+          "truncated_output": true,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "41f72b1df5bd8db4",
+          "requests_running_before": 4.0,
+          "kv_cache_usage_after": 0.22184806034482762,
+          "foreign_prompt_tokens": 229455,
+          "foreign_generation_tokens": 35724
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16022,
+          "cached_tokens": 16000,
+          "completion_tokens": 12000,
+          "ttft_s": 0.289,
+          "total_s": 78.802,
+          "prefill_tok_s": 76.2,
+          "decode_tok_s": 152.8,
+          "finish_reason": "length",
+          "reasoning_chars": 16841,
+          "reasoning_tail": "? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-",
+          "name": "synthesis_think_high_seed3",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 3,
+          "max_tokens": 12000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "",
+          "correct": false,
+          "checks": {
+            "parsed": false
+          },
+          "truncated_output": true,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "41f72b1df5bd8db4",
+          "requests_running_before": 4.0,
+          "kv_cache_usage_after": 0.2261584051724138,
+          "foreign_prompt_tokens": 176363,
+          "foreign_generation_tokens": 41353
+        }
+      ],
+      "status": "run",
+      "filler_paragraphs": 117,
+      "counted_prompt_tokens": 16022
+    }
+  ],
+  "finished_utc": "2026-12-20T04:45:32Z"
+}

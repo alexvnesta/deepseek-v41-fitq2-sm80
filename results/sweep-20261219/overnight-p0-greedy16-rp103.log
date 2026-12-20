@@ -1,0 +1,5 @@
+[overnight-p0-greedy16-rp103] multihop 16K synthesis_direct            FAIL  prompt=15996 cached=0 ttft=6.14s prefill=2605.2 tok/s decode=126.7 tok/s out=53 finish=stop foreign_gen=584 reply='{"facility_code":"BK-8977","red_reports":["D-13","D-16","D-19","D-20","D-23","D-24","D-26"],"red_budget_total":3390}'
+[overnight-p0-greedy16-rp103] multihop 16K synthesis_think_high_seed1  PASS  prompt=16022 cached=1024 ttft=6.067s prefill=2471.9 tok/s decode=110.6 tok/s out=920 finish=stop foreign_gen=3811
+[overnight-p0-greedy16-rp103] multihop 16K synthesis_think_high_seed2  PASS  prompt=16022 cached=16000 ttft=0.338s prefill=65.1 tok/s decode=112.0 tok/s out=914 finish=stop foreign_gen=3845
+[overnight-p0-greedy16-rp103] multihop 16K synthesis_think_high_seed3  PASS  prompt=16022 cached=16000 ttft=0.369s prefill=59.6 tok/s decode=117.1 tok/s out=1126 finish=stop foreign_gen=4810
+[overnight-p0-greedy16-rp103] 3/4 requests correct, 0 errors; saved results/overnight-p0-greedy16-rp103.json

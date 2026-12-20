@@ -1,0 +1,164 @@
+{
+  "label": "overnight-p0-greedy16-s1-rp105",
+  "started_utc": "2026-12-20T04:43:27Z",
+  "url": "http://127.0.0.1:18141",
+  "engine_url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "max_model_len": 327680,
+  "salt": "stab16-high-2-1797708919",
+  "seed": "longctx-v1",
+  "arms": [
+    {
+      "family": "multihop",
+      "target_k": 16,
+      "target_tokens": 16000,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16025,
+          "cached_tokens": 16000,
+          "completion_tokens": 949,
+          "ttft_s": 0.505,
+          "total_s": 9.669,
+          "prefill_tok_s": 49.5,
+          "decode_tok_s": 103.4,
+          "finish_reason": "stop",
+          "reasoning_chars": 2328,
+          "reasoning_tail": " 396\nD-30 534\nD-31 344\nD-32 200\nD-33 173\nD-34 711\nD-35 697\nD-36 283\nD-37 289\nD-38 602\nD-39 832\nD-40 485\n\nRed budgets:\nD-16 = 395\nD-19 = 638\nD-20 = 518 final\nD-23 = 185\nD-24 = 521\nD-26 = 555\nSum: 395+638=1033; +518=1551; +185=1736; +521=2257; +555=2812. Check arithmetic. 395+638 1033, +518 1551, +185 1736, +521 2257, +555 2812.\n\nNeed output single JSON object exactly keys. Ensure red_reports IDs maybe strings \"D-16\" etc ascending. facility_code string. red_budget_total integer 2812. Nothing else.",
+          "name": "synthesis_think_high_seed1",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 1,
+          "max_tokens": 6000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2812}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "7bc24268d21100a9",
+          "requests_running_before": 4.0,
+          "kv_cache_usage_after": 0.2172009698275862,
+          "foreign_prompt_tokens": 32050,
+          "foreign_generation_tokens": 5682
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16025,
+          "cached_tokens": 16000,
+          "completion_tokens": 1348,
+          "ttft_s": 0.238,
+          "total_s": 19.242,
+          "prefill_tok_s": 105.0,
+          "decode_tok_s": 70.9,
+          "finish_reason": "stop",
+          "reasoning_chars": 3537,
+          "reasoning_tail": "1\nD-35 697\nD-36 283\nD-37 289\nD-38 602\nD-39 832\nD-40 485.\n\nNow sum RED budgets:\nD-16 = 395\nD-19 = 638\nD-20 = 518 final\nD-23 = 185\nD-24 = 521\nD-26 = 555\n\nSum: 395+638=1033. +518=1551. +185=1736. +521=2257. +555=2812. Check arithmetic. 395+638=1033; 1033+518=1551; +185=1736; +521=2257; +555=2812. Yes.\n\nNeed output single JSON object exactly keys. Values: facility_code string \"BK-8977\"; red_reports array [\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"]; red_budget_total integer 2812. Ensure nothing else.",
+          "name": "synthesis_think_high_seed2",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 2,
+          "max_tokens": 6000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2812}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "7bc24268d21100a9",
+          "requests_running_before": 6.0,
+          "kv_cache_usage_after": 0.228515625,
+          "foreign_prompt_tokens": 71643,
+          "foreign_generation_tokens": 6932
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16025,
+          "cached_tokens": 16000,
+          "completion_tokens": 1224,
+          "ttft_s": 0.461,
+          "total_s": 13.955,
+          "prefill_tok_s": 54.2,
+          "decode_tok_s": 90.6,
+          "finish_reason": "stop",
+          "reasoning_chars": 3289,
+          "reasoning_tail": "-30 534\nD-31 344\nD-32 200\nD-33 173\nD-34 711\nD-35 697\nD-36 283\nD-38 602\nD-39 832\nD-40 485.\n\nSum for red:\nD-16 395\nD-19 638\nD-20 518\nD-23 185\nD-24 521\nD-26 555\n\nCompute: 395+638=1033. +518=1551. +185=1736. +521=2257. +555=2812. Check arithmetic. 395+638 = 1033; 1033+518=1551; +185=1736; +521=2257; +555=2812. Yes.\n\nNeed output single JSON object exactly keys. Values facility_code string, red_reports array strings IDs likely \"D-16\" etc ascending, red_budget_total integer 2812.\n\nEnsure no extra text.",
+          "name": "synthesis_think_high_seed3",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 3,
+          "max_tokens": 6000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2812}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "7bc24268d21100a9",
+          "requests_running_before": 6.0,
+          "kv_cache_usage_after": 0.22285829741379315,
+          "foreign_prompt_tokens": 29621,
+          "foreign_generation_tokens": 7973
+        }
+      ],
+      "status": "run",
+      "filler_paragraphs": 117,
+      "counted_prompt_tokens": 16025
+    }
+  ],
+  "finished_utc": "2026-12-20T04:44:10Z"
+}

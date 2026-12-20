@@ -319,7 +319,7 @@ def run_synth(a, corpus, counter, res):
 
         def one(effort, seed):
             before = bc.scrape(a.url)
-            r = bc.chat(a.url, a.model, messages, max_tokens, effort, seed=seed, timeout=a.timeout, **SAMPLING)
+            r = bc.chat(a.url, a.model, messages, max_tokens, effort, seed=seed, timeout=a.timeout, extra=a.extra, **SAMPLING)
             d = bc.delta(before, bc.scrape(a.url))
             text, think = r.pop("content"), r.pop("reasoning")
             events = r.pop("events")
@@ -609,13 +609,17 @@ def main():
     ap.add_argument("--salt", default="")
     ap.add_argument("--token-cache", default="")
     ap.add_argument("--timeout", type=int, default=3600)
+    ap.add_argument("--extra-json", default="",
+                    help="synth: JSON object merged into every request body, e.g. "
+                         '\'{"repetition_penalty":1.03,"repeat_last_n":128}\'')
     a = ap.parse_args()
     a.salt = a.salt or f"{a.label}-{int(time.time())}"
+    a.extra = json.loads(a.extra_json) if a.extra_json else {}
     corpus = bc.load_corpus(a.corpus)
     counter = bc.Counter(a.url, a.model, a.token_cache or None)
     res = {"label": a.label, "started_utc": bc.utc(), "url": a.url, "model": a.model, "salt": a.salt,
            "max_model_len": bc.max_model_len(a.url, a.model), "kv_capacity_tokens": bc.kv_capacity_tokens(a.url),
-           "corpus_files": len(corpus), "sampling": SAMPLING, "arms": []}
+           "corpus_files": len(corpus), "sampling": SAMPLING, "extra_body": a.extra, "arms": []}
     (run_synth if a.task == "synth" else run_drift)(a, corpus, counter, res)
     res["finished_utc"] = bc.utc()
     counter.save()

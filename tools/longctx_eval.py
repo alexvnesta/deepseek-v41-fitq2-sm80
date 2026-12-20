@@ -450,10 +450,11 @@ def metrics(base):
 
 
 def chat(base, model, messages, max_tokens, reasoning_effort, timeout, temperature=0.0,
-         top_p=1.0, seed=0):
+         top_p=1.0, seed=0, extra=None):
     body = {"model": model, "messages": messages, "max_tokens": max_tokens,
             "temperature": temperature, "top_p": top_p, "seed": seed, "stream": True,
             "stream_options": {"include_usage": True}, "reasoning_effort": reasoning_effort}
+    body.update(extra or {})
     out = {"error": None, "http_status": 200}
     content, reasoning, usage, finish, first = [], [], {}, None, None
     t0 = time.perf_counter()
@@ -543,7 +544,7 @@ def do_request(a, rq, max_tokens, counted, tag):
     before = metrics(a.engine_url)
     r = chat(a.url, a.model, rq["messages"], max_tokens, rq["reasoning_effort"], a.timeout,
              temperature=rq.get("temperature", 0.0), top_p=rq.get("top_p", 1.0),
-             seed=rq.get("seed", 0))
+             seed=rq.get("seed", 0), extra=a.extra)
     after = metrics(a.engine_url)
     text = r.pop("content")
     ok, checks = (False, {}) if r["error"] else rq["grade"](text)
@@ -678,11 +679,14 @@ def main():
                     help="number of reasoning-on multihop requests (seeds 1..n)")
     ap.add_argument("--probe-over-window", action="store_true",
                     help="send the first request of arms that exceed max_model_len anyway")
+    ap.add_argument("--extra-json", default="",
+                    help="JSON object merged into every request body (sampling extras)")
     ap.add_argument("--dry-run", action="store_true", help="build and count prompts only")
     ap.add_argument("--offline", action="store_true",
                     help="with --dry-run: estimate tokens from characters, no engine needed")
     a = ap.parse_args()
     a.salt = a.salt or f"{a.label}-{int(time.time())}"
+    a.extra = json.loads(a.extra_json) if a.extra_json else {}
     a.engine_url = a.engine_url or a.url
     REASONING.update(effort=a.reasoning_effort, max_tokens=a.reasoning_max_tokens,
                      temperature=a.reasoning_temperature, seeds=a.reasoning_seeds)

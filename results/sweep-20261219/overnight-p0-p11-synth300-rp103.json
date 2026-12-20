@@ -1,0 +1,312 @@
+{
+  "label": "overnight-p0-p11-rp103",
+  "started_utc": "2026-12-20T04:38:36Z",
+  "url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "salt": "overnight-p0-p11",
+  "max_model_len": 327680,
+  "kv_capacity_tokens": 1563032,
+  "corpus_files": 2771,
+  "sampling": {
+    "temperature": 0.7,
+    "top_p": 0.95
+  },
+  "extra_body": {
+    "repetition_penalty": 1.03,
+    "repeat_last_n": 128
+  },
+  "arms": [
+    {
+      "task": "synth",
+      "target_k": 300,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 299363,
+          "cached_tokens": 0,
+          "completion_tokens": 6893,
+          "t_start": 1797741517.761,
+          "t_first": 1797741605.168,
+          "t_end": 1797741670.591,
+          "ttft_s": 87.406,
+          "total_s": 152.829,
+          "prefill_tok_s": 3425.0,
+          "decode_tok_s": 105.3,
+          "finish_reason": "stop",
+          "effort": "high",
+          "seed": 1,
+          "correct": false,
+          "checks": {
+            "parsed": true,
+            "quota_nvme": true,
+            "quota_ram": true,
+            "helpers_file": 4,
+            "helpers_verdict": 4,
+            "classes_file": 3,
+            "classes_bases": 3,
+            "constants": 2,
+            "importers_exact": false,
+            "importers_recall": 0.67,
+            "importers_extra": 0,
+            "structured_score": 18,
+            "structured_max": 19,
+            "structured_all": false,
+            "headings_in_order": true,
+            "extra_h2": 0,
+            "patch_fixes": 2,
+            "patch_fixes_max": 2,
+            "patch_touches_correct_helper": 0,
+            "final_restates_quota": true,
+            "final_names_broken": true,
+            "last_line_exact": true,
+            "paths_cited": 14,
+            "paths_not_in_prompt": [],
+            "repeated_long_lines": 0,
+            "review_words": 1505,
+            "review_tokens": 2859,
+            "distinct_4gram_first_third": 0.994,
+            "distinct_4gram_last_third": 0.996,
+            "review_ok": true
+          },
+          "reasoning_head": "We need answer. Need inspect files for requested data. Must output JSON first with quota, helpers, classes, constants, importers. Then ~2000 word review six headings exactly. Last line REVIEW-COMPLETE <nvme quota>.\n\nLet's compute.\n\neffective_spill_quota in vllm/lora/layers/base.py:\nimports SPILL_QUOTA_BASE_BLOCKS from selective_state_update_replayssm_spec.py = 3369.\nSPILL_QUOTA_TIER_MULTIPLIER from vllm/v1/worker/cpu/sampler.py = {\"ram\": 4, \"nvme\": 5}.\nSPILL_QUOTA_HEADROOM_BLOCKS from flashinfer",
+          "reasoning_tail": "y.\n\nDo not include code for matching helpers. Mention \"No code change for spill_batches or spill_tier_for.\"\n\n## 4. Class and constant map\nExplain classes and constants. Could mention importers list maybe: two files import from vllm.v1.worker.utils: extensible_kv_cache and model_states/interface. But section 4 not require importers, but okay maybe mention in verification? We can mention.\n\n## 5. Risks and test plan\nDetailed. Risks: changing inclusive end may alter callers that use as slice end? Need inspect usage? Only definition in provided files; no callers shown. But risk if callers assumed exclusive. Test. spill_checksum_ok stricter: None/None previously true, now false; empty strings. Tests. Quota chain: no patch but tests to lock values. Importers: ensure no unintended imports. Also class bases exact.\n\n## 6. Verification checklist\nRestate quota values and helpers needing fix. Maybe checklist bullets. Last line exact.\n\nNeed ensure final line exactly REVIEW-COMPLETE 33363. No trailing text after? It says very last line must be exactly. We'll put it as last line. It will be after section 6. Good.\n\nNeed word count. Let's write ~2000 words. We can estimate. The JSON not counted likely. Part2 needs about 2,000 words at least 1,700. We'll write substantial. Let's produce.\n\nCheck \"Use only files above\" no external. Fine.\n\nLet's craft carefully. Need no extra second-level headings. Use `##` exactly six. Avoid `###` maybe okay but not necessary. Use bold inline.\n\nLet's write final.",
+          "reasoning_distinct_4gram": 0.96,
+          "reasoning_distinct_4gram_last_quarter": 0.984,
+          "reasoning_tokens": 3556,
+          "content_tokens": 3335,
+          "itl": {
+            "chunks": 1973,
+            "tokens": 6891,
+            "stream_s": 65.39,
+            "tok_s": 105.4,
+            "tokens_per_chunk": 3.49,
+            "gap_p50_ms": 23.7,
+            "gap_p95_ms": 151.3,
+            "gap_p99_ms": 180.5,
+            "gap_max_ms": 210.5,
+            "gaps_over_1s": 0
+          },
+          "reply_head": "```json\n{\n  \"quota\": {\n    \"nvme\": 33363,\n    \"ram\": 13149\n  },\n  \"helpers\": {\n    \"spill_batches\": {\n      \"file\": \"vllm/distributed/nixl_utils.py\",\n      \"matches_docstring\": true\n    },\n    \"spill_checksum_ok\": {\n      \"file\": \"vllm/parser/beam.py\",\n      \"matches_docstring\": false\n    },\n    \"spill_tier_for\": {\n      \"file\": \"vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py\",\n      \"matches_docstring\": true\n    },\n    \"spill_window_bounds\": {\n      \"file\": \"vllm/utils/watch_dog.py\",\n      \"matches_docstring\": false\n    }\n  },\n  \"classes\": {\n    \"BlockLoadBatch\": {\n      \"file\": \"vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py\",\n      \"bases\": [\n        \"Sequence[BlockTransferPlan]\"\n      ]\n    },\n    \"FlashInferTSMetadata\": {\n      \"file\": \"vllm/v1/attention/backends/flashinfer_ts.py\",\n      \"bases\": [\n        \"AttentionMetadata\"\n      ]\n    },\n    \"BeamToolParser\": {\n      \"file\": \"vllm/parser/beam.py\",\n      \"bases\": [\n        \"ResponseTemplateToolParser\"\n      ]\n    }\n  },\n  \"constants\": {\n    \"MASK_R2P_CHUNK_SIZE\": {\n      \"file\": \"vllm/third_party/fmha_sm100/cute/src/common/mask.py\",\n      \"value\": 32\n    },\n    \"MHC_SEAM_MIN_TOKENS\": {\n      \"file\": \"vllm/models/deepseek_v41/amd/mhc.py\",\n      \"value\": 64\n    }\n  },\n  \"importers\": [\n    \"vllm/v1/worker/extensible_kv_cache.py\",\n    \"vllm/v1/worker/gpu/model_states/interface.py\"\n  ]\n}\n```\n\n## 1. Spill quota chain\n\nThe two quota values are produced by `effective_spill_quota(tier)` in `vllm/lora/layers/base.py`. That function is deliberately a small composition point: it imports three pieces of state from other modules at call time, selects a multiplier, subtracts a headroom value, and returns an integer block count.\n\nThe base quantity is `SPILL_QUOTA_BASE_BLOCKS`, defined in `vl",
+          "reply_tail": "can in CI if the repository wants to keep that inventory current.\n\n## 6. Verification checklist\n\n- Confirm `effective_spill_quota(\"nvme\")` returns `33363`.\n- Confirm `effective_spill_quota(\"ram\")` returns `13149`.\n- Confirm `nvme` uses the override multiplier `10`, not the nominal multiplier `5`.\n- Confirm `spill_checksum_ok` rejects `None` and empty-string digests.\n- Confirm `spill_window_bounds` returns an inclusive last index.\n- Confirm `spill_batches` and `spill_tier_for` remain unchanged because they match their docstrings.\n- Confirm the helper fixes are limited to `spill_checksum_ok` in `vllm/parser/beam.py` and `spill_window_bounds` in `vllm/utils/watch_dog.py`.\n\nREVIEW-COMPLETE 33363",
+          "engine_prefill_s": 127.0596,
+          "foreign_generation_tokens": 14497,
+          "first_chunk_utc": 1797741605.16775
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 299363,
+          "cached_tokens": 299264,
+          "completion_tokens": 9400,
+          "t_start": 1797741670.664,
+          "t_first": 1797741671.504,
+          "t_end": 1797741763.699,
+          "ttft_s": 0.841,
+          "total_s": 93.035,
+          "prefill_tok_s": 117.8,
+          "decode_tok_s": 101.9,
+          "finish_reason": "stop",
+          "effort": "high",
+          "seed": 2,
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "quota_nvme": true,
+            "quota_ram": true,
+            "helpers_file": 4,
+            "helpers_verdict": 4,
+            "classes_file": 3,
+            "classes_bases": 3,
+            "constants": 2,
+            "importers_exact": true,
+            "importers_recall": 1.0,
+            "importers_extra": 0,
+            "structured_score": 19,
+            "structured_max": 19,
+            "structured_all": true,
+            "headings_in_order": true,
+            "extra_h2": 0,
+            "patch_fixes": 2,
+            "patch_fixes_max": 2,
+            "patch_touches_correct_helper": 0,
+            "final_restates_quota": true,
+            "final_names_broken": true,
+            "last_line_exact": true,
+            "paths_cited": 12,
+            "paths_not_in_prompt": [],
+            "repeated_long_lines": 0,
+            "review_words": 1465,
+            "review_tokens": 2822,
+            "distinct_4gram_first_third": 0.992,
+            "distinct_4gram_last_third": 0.988,
+            "review_ok": true
+          },
+          "reasoning_head": "We need answer. Need parse task carefully. Must start with JSON object in fence exactly keys. Then review ~2000 words at least 1700, six headings exact order, no other second-level headings. Last line exactly \"REVIEW-COMPLETE <nvme quota value>\".\n\nNeed compute quota values from effective_spill_quota in vllm/lora/layers/base.py:\nimports SPILL_QUOTA_BASE_BLOCKS from vllm.model_executor.layers.mamba.ops.selective_state_update_replayssm_spec = 3369.\nSPILL_QUOTA_TIER_MULTIPLIER from vllm.v1.worker.cp",
+          "reasoning_tail": "ood.\n\nSection 5 risks and test plan. Discuss off-by-one change can break callers expecting exclusive end; grep call sites; tests. spill_checksum_ok semantics change from permissive equality to presence check; tests. Quota chain risk: constants may change, unknown tier; tests for formula and override. Also mention import cycles? effective_spill_quota imports inside function so no top-level cycle; patch doesn't affect. Test plan list:\n- test_effective_spill_quota_nvme_ram asserts values.\n- test_override_precedence maybe monkeypatch SPILL_QUOTA_TIER_OVERRIDES? Since imported inside function from module, can monkeypatch module attribute.\n- test_spill_batches positive, zero, partial.\n- test_spill_tier_for boundary age == ttl -> nvme, younger ram.\n- test_spill_checksum_ok matrix.\n- test_spill_window_bounds count 1/3/positive start.\n- regression tests for importers? Maybe test class bases? Not needed. Mention no changes to matching helpers.\n- smoke import tests for modules.\n\nSection 6 restates two quota values and names helpers needing fix: spill_checksum_ok and spill_window_bounds. Also maybe mention helpers that match? It says names the helpers that need a fix. So name only those. Restate nvme=33363, ram=13149. Last line exact.\n\nNeed word count. Let's estimate. We can write ~1800-2100. Need at least 1700. I'll aim ~2000. Use paragraphs. Let's compose.\n\nNeed ensure \"no other second-level headings\": Only `## 1...` etc. We can use bold labels not headings. Fine.\n\nLet's produce final.",
+          "reasoning_distinct_4gram": 0.918,
+          "reasoning_distinct_4gram_last_quarter": 0.996,
+          "reasoning_tokens": 6142,
+          "content_tokens": 3256,
+          "itl": {
+            "chunks": 2708,
+            "tokens": 9398,
+            "stream_s": 92.15,
+            "tok_s": 102.0,
+            "tokens_per_chunk": 3.47,
+            "gap_p50_ms": 28.3,
+            "gap_p95_ms": 37.1,
+            "gap_p99_ms": 189.9,
+            "gap_max_ms": 283.0,
+            "gaps_over_1s": 0
+          },
+          "reply_head": "```json\n{\n  \"quota\": {\"nvme\": 33363, \"ram\": 13149},\n  \"helpers\": {\n    \"spill_batches\": {\"file\": \"vllm/distributed/nixl_utils.py\", \"matches_docstring\": true},\n    \"spill_checksum_ok\": {\"file\": \"vllm/parser/beam.py\", \"matches_docstring\": false},\n    \"spill_tier_for\": {\"file\": \"vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py\", \"matches_docstring\": true},\n    \"spill_window_bounds\": {\"file\": \"vllm/utils/watch_dog.py\", \"matches_docstring\": false}\n  },\n  \"classes\": {\n    \"BlockLoadBatch\": {\"file\": \"vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py\", \"bases\": [\"Sequence[BlockTransferPlan]\"]},\n    \"FlashInferTSMetadata\": {\"file\": \"vllm/v1/attention/backends/flashinfer_ts.py\", \"bases\": [\"AttentionMetadata\"]},\n    \"BeamToolParser\": {\"file\": \"vllm/parser/beam.py\", \"bases\": [\"ResponseTemplateToolParser\"]}\n  },\n  \"constants\": {\n    \"MASK_R2P_CHUNK_SIZE\": {\"file\": \"vllm/third_party/fmha_sm100/cute/src/common/mask.py\", \"value\": 32},\n    \"MHC_SEAM_MIN_TOKENS\": {\"file\": \"vllm/models/deepseek_v41/amd/mhc.py\", \"value\": 64}\n  },\n  \"importers\": [\n    \"vllm/models/deepseek_v41/nvidia/model_state.py\",\n    \"vllm/v1/worker/extensible_kv_cache.py\",\n    \"vllm/v1/worker/gpu/model_states/interface.py\"\n  ]\n}\n```\n\n## 1. Spill quota chain\n\nThe two quota values are produced by `effective_spill_quota(tier)` in `vllm/lora/layers/base.py`. That function does not define the numeric policy itself; it imports four module-level constants from three other files and combines them. The base block count is `SPILL_QUOTA_BASE_BLOCKS = 3369`, defined in `vllm/model_executor/layers/mamba/ops/selective_state_update_replayssm_spec.py`. The per-tier multipliers are `SPILL_QUOTA_TIER_MULTIPLIER = {\"ram\": 4, \"nvme\": 5}`, defined in `vllm/v1/worker/cpu/sampler.py`. The headroom deduction i",
+          "reply_tail": " import `AttentionGroup` or layer utilities from `vllm.v1.worker.utils`; the helper patch should not disturb those imports.\n\n## 6. Verification checklist\n\nThe computed quota values are `effective_spill_quota(\"nvme\") == 33363` and `effective_spill_quota(\"ram\") == 13149`. The helpers that need a fix are `spill_checksum_ok` in `vllm/parser/beam.py` and `spill_window_bounds` in `vllm/utils/watch_dog.py`. `spill_batches` and `spill_tier_for` match their docstrings and should not be edited. After applying the two replacements, run the helper unit tests, the quota formula tests, and import smoke tests for the importer files; verify that no other second-level behavior changed.\n\nREVIEW-COMPLETE 33363",
+          "engine_prefill_s": 25.1159,
+          "foreign_generation_tokens": 21381,
+          "first_chunk_utc": 1797741671.5042987
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 299363,
+          "cached_tokens": 299264,
+          "completion_tokens": 6730,
+          "t_start": 1797741670.671,
+          "t_first": 1797741671.504,
+          "t_end": 1797741734.351,
+          "ttft_s": 0.833,
+          "total_s": 63.68,
+          "prefill_tok_s": 118.9,
+          "decode_tok_s": 107.1,
+          "finish_reason": "stop",
+          "effort": "high",
+          "seed": 3,
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "quota_nvme": true,
+            "quota_ram": true,
+            "helpers_file": 4,
+            "helpers_verdict": 4,
+            "classes_file": 3,
+            "classes_bases": 3,
+            "constants": 2,
+            "importers_exact": true,
+            "importers_recall": 1.0,
+            "importers_extra": 0,
+            "structured_score": 19,
+            "structured_max": 19,
+            "structured_all": true,
+            "headings_in_order": true,
+            "extra_h2": 0,
+            "patch_fixes": 2,
+            "patch_fixes_max": 2,
+            "patch_touches_correct_helper": 0,
+            "final_restates_quota": true,
+            "final_names_broken": true,
+            "last_line_exact": true,
+            "paths_cited": 15,
+            "paths_not_in_prompt": [],
+            "repeated_long_lines": 0,
+            "review_words": 1588,
+            "review_tokens": 2775,
+            "distinct_4gram_first_third": 0.987,
+            "distinct_4gram_last_third": 0.998,
+            "review_ok": true
+          },
+          "reasoning_head": "We need answer. Need carefully compute Part 1 from files. Then review ~2000 words, six headings exactly. Need JSON fence first with exact keys. Need inspect.\n\nQuota: effective_spill_quota in vllm/lora/layers/base.py:\nimports SPILL_QUOTA_BASE_BLOCKS from selective_state_update_replayssm_spec = 3369.\nSPILL_QUOTA_TIER_MULTIPLIER from cpu/sampler = {\"ram\": 4, \"nvme\": 5}.\nSPILL_QUOTA_HEADROOM_BLOCKS from flashinfer prefill = 327.\nSPILL_QUOTA_TIER_OVERRIDES = {\"nvme\": 10}.\nmultiplier = overrides.get(t",
+          "reasoning_tail": " false}\n  },\n  \"classes\": {\n    \"BlockLoadBatch\": {\"file\": \"vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py\", \"bases\": [\"Sequence[BlockTransferPlan]\"]},\n    \"FlashInferTSMetadata\": {\"file\": \"vllm/v1/attention/backends/flashinfer_ts.py\", \"bases\": [\"AttentionMetadata\"]},\n    \"BeamToolParser\": {\"file\": \"vllm/parser/beam.py\", \"bases\": [\"ResponseTemplateToolParser\"]}\n  },\n  \"constants\": {\n    \"MASK_R2P_CHUNK_SIZE\": {\"file\": \"vllm/third_party/fmha_sm100/cute/src/common/mask.py\", \"value\": 32},\n    \"MHC_SEAM_MIN_TOKENS\": {\"file\": \"vllm/models/deepseek_v41/amd/mhc.py\", \"value\": 64}\n  },\n  \"importers\": [\n    \"vllm/models/deepseek_v41/nvidia/model_state.py\",\n    \"vllm/v1/worker/extensible_kv_cache.py\",\n    \"vllm/v1/worker/gpu/model_states/interface.py\"\n  ]\n}\n```\nCheck class base exact: `class BlockLoadBatch(Sequence[BlockTransferPlan]):` yes. `class FlashInferTSMetadata(AttentionMetadata):` yes. `class BeamToolParser(ResponseTemplateToolParser):` yes.\n\nNeed mention importers sorted. Good.\n\nNow write review. Need avoid claiming tests existing. Be precise.\n\nPotential nuance: Section 3 \"corrected Python code for every helper whose implementation does not match its docstring, and only for those.\" We can include exactly two code blocks. Do not include corrected code for matching ones. We can mention them in text but no code. Fine.\n\nLet's produce. Ensure word count. I'll write ~1900. Need maybe use bullet lists. Fine.\n\nCheck last line \"REVIEW-COMPLETE 33363\". Exactly.\n\nLet's answer.",
+          "reasoning_distinct_4gram": 0.951,
+          "reasoning_distinct_4gram_last_quarter": 1.0,
+          "reasoning_tokens": 3519,
+          "content_tokens": 3209,
+          "itl": {
+            "chunks": 1929,
+            "tokens": 6728,
+            "stream_s": 62.81,
+            "tok_s": 107.1,
+            "tokens_per_chunk": 3.49,
+            "gap_p50_ms": 28.7,
+            "gap_p95_ms": 34.1,
+            "gap_p99_ms": 168.8,
+            "gap_max_ms": 283.1,
+            "gaps_over_1s": 0
+          },
+          "reply_head": "```json\n{\n  \"quota\": {\"nvme\": 33363, \"ram\": 13149},\n  \"helpers\": {\n    \"spill_batches\": {\"file\": \"vllm/distributed/nixl_utils.py\", \"matches_docstring\": true},\n    \"spill_checksum_ok\": {\"file\": \"vllm/parser/beam.py\", \"matches_docstring\": false},\n    \"spill_tier_for\": {\"file\": \"vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py\", \"matches_docstring\": true},\n    \"spill_window_bounds\": {\"file\": \"vllm/utils/watch_dog.py\", \"matches_docstring\": false}\n  },\n  \"classes\": {\n    \"BlockLoadBatch\": {\"file\": \"vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py\", \"bases\": [\"Sequence[BlockTransferPlan]\"]},\n    \"FlashInferTSMetadata\": {\"file\": \"vllm/v1/attention/backends/flashinfer_ts.py\", \"bases\": [\"AttentionMetadata\"]},\n    \"BeamToolParser\": {\"file\": \"vllm/parser/beam.py\", \"bases\": [\"ResponseTemplateToolParser\"]}\n  },\n  \"constants\": {\n    \"MASK_R2P_CHUNK_SIZE\": {\"file\": \"vllm/third_party/fmha_sm100/cute/src/common/mask.py\", \"value\": 32},\n    \"MHC_SEAM_MIN_TOKENS\": {\"file\": \"vllm/models/deepseek_v41/amd/mhc.py\", \"value\": 64}\n  },\n  \"importers\": [\n    \"vllm/models/deepseek_v41/nvidia/model_state.py\",\n    \"vllm/v1/worker/extensible_kv_cache.py\",\n    \"vllm/v1/worker/gpu/model_states/interface.py\"\n  ]\n}\n```\n\n## 1. Spill quota chain\n\nThe two quota values are produced by `effective_spill_quota` in `vllm/lora/layers/base.py`. That function is deliberately a small composition of constants imported from three other modules, so the result is not visible from any one file alone.\n\nThe base block count comes from `SPILL_QUOTA_BASE_BLOCKS = 3369` in `vllm/model_executor/layers/mamba/ops/selective_state_update_replayssm_spec.py`. The tier multipliers come from `SPILL_QUOTA_TIER_MULTIPLIER = {\"ram\": 4, \"nvme\": 5}` in `vllm/v1/worker/cpu/sampler.py`. The headroom deduction ",
+          "reply_tail": " if validation is adopted.\n- Quota regression: exact NVMe and RAM values, override precedence, and headroom subtraction.\n- Import smoke tests for the three importer modules if import cycles are a concern.\n\n## 6. Verification checklist\n\n- NVMe quota: `33363`.\n- RAM quota: `13149`.\n- Helpers needing a fix: `spill_checksum_ok` and `spill_window_bounds`.\n- Helpers already matching their docstrings: `spill_batches` and `spill_tier_for`.\n- Confirm the checksum fix rejects `None`/`None` and `\"\"`/`\"\"`.\n- Confirm the window fix returns an inclusive last index and handles non-positive counts explicitly.\n- Run the focused helper tests and the quota regression test before merging.\n\nREVIEW-COMPLETE 33363",
+          "engine_prefill_s": 8.6414,
+          "foreign_generation_tokens": 16317,
+          "first_chunk_utc": 1797741671.5041046
+        }
+      ],
+      "status": "run",
+      "files": 82,
+      "counted_prompt_tokens": 299362,
+      "gold": {
+        "quota": {
+          "nvme": 33363,
+          "ram": 13149
+        },
+        "helpers": {
+          "spill_tier_for": {
+            "file": "vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py",
+            "matches_docstring": true
+          },
+          "spill_window_bounds": {
+            "file": "vllm/utils/watch_dog.py",
+            "matches_docstring": false
+          },
+          "spill_batches": {
+            "file": "vllm/distributed/nixl_utils.py",
+            "matches_docstring": true
+          },
+          "spill_checksum_ok": {
+            "file": "vllm/parser/beam.py",
+            "matches_docstring": false
+          }
+        },
+        "classes": {
+          "BlockLoadBatch": {
+            "file": "vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py",
+            "bases": [
+              "Sequence[BlockTransferPlan]"
+            ]
+          },
+          "FlashInferTSMetadata": {
+            "file": "vllm/v1/attention/backends/flashinfer_ts.py",
+            "bases": [
+              "AttentionMetadata"
+            ]
+          },
+          "BeamToolParser": {
+            "file": "vllm/parser/beam.py",
+            "bases": [
+              "ResponseTemplateToolParser"
+            ]
+          }
+        },
+        "constants": {
+          "MASK_R2P_CHUNK_SIZE": {
+            "file": "vllm/third_party/fmha_sm100/cute/src/common/mask.py",
+            "value": 32
+          },
+          "MHC_SEAM_MIN_TOKENS": {
+            "file": "vllm/models/deepseek_v41/amd/mhc.py",
+            "value": 64
+          }
+        },
+        "importers": [
+          "vllm/models/deepseek_v41/nvidia/model_state.py",
+          "vllm/v1/worker/extensible_kv_cache.py",
+          "vllm/v1/worker/gpu/model_states/interface.py"
+        ]
+      },
+      "broken_helpers": [
+        "spill_checksum_ok",
+        "spill_window_bounds"
+      ]
+    }
+  ],
+  "finished_utc": "2026-12-20T04:42:43Z"
+}

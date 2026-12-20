@@ -1,0 +1,253 @@
+{
+ "trace": "vis4_dp0_pp0_tp0_pcp0_dcp0_ep0_rank0.1797742514331794447.pt.trace.json.gz",
+ "trace_span_ms": 3525.8,
+ "first_upload_ms_after_trace_start": 718.2,
+ "images_encoded": 4,
+ "per_image_median": {
+  "step_ms": 287.4,
+  "encoder_window_ms": 99.9,
+  "encoder_gpu_busy_ms": 91.2,
+  "encoder_gpu_idle_ms": 9.4,
+  "upload_mib": 468.2,
+  "upload_gpu_copy_ms": 18.8,
+  "cpu_copy_ms": 48.2,
+  "language_model_part_of_step_ms": 168.6
+ },
+ "prefill_steps_without_an_image_ms": [
+  151.4,
+  202.0,
+  177.0,
+  180.4,
+  161.9,
+  177.3,
+  178.1,
+  161.6,
+  197.9
+ ],
+ "bursts": [
+  {
+   "step": "execute_context_2(1018)_generation_1(6)",
+   "step_ms": 295.4,
+   "step_start_to_first_upload_ms": 16.8,
+   "encoder_window_ms": 111.0,
+   "encoder_gpu_busy_ms": 99.5,
+   "encoder_gpu_idle_ms": 11.5,
+   "language_model_part_of_step_ms": 167.2,
+   "upload_copies": 132,
+   "upload_mib": 466.2,
+   "upload_gpu_copy_ms": 18.9,
+   "cpu_copy_calls_over_0p5ms": 1,
+   "cpu_copy_ms": 54.2,
+   "gpu_ms_by_category": {
+    "all-reduce / all-gather, NCCL": 49.51,
+    "stage upload (Memcpy HtoD)": 19.51,
+    "other": 14.38,
+    "BF16 GEMM (cuBLAS/CUTLASS: wo_a, heads, router)": 12.51,
+    "PyTorch elementwise, index, reduce": 1.9,
+    "all-reduce, vLLM custom (cross_device_reduce)": 0.81,
+    "activation, RMSNorm": 0.79,
+    "mHC": 0.05
+   },
+   "top_kernels": [
+    {
+     "kernel": "ncclDevKernel_AllReduce_bf16_RING(ncclDevKernelArgsStorage<4096ul>)",
+     "launches": 65,
+     "ms": 49.51
+    },
+    {
+     "kernel": "Memcpy HtoD (Pinned -> Device)",
+     "launches": 276,
+     "ms": 19.5
+    },
+    {
+     "kernel": "void flash::flash_fwd_kernel<Flash_fwd_kernel_traits<64, 128, 128, 4, false, false, cutlass::bfloat16_t, Fl...",
+     "launches": 32,
+     "ms": 12.26
+    },
+    {
+     "kernel": "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn",
+     "launches": 32,
+     "ms": 4.74
+    },
+    {
+     "kernel": "ampere_bf16_s16816gemm_bf16_128x128_ldg8_relu_f2f_stages_32x5_tn",
+     "launches": 32,
+     "ms": 2.98
+    },
+    {
+     "kernel": "ampere_bf16_s16816gemm_bf16_128x256_ldg8_f2f_stages_64x3_tn",
+     "launches": 32,
+     "ms": 2.88
+    }
+   ]
+  },
+  {
+   "step": "execute_context_2(1018)_generation_1(6)",
+   "step_ms": 291.2,
+   "step_start_to_first_upload_ms": 15.6,
+   "encoder_window_ms": 99.7,
+   "encoder_gpu_busy_ms": 90.3,
+   "encoder_gpu_idle_ms": 9.5,
+   "language_model_part_of_step_ms": 175.5,
+   "upload_copies": 134,
+   "upload_mib": 468.4,
+   "upload_gpu_copy_ms": 18.9,
+   "cpu_copy_calls_over_0p5ms": 1,
+   "cpu_copy_ms": 45.6,
+   "gpu_ms_by_category": {
+    "all-reduce / all-gather, NCCL": 40.93,
+    "stage upload (Memcpy HtoD)": 19.3,
+    "other": 14.37,
+    "BF16 GEMM (cuBLAS/CUTLASS: wo_a, heads, router)": 12.5,
+    "PyTorch elementwise, index, reduce": 1.88,
+    "activation, RMSNorm": 0.79,
+    "all-reduce, vLLM custom (cross_device_reduce)": 0.37,
+    "mHC": 0.05
+   },
+   "top_kernels": [
+    {
+     "kernel": "ncclDevKernel_AllReduce_bf16_RING(ncclDevKernelArgsStorage<4096ul>)",
+     "launches": 65,
+     "ms": 40.93
+    },
+    {
+     "kernel": "Memcpy HtoD (Pinned -> Device)",
+     "launches": 276,
+     "ms": 19.3
+    },
+    {
+     "kernel": "void flash::flash_fwd_kernel<Flash_fwd_kernel_traits<64, 128, 128, 4, false, false, cutlass::bfloat16_t, Fl...",
+     "launches": 32,
+     "ms": 12.24
+    },
+    {
+     "kernel": "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn",
+     "launches": 32,
+     "ms": 4.73
+    },
+    {
+     "kernel": "ampere_bf16_s16816gemm_bf16_128x128_ldg8_relu_f2f_stages_32x5_tn",
+     "launches": 32,
+     "ms": 2.99
+    },
+    {
+     "kernel": "ampere_bf16_s16816gemm_bf16_128x256_ldg8_f2f_stages_64x3_tn",
+     "launches": 32,
+     "ms": 2.88
+    }
+   ]
+  },
+  {
+   "step": "execute_context_2(1018)_generation_1(6)",
+   "step_ms": 283.6,
+   "step_start_to_first_upload_ms": 13.1,
+   "encoder_window_ms": 100.1,
+   "encoder_gpu_busy_ms": 92.1,
+   "encoder_gpu_idle_ms": 8.0,
+   "language_model_part_of_step_ms": 170.1,
+   "upload_copies": 134,
+   "upload_mib": 468.2,
+   "upload_gpu_copy_ms": 18.7,
+   "cpu_copy_calls_over_0p5ms": 1,
+   "cpu_copy_ms": 47.8,
+   "gpu_ms_by_category": {
+    "all-reduce / all-gather, NCCL": 42.92,
+    "stage upload (Memcpy HtoD)": 19.07,
+    "other": 14.4,
+    "BF16 GEMM (cuBLAS/CUTLASS: wo_a, heads, router)": 12.54,
+    "PyTorch elementwise, index, reduce": 1.89,
+    "activation, RMSNorm": 0.79,
+    "all-reduce, vLLM custom (cross_device_reduce)": 0.35,
+    "mHC": 0.05
+   },
+   "top_kernels": [
+    {
+     "kernel": "ncclDevKernel_AllReduce_bf16_RING(ncclDevKernelArgsStorage<4096ul>)",
+     "launches": 65,
+     "ms": 42.92
+    },
+    {
+     "kernel": "Memcpy HtoD (Pinned -> Device)",
+     "launches": 276,
+     "ms": 19.07
+    },
+    {
+     "kernel": "void flash::flash_fwd_kernel<Flash_fwd_kernel_traits<64, 128, 128, 4, false, false, cutlass::bfloat16_t, Fl...",
+     "launches": 32,
+     "ms": 12.28
+    },
+    {
+     "kernel": "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn",
+     "launches": 32,
+     "ms": 4.76
+    },
+    {
+     "kernel": "ampere_bf16_s16816gemm_bf16_128x128_ldg8_relu_f2f_stages_32x5_tn",
+     "launches": 32,
+     "ms": 2.99
+    },
+    {
+     "kernel": "ampere_bf16_s16816gemm_bf16_128x256_ldg8_f2f_stages_64x3_tn",
+     "launches": 32,
+     "ms": 2.88
+    }
+   ]
+  },
+  {
+   "step": "execute_context_2(1018)_generation_1(6)",
+   "step_ms": 280.3,
+   "step_start_to_first_upload_ms": 14.6,
+   "encoder_window_ms": 99.4,
+   "encoder_gpu_busy_ms": 90.1,
+   "encoder_gpu_idle_ms": 9.3,
+   "language_model_part_of_step_ms": 165.9,
+   "upload_copies": 134,
+   "upload_mib": 468.2,
+   "upload_gpu_copy_ms": 18.7,
+   "cpu_copy_calls_over_0p5ms": 1,
+   "cpu_copy_ms": 48.7,
+   "gpu_ms_by_category": {
+    "all-reduce / all-gather, NCCL": 40.96,
+    "stage upload (Memcpy HtoD)": 19.13,
+    "other": 14.37,
+    "BF16 GEMM (cuBLAS/CUTLASS: wo_a, heads, router)": 12.48,
+    "PyTorch elementwise, index, reduce": 1.87,
+    "activation, RMSNorm": 0.79,
+    "all-reduce, vLLM custom (cross_device_reduce)": 0.36,
+    "mHC": 0.05
+   },
+   "top_kernels": [
+    {
+     "kernel": "ncclDevKernel_AllReduce_bf16_RING(ncclDevKernelArgsStorage<4096ul>)",
+     "launches": 65,
+     "ms": 40.96
+    },
+    {
+     "kernel": "Memcpy HtoD (Pinned -> Device)",
+     "launches": 276,
+     "ms": 19.13
+    },
+    {
+     "kernel": "void flash::flash_fwd_kernel<Flash_fwd_kernel_traits<64, 128, 128, 4, false, false, cutlass::bfloat16_t, Fl...",
+     "launches": 32,
+     "ms": 12.24
+    },
+    {
+     "kernel": "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn",
+     "launches": 32,
+     "ms": 4.72
+    },
+    {
+     "kernel": "ampere_bf16_s16816gemm_bf16_128x128_ldg8_relu_f2f_stages_32x5_tn",
+     "launches": 32,
+     "ms": 2.98
+    },
+    {
+     "kernel": "ampere_bf16_s16816gemm_bf16_128x256_ldg8_f2f_stages_64x3_tn",
+     "launches": 32,
+     "ms": 2.88
+    }
+   ]
+  }
+ ]
+}

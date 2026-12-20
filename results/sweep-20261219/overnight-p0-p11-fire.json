@@ -1,0 +1,58 @@
+[
+  {
+    "extra": {},
+    "completion_tokens": 300,
+    "finish": "length",
+    "words": 300,
+    "leading_echo_run": 300,
+    "distinct_words": 1,
+    "tail": " echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo"
+  },
+  {
+    "extra": {
+      "repetition_penalty": 1.03,
+      "repeat_last_n": 128
+    },
+    "completion_tokens": 300,
+    "finish": "length",
+    "words": 300,
+    "leading_echo_run": 300,
+    "distinct_words": 1,
+    "tail": " echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo"
+  },
+  {
+    "extra": {
+      "repetition_penalty": 1.05,
+      "repeat_last_n": 128
+    },
+    "completion_tokens": 300,
+    "finish": "length",
+    "words": 300,
+    "leading_echo_run": 300,
+    "distinct_words": 1,
+    "tail": " echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo"
+  },
+  {
+    "extra": {
+      "repetition_penalty": 1.3,
+      "repeat_last_n": 128
+    },
+    "completion_tokens": 216,
+    "finish": "stop",
+    "words": 215,
+    "leading_echo_run": 215,
+    "distinct_words": 1,
+    "tail": " echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo"
+  },
+  {
+    "extra": {
+      "repetition_penalty": 1.05
+    },
+    "completion_tokens": 300,
+    "finish": "length",
+    "words": 300,
+    "leading_echo_run": 300,
+    "distinct_words": 1,
+    "tail": " echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo echo"
+  }
+]

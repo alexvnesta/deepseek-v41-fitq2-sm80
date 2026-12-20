@@ -1,0 +1,107 @@
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                   execute_context_0(0)_generation_1(6)         0.00%       0.000us         0.00%       0.000us       0.000us        7.931s       351.27%        7.931s       4.406ms          1800  
+void fitq::(anonymous namespace)::gemm_kernel<12, tr...         0.00%       0.000us         0.00%       0.000us       0.000us     348.222ms        15.42%     348.222ms      74.406us          4680  
+void marlin::Marlin<1125899906909960l, 2814749767172...         0.00%       0.000us         0.00%       0.000us       0.000us     281.009ms        12.45%     281.009ms      16.727us         16800  
+void marlin::Marlin<1125899906909960l, 2814749767172...         0.00%       0.000us         0.00%       0.000us       0.000us     220.662ms         9.77%     220.662ms      21.136us         10440  
+void fitq::(anonymous namespace)::gemm_kernel<12, fa...         0.00%       0.000us         0.00%       0.000us       0.000us     184.122ms         8.15%     184.122ms      39.342us          4680  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us     162.990ms         7.22%     162.990ms      15.979us         10200  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us     145.408ms         6.44%     145.408ms      14.777us          9840  
+void marlin_moe_wna16::Marlin<1125899906909960l, 562...         0.00%       0.000us         0.00%       0.000us       0.000us     136.913ms         6.06%     136.913ms      38.031us          3600  
+ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f...         0.00%       0.000us         0.00%       0.000us       0.000us     127.637ms         5.65%     127.637ms      24.736us          5160  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us      53.387ms         2.36%      53.387ms      10.346us          5160  
+void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm...         0.00%       0.000us         0.00%       0.000us       0.000us      42.223ms         1.87%      42.223ms       9.774us          4320  
+                                               aten::mm         0.37%       8.041ms         0.52%      11.381ms      94.839us      40.539ms         1.80%      40.539ms     337.827us           120  
+ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_6...         0.00%       0.000us         0.00%       0.000us       0.000us      40.352ms         1.79%      40.352ms     336.267us           120  
+ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f...         0.00%       0.000us         0.00%       0.000us       0.000us      38.609ms         1.71%      38.609ms     321.739us           120  
+fitq::(anonymous namespace)::prep_kernel(fitq::(anon...         0.00%       0.000us         0.00%       0.000us       0.000us      38.181ms         1.69%      38.181ms       8.158us          4680  
+void vllm::deepseek_v4_fused_ops::fusedDeepseekV4QNo...         0.00%       0.000us         0.00%       0.000us       0.000us      29.210ms         1.29%      29.210ms       5.661us          5160  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us      28.725ms         1.27%      28.725ms       5.567us          5160  
+                                      _dsv4_topk_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      24.098ms         1.07%      24.098ms       5.020us          4800  
+fitq::(anonymous namespace)::quant_kernel(fitq::(ano...         0.00%       0.000us         0.00%       0.000us       0.000us      23.774ms         1.05%      23.774ms       5.080us          4680  
+void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_...         0.00%       0.000us         0.00%       0.000us       0.000us      21.000ms         0.93%      21.000ms      35.001us           600  
+void fitq::(anonymous namespace)::combine_kernel<flo...         0.00%       0.000us         0.00%       0.000us       0.000us      20.744ms         0.92%      20.744ms       4.432us          4680  
+void vllm::act_and_mul_kernel<c10::BFloat16, __nv_bf...         0.00%       0.000us         0.00%       0.000us       0.000us      20.293ms         0.90%      20.293ms       3.598us          5640  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us      18.950ms         0.84%      18.950ms      26.320us           720  
+void at::native::elementwise_kernel<128, 4, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us      18.295ms         0.81%      18.295ms       3.465us          5280  
+void cublasLt::splitKreduce_kernel<32, 16, int, floa...         0.00%       0.000us         0.00%       0.000us       0.000us      17.979ms         0.80%      17.979ms       3.188us          5640  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      15.112ms         0.67%      15.112ms       2.135us          7080  
+void cutlass::Kernel2<cutlass_80_wmma_tensorop_s1616...         0.00%       0.000us         0.00%       0.000us       0.000us      14.114ms         0.63%      14.114ms      14.702us           960  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us      13.506ms         0.60%      13.506ms       8.039us          1680  
+                                                 kernel         0.00%       0.000us         0.00%       0.000us       0.000us      13.433ms         0.59%      13.433ms       2.332us          5760  
+void vllm::moe::moe_align_block_size_kernel<int>(int...         0.00%       0.000us         0.00%       0.000us       0.000us      12.334ms         0.55%      12.334ms       6.852us          1800  
+           _compute_global_topk_indices_and_lens_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       9.865ms         0.44%       9.865ms       2.163us          4560  
+       ampere_s16816gemm_bf16_64x64_ldg8_stages_64x5_tn         0.00%       0.000us         0.00%       0.000us       0.000us       9.442ms         0.42%       9.442ms       7.153us          1320  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us       8.255ms         0.37%       8.255ms      11.465us           720  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us       6.499ms         0.29%       6.499ms      13.540us           480  
+void cublasLt::splitKreduce_kernel<32, 16, int, floa...         0.00%       0.000us         0.00%       0.000us       0.000us       5.707ms         0.25%       5.707ms       3.963us          1440  
+void vllm::moe::moe_sum_vec_kernel<c10::BFloat16, in...         0.00%       0.000us         0.00%       0.000us       0.000us       5.502ms         0.24%       5.502ms       4.169us          1320  
+                                   _topp_sb_step_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       5.493ms         0.24%       5.493ms       9.155us           600  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us       5.121ms         0.23%       5.121ms      10.669us           480  
+                                            aten::copy_         0.95%      20.927ms         2.23%      49.003ms      10.702us       4.554ms         0.20%       5.122ms       1.119us          4579  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us       4.405ms         0.20%       4.405ms       9.178us           480  
+                       _fused_save_compress_norm_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       4.373ms         0.19%       4.373ms       9.111us           480  
+                          _token_request_mapping_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       4.324ms         0.19%       4.324ms       2.772us          1560  
+void vllm::moe::count_and_sort_expert_tokens_kernel<...         0.00%       0.000us         0.00%       0.000us       0.000us       3.815ms         0.17%       3.815ms       2.120us          1800  
+                   _compute_swa_indices_and_lens_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       3.730ms         0.17%       3.730ms       3.886us           960  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       3.717ms         0.16%       3.717ms       2.816us          1320  
+                         _swiglu_limit_pad_aware_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       3.664ms         0.16%       3.664ms       2.775us          1320  
+                               mhc_post_tilelang_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       2.848ms         0.13%       2.848ms       5.934us           480  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us       2.753ms         0.12%       2.753ms       2.868us           960  
+void at::native::vectorized_elementwise_kernel<2, at...         0.00%       0.000us         0.00%       0.000us       0.000us       2.640ms         0.12%       2.640ms       2.750us           960  
+                                            aten::index         0.63%      13.820ms         1.15%      25.400ms      35.277us       2.573ms         0.11%       2.573ms       3.573us           720  
+void vllm::rms_norm_kernel<c10::BFloat16, 8, 2, true...         0.00%       0.000us         0.00%       0.000us       0.000us       2.434ms         0.11%       2.434ms       3.380us           720  
+void vllm::moe::topkGatingSoftplusSqrt<4, 128, 4, 16...         0.00%       0.000us         0.00%       0.000us       0.000us       2.413ms         0.11%       2.413ms       6.702us           360  
+                          _prepare_dflash_inputs_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       2.315ms         0.10%       2.315ms       6.432us           360  
+                                          memcpy32_post         0.00%       0.000us         0.00%       0.000us       0.000us       2.084ms         0.09%       2.084ms       1.736us          1200  
+                         Memcpy HtoD (Pinned -> Device)         0.00%       0.000us         0.00%       0.000us       0.000us       1.928ms         0.09%       1.928ms       1.755us          1099  
+void vllm::deepseek_v4_fused_ops::fusedDeepseekV4QNo...         0.00%       0.000us         0.00%       0.000us       0.000us       1.855ms         0.08%       1.855ms       5.154us           360  
+       ampere_s16816gemm_bf16_64x64_ldg8_stages_64x6_tn         0.00%       0.000us         0.00%       0.000us       0.000us       1.855ms         0.08%       1.855ms       3.865us           480  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us       1.748ms         0.08%       1.748ms       3.641us           480  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us       1.594ms         0.07%       1.594ms       3.321us           480  
+                                        _argmax_partial         0.00%       0.000us         0.00%       0.000us       0.000us       1.553ms         0.07%       1.553ms       2.588us           600  
+kernel_cutlass_kernel_vllmmodelsdeepseek_v41nvidiasp...         0.00%       0.000us         0.00%       0.000us       0.000us       1.389ms         0.06%       1.389ms      11.577us           120  
+void at::native::(anonymous namespace)::indexSelectS...         0.00%       0.000us         0.00%       0.000us       0.000us       1.257ms         0.06%       1.257ms       2.618us           480  
+                                       _resample_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       1.231ms         0.05%       1.231ms      10.256us           120  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       1.151ms         0.05%       1.151ms       4.797us           240  
+                          _fused_engram_post_wkv_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       1.112ms         0.05%       1.112ms       4.633us           240  
+                     _compute_local_logits_stats_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       1.104ms         0.05%       1.104ms       9.196us           120  
+                                         _argmax_finish         0.00%       0.000us         0.00%       0.000us       0.000us       1.083ms         0.05%       1.083ms       1.805us           600  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       1.082ms         0.05%       1.082ms       4.506us           240  
+                                    _temperature_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       1.076ms         0.05%       1.076ms       8.971us           120  
+                                      _rejection_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       1.069ms         0.05%       1.069ms       8.907us           120  
+                                 aten::_index_put_impl_         0.17%       3.759ms         0.35%       7.725ms      21.458us       1.015ms         0.04%       1.015ms       2.821us           360  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       1.015ms         0.04%       1.015ms       8.462us           120  
+                         Memcpy DtoH (Device -> Pinned)         0.00%       0.000us         0.00%       0.000us       0.000us     997.390us         0.04%     997.390us       1.662us           600  
+void vllm::moe::moe_sum_vec_dynamic_kernel<c10::BFlo...         0.00%       0.000us         0.00%       0.000us       0.000us     988.845us         0.04%     988.845us       2.747us           360  
+                                   _topp_sb_mask_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     970.764us         0.04%     970.764us       8.090us           120  
+void at::native::vectorized_gather_kernel<16, long>(...         0.00%       0.000us         0.00%       0.000us       0.000us     937.162us         0.04%     937.162us       3.905us           240  
+                                    _post_update_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     905.356us         0.04%     905.356us       7.545us           120  
+                                  _engram_lookup_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     888.270us         0.04%     888.270us       3.701us           240  
+                            _gather_block_tables_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     763.178us         0.03%     763.178us       6.360us           120  
+                                              aten::sub         0.21%       4.679ms         0.34%       7.565ms      21.015us     750.186us         0.03%     750.186us       2.084us           360  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us     740.143us         0.03%     740.143us       2.056us           360  
+                                       _hash_ids_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     731.685us         0.03%     731.685us       6.097us           120  
+void at::native::vectorized_elementwise_kernel<2, at...         0.00%       0.000us         0.00%       0.000us       0.000us     699.814us         0.03%     699.814us       2.916us           240  
+void vllm::vocab_embedding::vocab_parallel_embedding...         0.00%       0.000us         0.00%       0.000us       0.000us     682.861us         0.03%     682.861us       2.845us           240  
+void at::native::unrolled_elementwise_kernel<at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us     676.041us         0.03%     676.041us       5.634us           120  
+                               _insert_resampled_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     647.626us         0.03%     647.626us       5.397us           120  
+                           _gather_draft_sampled_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     634.570us         0.03%     634.570us       5.288us           120  
+                                  _topp_sb_stats_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     595.469us         0.03%     595.469us       4.962us           120  
+               _combine_sampled_and_draft_tokens_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     564.072us         0.02%     564.072us       4.701us           120  
+                                _gather_lookback_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     547.554us         0.02%     547.554us       4.563us           120  
+                        _indexer_decode_metadata_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     536.834us         0.02%     536.834us       2.237us           240  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us     517.382us         0.02%     517.382us       2.156us           240  
+                   _get_num_sampled_and_rejected_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     512.752us         0.02%     512.752us       4.273us           120  
+                                               aten::eq         0.17%       3.649ms         0.26%       5.802ms      24.176us     506.250us         0.02%     506.250us       2.109us           240  
+                                              aten::sum         0.11%       2.379ms         0.30%       6.509ms      54.238us     503.368us         0.02%     820.302us       6.836us           120  
+void at::native::reduce_kernel<512, 1, at::native::R...         0.00%       0.000us         0.00%       0.000us       0.000us     503.368us         0.02%     503.368us       4.195us           120  
+                           _hc_head_reduce_store_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     498.476us         0.02%     498.476us       2.077us           240  
+                          _compute_slot_mappings_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     485.672us         0.02%     485.672us       4.047us           120  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us     476.456us         0.02%     476.456us       1.985us           240  
+                              _ring_slot_mapping_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     452.036us         0.02%     452.036us       3.767us           120  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 2.201s
+Self CUDA time total: 2.258s
+

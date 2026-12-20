@@ -45,3 +45,6 @@ window opt-p1b on with `ROLLBACK_ENV=sweep-envs/opt-p1a-keep.env`.
 - `opt-p1e-probdraft-b800.env` (probabilistic draft sampling, 800 batched tokens) was not adopted.
 - `opt-sw3-all.env` is the production overrides file since 03:45 UTC: image `-sw3` with fast
   Engram staging, the 2x indexer workspace, and the opt-p1a and opt-p1c flags.
+- `overnight-p0-diag.env` is `opt-sw3-all.env` plus `VLLM_DSV41_ENGRAM_FASTIO_VERIFY=50` and the
+  torch profiler (`--profiler-config.*`, traces under `cache-fitq/vllm-prof`). One diagnostic boot
+  on 2026-12-20 04:49 to 05:03 UTC for `OVERNIGHT_PROFILE.md`; not a production configuration.

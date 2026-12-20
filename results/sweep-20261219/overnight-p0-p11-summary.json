@@ -1,0 +1,400 @@
+{
+ "synth300": {
+  "base": {
+   "extra_body": {},
+   "requests": [
+    {
+     "seed": 1,
+     "correct": true,
+     "structured": "19/19",
+     "review_ok": true,
+     "review_words": 2116,
+     "finish": "stop",
+     "out": 7871,
+     "think": 3904,
+     "cached": 299264,
+     "ttft_s": 2.259,
+     "decode_tok_s": 143.5,
+     "failed_checks": [],
+     "think_distinct4_last_quarter": 1.002
+    },
+    {
+     "seed": 2,
+     "correct": false,
+     "structured": "0/19",
+     "review_ok": false,
+     "review_words": 0,
+     "finish": "length",
+     "out": 20000,
+     "think": 20000,
+     "cached": 299264,
+     "ttft_s": 1.263,
+     "decode_tok_s": 253.8,
+     "failed_checks": [
+      "final_names_broken",
+      "final_restates_quota",
+      "headings_in_order",
+      "importers_exact",
+      "last_line_exact",
+      "parsed",
+      "quota_nvme",
+      "quota_ram",
+      "review_ok",
+      "structured_all"
+     ],
+     "think_distinct4_last_quarter": 0.008
+    },
+    {
+     "seed": 3,
+     "correct": false,
+     "structured": "19/19",
+     "review_ok": false,
+     "review_words": 1352,
+     "finish": "stop",
+     "out": 8563,
+     "think": 5305,
+     "cached": 299264,
+     "ttft_s": 1.443,
+     "decode_tok_s": 167.0,
+     "failed_checks": [
+      "review_ok"
+     ],
+     "think_distinct4_last_quarter": 0.997
+    }
+   ]
+  },
+  "rp103": {
+   "extra_body": {
+    "repetition_penalty": 1.03,
+    "repeat_last_n": 128
+   },
+   "requests": [
+    {
+     "seed": 1,
+     "correct": false,
+     "structured": "18/19",
+     "review_ok": true,
+     "review_words": 1505,
+     "finish": "stop",
+     "out": 6893,
+     "think": 3556,
+     "cached": 0,
+     "ttft_s": 87.406,
+     "decode_tok_s": 105.3,
+     "failed_checks": [
+      "importers_exact",
+      "structured_all"
+     ],
+     "think_distinct4_last_quarter": 0.984
+    },
+    {
+     "seed": 2,
+     "correct": true,
+     "structured": "19/19",
+     "review_ok": true,
+     "review_words": 1465,
+     "finish": "stop",
+     "out": 9400,
+     "think": 6142,
+     "cached": 299264,
+     "ttft_s": 0.841,
+     "decode_tok_s": 101.9,
+     "failed_checks": [],
+     "think_distinct4_last_quarter": 0.996
+    },
+    {
+     "seed": 3,
+     "correct": true,
+     "structured": "19/19",
+     "review_ok": true,
+     "review_words": 1588,
+     "finish": "stop",
+     "out": 6730,
+     "think": 3519,
+     "cached": 299264,
+     "ttft_s": 0.833,
+     "decode_tok_s": 107.1,
+     "failed_checks": [],
+     "think_distinct4_last_quarter": 1.0
+    }
+   ]
+  },
+  "rp105": {
+   "extra_body": {
+    "repetition_penalty": 1.05,
+    "repeat_last_n": 128
+   },
+   "requests": [
+    {
+     "seed": 1,
+     "correct": false,
+     "structured": "19/19",
+     "review_ok": false,
+     "review_words": 5702,
+     "finish": "length",
+     "out": 20000,
+     "think": 3257,
+     "cached": 299264,
+     "ttft_s": 0.758,
+     "decode_tok_s": 85.2,
+     "failed_checks": [
+      "final_names_broken",
+      "final_restates_quota",
+      "headings_in_order",
+      "last_line_exact",
+      "review_ok"
+     ],
+     "think_distinct4_last_quarter": 1.0
+    },
+    {
+     "seed": 2,
+     "correct": false,
+     "structured": "19/19",
+     "review_ok": false,
+     "review_words": 3832,
+     "finish": "length",
+     "out": 20000,
+     "think": 11668,
+     "cached": 299264,
+     "ttft_s": 0.838,
+     "decode_tok_s": 117.0,
+     "failed_checks": [
+      "final_names_broken",
+      "final_restates_quota",
+      "headings_in_order",
+      "last_line_exact",
+      "review_ok"
+     ],
+     "think_distinct4_last_quarter": 0.997
+    },
+    {
+     "seed": 3,
+     "correct": false,
+     "structured": "19/19",
+     "review_ok": false,
+     "review_words": 1697,
+     "finish": "stop",
+     "out": 7667,
+     "think": 3975,
+     "cached": 299264,
+     "ttft_s": 0.831,
+     "decode_tok_s": 102.1,
+     "failed_checks": [
+      "last_line_exact",
+      "review_ok"
+     ],
+     "think_distinct4_last_quarter": 1.002
+    }
+   ]
+  }
+ },
+ "greedy16": {
+  "base": [
+   {
+    "name": "synthesis_think_high_seed1",
+    "correct": true,
+    "finish": "stop",
+    "out": 941,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed2",
+    "correct": false,
+    "finish": "length",
+    "out": 12000,
+    "looped_to_cap": true
+   },
+   {
+    "name": "synthesis_think_high_seed3",
+    "correct": false,
+    "finish": "length",
+    "out": 12000,
+    "looped_to_cap": true
+   }
+  ],
+  "rp103": [
+   {
+    "name": "synthesis_think_high_seed1",
+    "correct": true,
+    "finish": "stop",
+    "out": 920,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed2",
+    "correct": true,
+    "finish": "stop",
+    "out": 914,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed3",
+    "correct": true,
+    "finish": "stop",
+    "out": 1126,
+    "looped_to_cap": false
+   }
+  ],
+  "rp105": [
+   {
+    "name": "synthesis_think_high_seed1",
+    "correct": true,
+    "finish": "stop",
+    "out": 1221,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed2",
+    "correct": false,
+    "finish": "length",
+    "out": 12000,
+    "looped_to_cap": true
+   },
+   {
+    "name": "synthesis_think_high_seed3",
+    "correct": true,
+    "finish": "stop",
+    "out": 1144,
+    "looped_to_cap": false
+   }
+  ],
+  "s1-base": [
+   {
+    "name": "synthesis_think_high_seed1",
+    "correct": true,
+    "finish": "stop",
+    "out": 951,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed2",
+    "correct": false,
+    "finish": "length",
+    "out": 6000,
+    "looped_to_cap": true
+   },
+   {
+    "name": "synthesis_think_high_seed3",
+    "correct": true,
+    "finish": "stop",
+    "out": 952,
+    "looped_to_cap": false
+   }
+  ],
+  "s1-rp103": [
+   {
+    "name": "synthesis_think_high_seed1",
+    "correct": true,
+    "finish": "stop",
+    "out": 969,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed2",
+    "correct": true,
+    "finish": "stop",
+    "out": 1209,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed3",
+    "correct": true,
+    "finish": "stop",
+    "out": 1319,
+    "looped_to_cap": false
+   }
+  ],
+  "s1-rp105": [
+   {
+    "name": "synthesis_think_high_seed1",
+    "correct": true,
+    "finish": "stop",
+    "out": 949,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed2",
+    "correct": true,
+    "finish": "stop",
+    "out": 1348,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed3",
+    "correct": true,
+    "finish": "stop",
+    "out": 1224,
+    "looped_to_cap": false
+   }
+  ],
+  "s2-base": [
+   {
+    "name": "synthesis_think_high_seed1",
+    "correct": false,
+    "finish": "length",
+    "out": 6000,
+    "looped_to_cap": true
+   },
+   {
+    "name": "synthesis_think_high_seed2",
+    "correct": true,
+    "finish": "stop",
+    "out": 812,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed3",
+    "correct": true,
+    "finish": "stop",
+    "out": 958,
+    "looped_to_cap": false
+   }
+  ],
+  "s2-rp103": [
+   {
+    "name": "synthesis_think_high_seed1",
+    "correct": true,
+    "finish": "stop",
+    "out": 1208,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed2",
+    "correct": true,
+    "finish": "stop",
+    "out": 1158,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed3",
+    "correct": true,
+    "finish": "stop",
+    "out": 1247,
+    "looped_to_cap": false
+   }
+  ],
+  "s2-rp105": [
+   {
+    "name": "synthesis_think_high_seed1",
+    "correct": true,
+    "finish": "stop",
+    "out": 994,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed2",
+    "correct": true,
+    "finish": "stop",
+    "out": 1199,
+    "looped_to_cap": false
+   },
+   {
+    "name": "synthesis_think_high_seed3",
+    "correct": true,
+    "finish": "stop",
+    "out": 1204,
+    "looped_to_cap": false
+   }
+  ]
+ }
+}

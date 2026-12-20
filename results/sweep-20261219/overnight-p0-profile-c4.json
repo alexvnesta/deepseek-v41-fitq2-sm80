@@ -1,0 +1,101 @@
+{
+  "label": "overnight-p0",
+  "prefix": "c4",
+  "started_utc": "2026-12-20T04:54:17Z",
+  "unprofiled": {
+    "seconds": 4.012,
+    "counters": {
+      "generation_tokens_total": 2078.0,
+      "spec_decode_num_accepted_tokens_per_pos_total": 1602.0,
+      "spec_decode_num_accepted_tokens_total": 1602.0,
+      "spec_decode_num_draft_tokens_total": 2385.0,
+      "spec_decode_num_drafts_total": 477.0,
+      "spec_decode_num_verified_tokens_per_pos_total": 2385.0,
+      "spec_decode_num_verified_tokens_total": 2385.0
+    },
+    "draft_steps": 477.0,
+    "ms_per_draft_step": 8.41,
+    "tokens_per_s": 518.0,
+    "tokens_per_step": 4.356
+  },
+  "profiled_window_including_trace_dump": {
+    "seconds": 3.01,
+    "counters": {
+      "generation_tokens_total": 1197.0,
+      "prompt_tokens_total": 6675.0,
+      "spec_decode_num_accepted_tokens_per_pos_total": 952.0,
+      "spec_decode_num_accepted_tokens_total": 952.0,
+      "spec_decode_num_draft_tokens_total": 1220.0,
+      "spec_decode_num_drafts_total": 244.0,
+      "spec_decode_num_verified_tokens_per_pos_total": 1220.0,
+      "spec_decode_num_verified_tokens_total": 1220.0
+    },
+    "draft_steps": 244.0,
+    "ms_per_draft_step": 12.335,
+    "tokens_per_s": 397.7,
+    "tokens_per_step": 4.906
+  },
+  "unprofiled_after": {
+    "seconds": 4.012,
+    "counters": {
+      "generation_tokens_total": 2566.0,
+      "spec_decode_num_accepted_tokens_per_pos_total": 2011.0,
+      "spec_decode_num_accepted_tokens_total": 2011.0,
+      "spec_decode_num_draft_tokens_total": 2780.0,
+      "spec_decode_num_drafts_total": 556.0,
+      "spec_decode_num_verified_tokens_per_pos_total": 2780.0,
+      "spec_decode_num_verified_tokens_total": 2780.0
+    },
+    "draft_steps": 556.0,
+    "ms_per_draft_step": 7.216,
+    "tokens_per_s": 639.6,
+    "tokens_per_step": 4.615
+  },
+  "streams": [
+    {
+      "error": null,
+      "request_bytes": 372,
+      "finish_reason": "stop",
+      "prompt_tokens": 28,
+      "completion_tokens": 4765,
+      "cached_tokens": 0,
+      "ttft_s": 0.267,
+      "total_s": 51.14,
+      "decode_tok_s": 93.6
+    },
+    {
+      "error": null,
+      "request_bytes": 376,
+      "finish_reason": "stop",
+      "prompt_tokens": 24,
+      "completion_tokens": 3333,
+      "cached_tokens": 0,
+      "ttft_s": 0.266,
+      "total_s": 40.044,
+      "decode_tok_s": 83.8
+    },
+    {
+      "error": null,
+      "request_bytes": 367,
+      "finish_reason": "stop",
+      "prompt_tokens": 25,
+      "completion_tokens": 4677,
+      "cached_tokens": 0,
+      "ttft_s": 0.266,
+      "total_s": 50.636,
+      "decode_tok_s": 92.8
+    },
+    {
+      "error": null,
+      "request_bytes": 368,
+      "finish_reason": "stop",
+      "prompt_tokens": 26,
+      "completion_tokens": 4904,
+      "cached_tokens": 0,
+      "ttft_s": 0.267,
+      "total_s": 51.624,
+      "decode_tok_s": 95.5
+    }
+  ],
+  "note": "counters are engine-wide: a foreign request during a window lowers ms_per_draft_step; compare tokens_per_s with the streams' own decode_tok_s"
+}

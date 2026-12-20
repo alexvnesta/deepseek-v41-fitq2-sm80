@@ -151,12 +151,15 @@ class Counter:
 
 
 def chat(base, model, messages, max_tokens, reasoning_effort="none", temperature=0.7, top_p=0.95,
-         seed=0, timeout=3600):
-    """One streaming request. `events` holds (unix time, completion tokens so far) per chunk."""
+         seed=0, timeout=3600, extra=None):
+    """One streaming request. `events` holds (unix time, completion tokens so far) per chunk.
+
+    `extra` is merged into the request body (for example repetition_penalty and repeat_last_n)."""
     body = {"model": model, "messages": messages, "max_tokens": max_tokens,
             "temperature": temperature, "top_p": top_p, "seed": seed, "stream": True,
             "stream_options": {"include_usage": True, "continuous_usage_stats": True},
             "reasoning_effort": reasoning_effort}
+    body.update(extra or {})
     out = {"error": None, "http_status": 200}
     content, reasoning, usage, finish, events = [], [], {}, None, []
     t0 = time.time()

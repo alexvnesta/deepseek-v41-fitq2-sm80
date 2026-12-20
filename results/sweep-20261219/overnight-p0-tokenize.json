@@ -1,0 +1,44 @@
+{
+  "started_utc": "2026-12-20T04:58:32Z",
+  "url": "http://127.0.0.1:18141",
+  "arms": [
+    {
+      "target_k": 150,
+      "prompt_tokens": 149262,
+      "prompt_chars": 556388,
+      "request_bytes": 574989,
+      "ids_json_bytes": 707896,
+      "chat_messages_s": [
+        0.747,
+        0.768,
+        0.785
+      ],
+      "plain_text_s": [
+        0.314,
+        0.32,
+        0.307
+      ],
+      "chat_messages_best_s": 0.747,
+      "tokens_per_s_best": 199694
+    },
+    {
+      "target_k": 300,
+      "prompt_tokens": 299363,
+      "prompt_chars": 1141200,
+      "request_bytes": 1179809,
+      "ids_json_bytes": 1427193,
+      "chat_messages_s": [
+        0.52,
+        0.558,
+        1.037
+      ],
+      "plain_text_s": [
+        0.698,
+        0.762,
+        0.779
+      ],
+      "chat_messages_best_s": 0.52,
+      "tokens_per_s_best": 575635
+    }
+  ]
+}

@@ -1,0 +1,207 @@
+{
+  "label": "overnight-p0-greedy16-rp105",
+  "started_utc": "2026-12-20T04:42:29Z",
+  "url": "http://127.0.0.1:18141",
+  "engine_url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "max_model_len": 327680,
+  "salt": "overnight-p0-greedy16",
+  "seed": "longctx-v1",
+  "arms": [
+    {
+      "family": "multihop",
+      "target_k": 16,
+      "target_tokens": 16000,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 15996,
+          "cached_tokens": 15872,
+          "completion_tokens": 53,
+          "ttft_s": 6.112,
+          "total_s": 6.523,
+          "prefill_tok_s": 20.3,
+          "decode_tok_s": 126.5,
+          "finish_reason": "stop",
+          "reasoning_chars": 0,
+          "reasoning_tail": "",
+          "name": "synthesis_direct",
+          "reasoning_effort": "none",
+          "temperature": 0.0,
+          "seed": 0,
+          "max_tokens": 400,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-13\",\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":3390}",
+          "correct": false,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": false,
+            "red_budget_total": false,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": -26,
+          "prompt_sha256": "41f72b1df5bd8db4",
+          "requests_running_before": 2.0,
+          "kv_cache_usage_after": 0.19275323275862066,
+          "foreign_prompt_tokens": 31992,
+          "foreign_generation_tokens": 572
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16022,
+          "cached_tokens": 16000,
+          "completion_tokens": 1221,
+          "ttft_s": 6.058,
+          "total_s": 17.598,
+          "prefill_tok_s": 3.6,
+          "decode_tok_s": 105.7,
+          "finish_reason": "stop",
+          "reasoning_chars": 3569,
+          "reasoning_tail": "ded RED but budget unchanged.\n\nD-26: \"Allocated budget of report D-26: 555 thousand credits.\" entry 75. yes 555.\n\nSum: 395 + 638 = 1033. +518 = 1551. +185 = 1736. +521 = 2257. +555 = 2812. Check arithmetic. 395+638=1033; 1033+518=1551; +185=1736; +521=257? Wait 1736+500=2236, +21=2257 yes; +555=2812. Good.\n\nNeed output single JSON object exactly keys. red_reports IDs ascending order likely strings \"D-16\" etc. facility_code string. red_budget_total integer 2812.\n\nEnsure no extra text. JSON valid.",
+          "name": "synthesis_think_high_seed1",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 1,
+          "max_tokens": 12000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\n  \"facility_code\": \"BK-8977\",\n  \"red_reports\": [\"D-16\", \"D-19\", \"D-20\", \"D-23\", \"D-24\", \"D-26\"],\n  \"red_budget_total\": 2812\n}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "41f72b1df5bd8db4",
+          "requests_running_before": 2.0,
+          "kv_cache_usage_after": 0.1920797413793104,
+          "foreign_prompt_tokens": 379657,
+          "foreign_generation_tokens": 5139
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16022,
+          "cached_tokens": 16000,
+          "completion_tokens": 12000,
+          "ttft_s": 0.306,
+          "total_s": 153.144,
+          "prefill_tok_s": 72.0,
+          "decode_tok_s": 78.5,
+          "finish_reason": "length",
+          "reasoning_chars": 44542,
+          "reasoning_tail": "revised to 518 thousand credits\". Let's check my initial analysis note at very start: I wrote:\n\"D-37 amendment: the allocated budget of report D-20 is revised to 519?\" Wait I wrote \"D-38? D-21? ...\". Actually first paragraph: \"D-32 amendment D-25? D-13 status GREEN; D-39? D-21? ...\". Then later: \"D-16 budget 395. D-19 638. D-23 185. D-24? Need budget D-25? ... D-26 RED.\" I didn't settle.\n\nLet's re-read the original prompt from the top in this chat window, specifically the line after entry 00110.",
+          "name": "synthesis_think_high_seed2",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 2,
+          "max_tokens": 12000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "",
+          "correct": false,
+          "checks": {
+            "parsed": false
+          },
+          "truncated_output": true,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "41f72b1df5bd8db4",
+          "requests_running_before": 4.0,
+          "kv_cache_usage_after": 0.22999730603448276,
+          "foreign_prompt_tokens": 373774,
+          "foreign_generation_tokens": 83740
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16022,
+          "cached_tokens": 16000,
+          "completion_tokens": 1144,
+          "ttft_s": 0.31,
+          "total_s": 9.953,
+          "prefill_tok_s": 71.0,
+          "decode_tok_s": 118.5,
+          "finish_reason": "stop",
+          "reasoning_chars": 3324,
+          "reasoning_tail": " Status amended to RED but budget unchanged 521.\n\nD-26: \"Allocated budget of report D-26: 555 thousand credits.\" Entry 75. yes 555.\n\nSum: 395 + 638 = 1033. +518 = 1551. +185 = 1736. +521 = 2257. +555 = 2812. Let's recalc: 395+638=1033; 1033+518=1551; +185=1736; +521=2257; +555=2812. Integer 2812.\n\nNeed output single JSON object exactly keys. red_reports IDs ascending order likely strings? \"IDs\" maybe [\"D-16\", ...]. Use exact. facility_code string. red_budget_total integer.\n\nEnsure no extra text.",
+          "name": "synthesis_think_high_seed3",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 3,
+          "max_tokens": 12000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2812}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "41f72b1df5bd8db4",
+          "requests_running_before": 4.0,
+          "kv_cache_usage_after": 0.20447198275862066,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 4050
+        }
+      ],
+      "status": "run",
+      "filler_paragraphs": 117,
+      "counted_prompt_tokens": 16022
+    }
+  ],
+  "finished_utc": "2026-12-20T04:45:36Z"
+}

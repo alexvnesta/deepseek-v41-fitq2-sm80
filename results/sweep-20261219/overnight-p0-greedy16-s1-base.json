@@ -1,0 +1,160 @@
+{
+  "label": "overnight-p0-greedy16-s1-base",
+  "started_utc": "2026-12-20T04:43:27Z",
+  "url": "http://127.0.0.1:18141",
+  "engine_url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "max_model_len": 327680,
+  "salt": "stab16-high-2-1797708919",
+  "seed": "longctx-v1",
+  "arms": [
+    {
+      "family": "multihop",
+      "target_k": 16,
+      "target_tokens": 16000,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16025,
+          "cached_tokens": 16000,
+          "completion_tokens": 951,
+          "ttft_s": 0.524,
+          "total_s": 10.041,
+          "prefill_tok_s": 47.7,
+          "decode_tok_s": 99.8,
+          "finish_reason": "stop",
+          "reasoning_chars": 2765,
+          "reasoning_tail": " 518.\nD-23: 185 thousand credits (entry 00066). yes.\nD-24: 521 thousand credits (entry 00069). yes.\nD-26: 555 thousand credits (entry 00075). yes.\n\nSum: 395 + 638 = 1033. +518 = 1551. +185 = 1736. +521 = 2257. +555 = 2812. Check arithmetic. 395+638=1033; +518=1551; +185=1736; +521=2257; +555=2812. Integer.\n\nNeed output single JSON object nothing else. Keys exact. red_reports IDs ascending. Should IDs be strings \"D-16\" etc. likely. facility_code string. red_budget_total integer.\n\nEnsure no extra.",
+          "name": "synthesis_think_high_seed1",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 1,
+          "max_tokens": 6000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2812}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "7bc24268d21100a9",
+          "requests_running_before": 4.0,
+          "kv_cache_usage_after": 0.21726831896551724,
+          "foreign_prompt_tokens": 48075,
+          "foreign_generation_tokens": 5874
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16025,
+          "cached_tokens": 16000,
+          "completion_tokens": 6000,
+          "ttft_s": 0.322,
+          "total_s": 48.234,
+          "prefill_tok_s": 77.7,
+          "decode_tok_s": 125.2,
+          "finish_reason": "length",
+          "reasoning_chars": 8844,
+          "reasoning_tail": "-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D-? D",
+          "name": "synthesis_think_high_seed2",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 2,
+          "max_tokens": 6000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "",
+          "correct": false,
+          "checks": {
+            "parsed": false
+          },
+          "truncated_output": true,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "7bc24268d21100a9",
+          "requests_running_before": 6.0,
+          "kv_cache_usage_after": 0.22103987068965514,
+          "foreign_prompt_tokens": 117386,
+          "foreign_generation_tokens": 21869
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16025,
+          "cached_tokens": 16000,
+          "completion_tokens": 952,
+          "ttft_s": 0.275,
+          "total_s": 8.904,
+          "prefill_tok_s": 90.8,
+          "decode_tok_s": 110.2,
+          "finish_reason": "stop",
+          "reasoning_chars": 2803,
+          "reasoning_tail": "24: allocated budget D-24: 521 thousand credits (entry 00069). yes.\nD-26: allocated budget D-26: 555 thousand credits (entry 00075). yes.\n\nSum: 395 + 638 = 1033. +518 = 1551. +185 = 1736. +521 = 2257. +555 = 2812. Check arithmetic. 395+638=1033; +518=1551; +185=1736; +521=2257; +555=2812. Integer 2812.\n\nNeed ensure red_reports ascending IDs format likely [\"D-16\", ...]. JSON object exactly keys. No extra. Need output single JSON. Ensure facility code string. red_budget_total integer. Let's final.",
+          "name": "synthesis_think_high_seed3",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 3,
+          "max_tokens": 6000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2812}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "7bc24268d21100a9",
+          "requests_running_before": 5.0,
+          "kv_cache_usage_after": 0.21827855603448276,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 4505
+        }
+      ],
+      "status": "run",
+      "filler_paragraphs": 117,
+      "counted_prompt_tokens": 16025
+    }
+  ],
+  "finished_utc": "2026-12-20T04:44:34Z"
+}

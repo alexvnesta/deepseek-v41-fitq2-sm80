@@ -1,0 +1,8 @@
+[overnight-p0-p11-rp103] synth 300K high seed1 FAIL prompt=299363 cached=0 ttft=87.406s prefill=3425.0 decode=105.3 tok/s out=6893 (think 3556, reply 3335) total=152.829s finish=stop structured=18/19 review_ok=True words=1505 think_distinct4=0.96/0.984
+[overnight-p0-p11-rp103] synth 300K high seed3 PASS prompt=299363 cached=299264 ttft=0.833s prefill=118.9 decode=107.1 tok/s out=6730 (think 3519, reply 3209) total=63.68s finish=stop structured=19/19 review_ok=True words=1588 think_distinct4=0.951/1.0
+[overnight-p0-p11-rp103] synth 300K high seed2 PASS prompt=299363 cached=299264 ttft=0.841s prefill=117.8 decode=101.9 tok/s out=9400 (think 6142, reply 3256) total=93.035s finish=stop structured=19/19 review_ok=True words=1465 think_distinct4=0.918/0.996
+[overnight-p0-p11-rp103] saved results/overnight-p0-p11-synth300-rp103.json
+[overnight-p0-p11-rp105] synth 300K high seed1 FAIL prompt=299363 cached=299264 ttft=0.758s prefill=130.7 decode=85.2 tok/s out=20000 (think 3257, reply 16739) total=235.381s finish=length structured=19/19 review_ok=False words=5702 think_distinct4=0.983/1.0
+[overnight-p0-p11-rp105] synth 300K high seed3 FAIL prompt=299363 cached=299264 ttft=0.831s prefill=119.2 decode=102.1 tok/s out=7667 (think 3975, reply 3690) total=75.921s finish=stop structured=19/19 review_ok=False words=1697 think_distinct4=0.977/1.002
+[overnight-p0-p11-rp105] synth 300K high seed2 FAIL prompt=299363 cached=299264 ttft=0.838s prefill=118.1 decode=117.0 tok/s out=20000 (think 11668, reply 8328) total=171.735s finish=length structured=19/19 review_ok=False words=3832 think_distinct4=0.983/0.997
+[overnight-p0-p11-rp105] saved results/overnight-p0-p11-synth300-rp105.json

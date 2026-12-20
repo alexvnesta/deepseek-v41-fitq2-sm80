@@ -1,0 +1,14 @@
+overrides file == opt-sw3-all.env
+engine 200 router 200
+start_profile endpoint: 404 (404 = profiler not configured)
+image: vllm-dsv41-fitq:0.35.0-sm80-vo1-sw3
+diagnostic flags in container env/args: 0
+(EngineCore pid=220) INFO 12-20 05:06:27 [kv_cache_utils.py:1218] GPU KV cache size: 1,563,032 tokens, Maximum concurrency for 327,680 tokens per request: 4.77x
+(Worker_TP1 pid=397) INFO 12-20 05:05:52 [dsv41_engram_fastio.py:289] Engram fast staging on (heads 12..23): mode=buffered, 32 reader threads, scale plane in RAM 2.86 GiB, read-ahead on, verify 0 steps; set up in 7.9 s
+(Worker_TP0 pid=396) INFO 12-20 05:05:52 [dsv41_engram_fastio.py:289] Engram fast staging on (heads 0..11): mode=buffered, 32 reader threads, scale plane in RAM 2.86 GiB, read-ahead on, verify 0 steps; set up in 8.3 s
+log errors: 0
+0, 79833 MiB, 0, 0
+1, 79821 MiB, 0, 0
+ActiveState=active
+Restart=no
+ExecStart={ path=/usr/bin/flock ; argv[]=/usr/bin/flock --nonblock --no-fork /home/alex/strata-deepseek-test-20261024/experiment.lock /home/alex/dsv41-a100-qual-20261125/scripts/run_deepseek_hosted_fitq.sh ; ignore_errors=no ; start_time=[Sun 2026-12-20 05:03:

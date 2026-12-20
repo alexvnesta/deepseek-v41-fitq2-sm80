@@ -1,0 +1,164 @@
+{
+  "label": "overnight-p0-greedy16-s2-rp103",
+  "started_utc": "2026-12-20T04:44:35Z",
+  "url": "http://127.0.0.1:18141",
+  "engine_url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "max_model_len": 327680,
+  "salt": "prod-262k-1797708183",
+  "seed": "longctx-v1",
+  "arms": [
+    {
+      "family": "multihop",
+      "target_k": 16,
+      "target_tokens": 16000,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16024,
+          "cached_tokens": 16000,
+          "completion_tokens": 1208,
+          "ttft_s": 0.444,
+          "total_s": 11.945,
+          "prefill_tok_s": 54.1,
+          "decode_tok_s": 104.9,
+          "finish_reason": "stop",
+          "reasoning_chars": 3429,
+          "reasoning_tail": "Allocated budget D-24: 521 thousand credits (entry 69). yes.\nD-26: Allocated budget D-26: 555 thousand credits (entry 75). yes.\n\nSum: 395 + 638 = 1033. +518 = 1551. +185 = 1736. +521 = 2257. +555 = 2812. Let's recalc: 395+638=1033; 1033+518=1551; +185=1736; +521=2257; +555=2812. Integer 2812.\n\nNeed output single JSON object nothing else. Keys exact. red_reports IDs ascending likely [\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"]. facility_code \"BK-8977\". red_budget_total 2812.\n\nEnsure no extra text.",
+          "name": "synthesis_think_high_seed1",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 1,
+          "max_tokens": 6000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2812}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "c90b1f7de2af0492",
+          "requests_running_before": 4.0,
+          "kv_cache_usage_after": 0.22743803879310343,
+          "foreign_prompt_tokens": 48072,
+          "foreign_generation_tokens": 7257
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16024,
+          "cached_tokens": 16000,
+          "completion_tokens": 1158,
+          "ttft_s": 0.358,
+          "total_s": 11.58,
+          "prefill_tok_s": 67.0,
+          "decode_tok_s": 103.1,
+          "finish_reason": "stop",
+          "reasoning_chars": 3361,
+          "reasoning_tail": "s.\" yes 521. Any amendment? D-32 only audit status D-24. No budget.\nD-26: \"Allocated budget of report D-26: 555 thousand credits.\" yes 555.\n\nSum: 395+638=1033; +518=1551; +185=1736; +521=2257; +555=2812. Check arithmetic. 395+638 = 1033. 1033+518=1551. +185=1736. +521=2257. +555=2812. Integer 2812.\n\nNeed output single JSON object nothing else. Keys exact. red_reports IDs likely strings? \"IDs\" maybe [\"D-16\", ...]. Use strings. facility_code string. red_budget_total integer.\n\nEnsure no extra text.",
+          "name": "synthesis_think_high_seed2",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 2,
+          "max_tokens": 6000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2812}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "c90b1f7de2af0492",
+          "requests_running_before": 6.0,
+          "kv_cache_usage_after": 0.23195043103448276,
+          "foreign_prompt_tokens": 16024,
+          "foreign_generation_tokens": 7669
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 16024,
+          "cached_tokens": 16000,
+          "completion_tokens": 1247,
+          "ttft_s": 0.382,
+          "total_s": 11.963,
+          "prefill_tok_s": 62.8,
+          "decode_tok_s": 107.6,
+          "finish_reason": "stop",
+          "reasoning_chars": 3621,
+          "reasoning_tail": "ON object nothing else. Ensure exact keys. facility_code string \"BK-8977\". red_reports array. red_budget_total 2812.\n\nDouble-check Project Halyard lead Ines Calloway and office Underhythe. D-17 entry 00048 says Project Halyard is led by Ines Calloway. D-01 says Ines Calloway works out of Underhythe office. D-36 says Underhythe office uses facility code BK-8977. Could there be another Ines Calloway office mention? D-? D-01 only. Facility code maybe Underhythe appears D-36. Yes.\n\nNeed no markdown.",
+          "name": "synthesis_think_high_seed3",
+          "reasoning_effort": "high",
+          "temperature": 0.0,
+          "seed": 3,
+          "max_tokens": 6000,
+          "expected": {
+            "facility_code": "BK-8977",
+            "red_reports": [
+              "D-16",
+              "D-19",
+              "D-20",
+              "D-23",
+              "D-24",
+              "D-26"
+            ],
+            "red_budget_total": 2812
+          },
+          "reply": "{\"facility_code\":\"BK-8977\",\"red_reports\":[\"D-16\",\"D-19\",\"D-20\",\"D-23\",\"D-24\",\"D-26\"],\"red_budget_total\":2812}",
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "facility_code": true,
+            "red_reports": true,
+            "red_budget_total": true,
+            "extra_keys": []
+          },
+          "truncated_output": false,
+          "prompt_token_gap": 0,
+          "prompt_sha256": "c90b1f7de2af0492",
+          "requests_running_before": 6.0,
+          "kv_cache_usage_after": 0.2320177801724138,
+          "foreign_prompt_tokens": 0,
+          "foreign_generation_tokens": 7754
+        }
+      ],
+      "status": "run",
+      "filler_paragraphs": 117,
+      "counted_prompt_tokens": 16024
+    }
+  ],
+  "finished_utc": "2026-12-20T04:45:10Z"
+}

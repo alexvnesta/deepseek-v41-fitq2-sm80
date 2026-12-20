@@ -1,0 +1,69 @@
+{
+  "label": "overnight-p0",
+  "prefix": "c1",
+  "started_utc": "2026-12-20T04:53:33Z",
+  "unprofiled": {
+    "seconds": 4.013,
+    "counters": {
+      "generation_tokens_total": 1201.0,
+      "spec_decode_num_accepted_tokens_per_pos_total": 973.0,
+      "spec_decode_num_accepted_tokens_total": 973.0,
+      "spec_decode_num_draft_tokens_total": 1140.0,
+      "spec_decode_num_drafts_total": 228.0,
+      "spec_decode_num_verified_tokens_per_pos_total": 1140.0,
+      "spec_decode_num_verified_tokens_total": 1140.0
+    },
+    "draft_steps": 228.0,
+    "ms_per_draft_step": 17.603,
+    "tokens_per_s": 299.2,
+    "tokens_per_step": 5.268
+  },
+  "profiled_window_including_trace_dump": {
+    "seconds": 3.015,
+    "counters": {
+      "generation_tokens_total": 266.0,
+      "prompt_tokens_total": 6909.0,
+      "spec_decode_num_accepted_tokens_per_pos_total": 206.0,
+      "spec_decode_num_accepted_tokens_total": 206.0,
+      "spec_decode_num_draft_tokens_total": 295.0,
+      "spec_decode_num_drafts_total": 59.0,
+      "spec_decode_num_verified_tokens_per_pos_total": 295.0,
+      "spec_decode_num_verified_tokens_total": 295.0
+    },
+    "draft_steps": 59.0,
+    "ms_per_draft_step": 51.102,
+    "tokens_per_s": 88.2,
+    "tokens_per_step": 4.508
+  },
+  "unprofiled_after": {
+    "seconds": 4.016,
+    "counters": {
+      "generation_tokens_total": 712.0,
+      "prompt_tokens_total": 17211.0,
+      "spec_decode_num_accepted_tokens_per_pos_total": 558.0,
+      "spec_decode_num_accepted_tokens_total": 558.0,
+      "spec_decode_num_draft_tokens_total": 765.0,
+      "spec_decode_num_drafts_total": 153.0,
+      "spec_decode_num_verified_tokens_per_pos_total": 765.0,
+      "spec_decode_num_verified_tokens_total": 765.0
+    },
+    "draft_steps": 153.0,
+    "ms_per_draft_step": 26.247,
+    "tokens_per_s": 177.3,
+    "tokens_per_step": 4.654
+  },
+  "streams": [
+    {
+      "error": null,
+      "request_bytes": 372,
+      "finish_reason": "stop",
+      "prompt_tokens": 28,
+      "completion_tokens": 3419,
+      "cached_tokens": 0,
+      "ttft_s": 0.096,
+      "total_s": 43.907,
+      "decode_tok_s": 78.0
+    }
+  ],
+  "note": "counters are engine-wide: a foreign request during a window lowers ms_per_draft_step; compare tokens_per_s with the streams' own decode_tok_s"
+}

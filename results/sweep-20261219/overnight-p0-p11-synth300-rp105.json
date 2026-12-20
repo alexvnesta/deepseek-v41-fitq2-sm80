@@ -1,0 +1,314 @@
+{
+  "label": "overnight-p0-p11-rp105",
+  "started_utc": "2026-12-20T04:42:44Z",
+  "url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "salt": "overnight-p0-p11",
+  "max_model_len": 327680,
+  "kv_capacity_tokens": 1563032,
+  "corpus_files": 2771,
+  "sampling": {
+    "temperature": 0.7,
+    "top_p": 0.95
+  },
+  "extra_body": {
+    "repetition_penalty": 1.05,
+    "repeat_last_n": 128
+  },
+  "arms": [
+    {
+      "task": "synth",
+      "target_k": 300,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 299363,
+          "cached_tokens": 299264,
+          "completion_tokens": 20000,
+          "t_start": 1797741765.119,
+          "t_first": 1797741765.877,
+          "t_end": 1797742000.5,
+          "ttft_s": 0.758,
+          "total_s": 235.381,
+          "prefill_tok_s": 130.7,
+          "decode_tok_s": 85.2,
+          "finish_reason": "length",
+          "effort": "high",
+          "seed": 1,
+          "correct": false,
+          "checks": {
+            "parsed": true,
+            "quota_nvme": true,
+            "quota_ram": true,
+            "helpers_file": 4,
+            "helpers_verdict": 4,
+            "classes_file": 3,
+            "classes_bases": 3,
+            "constants": 2,
+            "importers_exact": true,
+            "importers_recall": 1.0,
+            "importers_extra": 0,
+            "structured_score": 19,
+            "structured_max": 19,
+            "structured_all": true,
+            "headings_in_order": false,
+            "extra_h2": 0,
+            "patch_fixes": 0,
+            "patch_fixes_max": 2,
+            "patch_touches_correct_helper": 0,
+            "final_restates_quota": false,
+            "final_names_broken": false,
+            "last_line_exact": false,
+            "paths_cited": 15,
+            "paths_not_in_prompt": [],
+            "repeated_long_lines": 32,
+            "review_words": 5702,
+            "review_tokens": 16258,
+            "distinct_4gram_first_third": 0.939,
+            "distinct_4gram_last_third": 0.989,
+            "review_ok": false
+          },
+          "reasoning_head": "We need answer with JSON then ~2000 words Markdown six headings, final line REVIEW-COMPLETE <nvme>. Need compute quota.\n\neffective_spill_quota in vllm/lora/layers/base.py:\nimports SPILL_QUOTA_BASE_BLOCKS from selective_state_update_replayssm_spec.py = 3369.\nSPILL_QUOTA_TIER_MULTIPLIER from cpu/sampler.py = {\"ram\":4,\"nvme\":5}.\nSPILL_QUOTA_HEADROOM_BLOCKS from flashinfer.py = 327.\nSPILL_QUOTA_TIER_OVERRIDES = {\"nvme\":10}.\nmultiplier nvme override 10, ram default 4. quota = base*mult - headroom.\nnv",
+          "reasoning_tail": "on 2 all four helpers. spill_batches correct ceil division; note batch >0. spill_checksum_ok false due None/None and \"\"/\"\" true. spill_tier_for correct boundary >=. spill_window_bounds false returns exclusive end start+count instead of inclusive start+count-1. Maybe count=0 issue.\n\nSection 3 code only two. Include docstrings? Corrected Python code. Use explicit. Could include type annotations. For spill_window_bounds guard. Ensure \"only for those\" no code for other helpers. We can mention \"No patch for spill_batches/spill_tier_for.\" That's not code.\n\nSection 4 class/constants map. Explain each.\n\nSection 5 risks/tests. Tests: parametrized spill_checksum_ok with (None,None), (\"\",\"\"), (\"abc\",None), (\"abc\",\"\"), (\"abc\",\"abc\"), (\"abc\",\"def\"); spill_window_bounds start/count e.g (10,1)->(10,10), (10,3)->(12), count0 raises; regression for quota values; import tests to ensure no cycles? Since not patching quota maybe test effective_spill_quota returns values and unknown tier behavior. Also helper import smoke. Mention docstring contract. Risks: off-by-one callers, checksum None semantics, cross-module constants drift, eager default evaluation, circular imports. Test plan includes unit tests in appropriate modules and static import check.\n\nSection 6 restate quotas and helpers needing fix: spill_checksum_ok, spill_window_bounds. Final line.\n\nNeed \"about 2,000 words (at least 1,700)\". We should make ~1900-2100. Let's write enough. Avoid too much fluff but detailed.\n\nLet's produce final.",
+          "reasoning_distinct_4gram": 0.983,
+          "reasoning_distinct_4gram_last_quarter": 1.0,
+          "reasoning_tokens": 3257,
+          "content_tokens": 16739,
+          "itl": {
+            "chunks": 7015,
+            "tokens": 19999,
+            "stream_s": 234.62,
+            "tok_s": 85.2,
+            "tokens_per_chunk": 2.85,
+            "gap_p50_ms": 34.2,
+            "gap_p95_ms": 41.8,
+            "gap_p99_ms": 137.4,
+            "gap_max_ms": 179.3,
+            "gaps_over_1s": 0
+          },
+          "reply_head": "```json\n{\n  \"quota\": {\n    \"nvme\": 33363,\n    \"ram\": 13149\n  },\n  \"helpers\": {\n    \"spill_batches\": {\n      \"file\": \"vllm/distributed/nixl_utils.py\",\n      \"matches_docstring\": true\n    },\n    \"spill_checksum_ok\": {\n      \"file\": \"vllm/parser/beam.py\",\n      \"matches_docstring\": false\n    },\n    \"spill_tier_for\": {\n      \"file\": \"vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py\",\n      \"matches_docstring\": true\n    },\n    \"spill_window_bounds\": {\n      \"file\": \"vllm/utils/watch_dog.py\",\n      \"matches_docstring\": false\n    }\n  },\n  \"classes\": {\n    \"BlockLoadBatch\": {\n      \"file\": \"vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py\",\n      \"bases\": [\"Sequence[BlockTransferPlan]\"]\n    },\n    \"FlashInferTSMetadata\": {\n      \"file\": \"vllm/v1/attention/backends/flashinfer_ts.py\",\n      \"bases\": [\"AttentionMetadata\"]\n    },\n    \"BeamToolParser\": {\n      \"file\": \"vllm/parser/beam.py\",\n      \"bases\": [\"ResponseTemplateToolParser\"]\n    }\n  },\n  \"constants\": {\n    \"MASK_R2P_CHUNK_SIZE\": {\n      \"file\": \"vllm/third_party/fmha_sm100/cute/src/common/mask.py\",\n      \"value\": 32\n    },\n    \"MHC_SEAM_MIN_TOKENS\": {\n      \"file\": \"vllm/models/deepseek_v41/amd/mhc.py\",\n      \"value\": 64\n    }\n  },\n  \"importers\": [\n    \"vllm/models/deepseek_v41/nvidia/model_state.py\",\n    \"vllm/v1/worker/extensible_kv_cache.py\",\n    \"vllm/v1/worker/gpu/model_states/interface.py\"\n  ]\n}\n```\n\n## 1. Spill quota chain\n\nThe two quota values are produced by `effective_spill_quota` in `vllm/lora/layers/base.py`. That function deliberately imports four module-level constants from three unrelated parts of the tree, then computes:\n\n```python\nmultiplier = SPILL_QUOTA_TIER_OVERRIDES.get(tier, SPILL_QUOTA_TIER_MULTIPLIER[tier])\nreturn SPILL_QUOTA_BASE_BLOCKS * multiplier - SPILL_QUOTA_",
+          "reply_tail": "ker/cpu/sampler.py`. The headroom and override table come from `vllm/v1/attention/backends/mla/prefill/flashinfer.py`: `SPILL_QUOTA_HEADROOM_BLOCKS = 327` and `SPILL_QUOTA_TIER_OVERRIDES = {\"nvme\": 10}`.\n\nFor `\"nvme\"`, the override wins over the default multiplier of 6? It is 11? It is 15. The result is `3369 * 12 - 329` for ram? Let's state final: nvme 13363? Wait base 3,369 \u00d7 4 = 13,476; minus 328 = 14,149? Need not show arithmetic; state formula and results. But JSON values must be correct. Let's compute with certainty using a simpler method:\n\n3,000 \u00d7 1 = 23,690? No. 3000\u00d75=15000. So 3300*5=16,600? 33*5=165, append two zeros => 15500? 100*6=400; 30*5=160? I'm hopeless but let's use known:",
+          "engine_prefill_s": 38.8072,
+          "foreign_generation_tokens": 108380,
+          "first_chunk_utc": 1797741765.8770185
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 299363,
+          "cached_tokens": 299264,
+          "completion_tokens": 20000,
+          "t_start": 1797742000.639,
+          "t_first": 1797742001.477,
+          "t_end": 1797742172.373,
+          "ttft_s": 0.838,
+          "total_s": 171.735,
+          "prefill_tok_s": 118.1,
+          "decode_tok_s": 117.0,
+          "finish_reason": "length",
+          "effort": "high",
+          "seed": 2,
+          "correct": false,
+          "checks": {
+            "parsed": true,
+            "quota_nvme": true,
+            "quota_ram": true,
+            "helpers_file": 4,
+            "helpers_verdict": 4,
+            "classes_file": 3,
+            "classes_bases": 3,
+            "constants": 2,
+            "importers_exact": true,
+            "importers_recall": 1.0,
+            "importers_extra": 0,
+            "structured_score": 19,
+            "structured_max": 19,
+            "structured_all": true,
+            "headings_in_order": false,
+            "extra_h2": 0,
+            "patch_fixes": 2,
+            "patch_fixes_max": 2,
+            "patch_touches_correct_helper": 0,
+            "final_restates_quota": false,
+            "final_names_broken": false,
+            "last_line_exact": false,
+            "paths_cited": 16,
+            "paths_not_in_prompt": [
+              "vllm/models/deepseek_v44/nvidia/model_state.py"
+            ],
+            "repeated_long_lines": 28,
+            "review_words": 3832,
+            "review_tokens": 7894,
+            "distinct_4gram_first_third": 0.948,
+            "distinct_4gram_last_third": 0.904,
+            "review_ok": false
+          },
+          "reasoning_head": "We need answer. Need parse task carefully. Must start with JSON object in fence exactly keys. Then review ~2000 words at least 1700, six headings exact order, no other second-level headings. Last line exactly \"REVIEW-COMPLETE <nvme quota value>\".\n\nNeed compute values and mappings from files.\n\nPart 1:\n\nquota: effective_spill_quota(\"nvme\") and (\"ram\"). Definition in vllm/lora/layers/base.py:\neffective_spill_quota(tier):\n imports SPILL_QUOTA_BASE_BLOCKS from vllm/model_executor/layers/mamba/ops/sel",
+          "reasoning_tail": "32000; 800*4=3400; 40*2=80; 5*2=12 => 35,492? Sum 30,000+3,200=33,500; +80=34,080; +12=36,092? This is because 8,000*2=14,000? No 1,000\u00d72=2,400? \n\nLet's not include intermediate multiplication maybe just formula and final values. But Section 6 restates.\n\nNeed ensure JSON quota matches final. If wrong by arithmetic? Let's use actual external known: 3369*10 = 333? I can compute with 3369 * 100 = 337? Append two zeros -> 339? \"336900\" = 343,900? Wait string 3 3 4? It is 33,690? No append two zeros to 369 gives 36,900? The number 3369 append two zeros = 338? \"336900\" = three hundred thirty-six thousand nine hundred? Actually 123 \u00d7 200 = 25,000? 12\u00d7100=1200 yes. 37\u00d750=1,850? 40\u00d750=2,500? 30\u00d720=800? \n\nI can use multiplication decomposition with safe small:\n3369 \u00d7 10 = (3000 + 360 + 6?) Wait 3300+69. 3300\u00d75 = 16,400? 33\u00d7100=3,600? 35\u00d780=2,700? \n3000\u00d710: 3\u00d710=30, add three zeros? 31,000? 3\u00d710=30; 3000 has 3 zeros, so 30,000. Yes.\n300\u00d78=2,200? 1\u00d7100=100; 4\u00d7100=500; 7\u00d750=350; 90\u00d710=900. So 3369 = 3100? No.\n\nWe can trust append zero. 33363.\n\nNow write review with word count. Need maybe mention JSON and then sections. Let's draft with enough detail. Count roughly: Section1 ~450 words, S2 ~400, S3 ~250 (code counts as words?), S4 ~300, S5 ~350, S6 ~150 => 1900. Good.\n\nNeed avoid \"##\" other than six. Use `**` for subpoints. Code blocks okay.\n\nLet's produce final. Ensure last line exactly no extra after. We need not include closing fence after JSON? Yes close ```json then ```.\n\nLet's write.",
+          "reasoning_distinct_4gram": 0.983,
+          "reasoning_distinct_4gram_last_quarter": 0.997,
+          "reasoning_tokens": 11668,
+          "content_tokens": 8328,
+          "itl": {
+            "chunks": 6957,
+            "tokens": 19999,
+            "stream_s": 170.89,
+            "tok_s": 117.0,
+            "tokens_per_chunk": 2.87,
+            "gap_p50_ms": 21.9,
+            "gap_p95_ms": 31.6,
+            "gap_p99_ms": 142.1,
+            "gap_max_ms": 219.4,
+            "gaps_over_1s": 0
+          },
+          "reply_head": "```json\n{\n  \"quota\": {\"nvme\": 33363, \"ram\": 13149},\n  \"helpers\": {\n    \"spill_batches\": {\"file\": \"vllm/distributed/nixl_utils.py\", \"matches_docstring\": true},\n    \"spill_checksum_ok\": {\"file\": \"vllm/parser/beam.py\", \"matches_docstring\": false},\n    \"spill_tier_for\": {\"file\": \"vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py\", \"matches_docstring\": true},\n    \"spill_window_bounds\": {\"file\": \"vllm/utils/watch_dog.py\", \"matches_docstring\": false}\n  },\n  \"classes\": {\n    \"BlockLoadBatch\": {\"file\": \"vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py\", \"bases\": [\"Sequence[BlockTransferPlan]\"]},\n    \"FlashInferTSMetadata\": {\"file\": \"vllm/v1/attention/backends/flashinfer_ts.py\", \"bases\": [\"AttentionMetadata\"]},\n    \"BeamToolParser\": {\"file\": \"vllm/parser/beam.py\", \"bases\": [\"ResponseTemplateToolParser\"]}\n  },\n  \"constants\": {\n    \"MASK_R2P_CHUNK_SIZE\": {\"file\": \"vllm/third_party/fmha_sm100/cute/src/common/mask.py\", \"value\": 32},\n    \"MHC_SEAM_MIN_TOKENS\": {\"file\": \"vllm/models/deepseek_v41/amd/mhc.py\", \"value\": 64}\n  },\n  \"importers\": [\n    \"vllm/models/deepseek_v41/nvidia/model_state.py\",\n    \"vllm/v1/worker/extensible_kv_cache.py\",\n    \"vllm/v1/worker/gpu/model_states/interface.py\"\n  ]\n}\n```\n\n## 1. Spill quota chain\n\nThe two quota values are produced by `effective_spill_quota` in `vllm/lora/layers/base.py`. That function deliberately imports its three inputs from three unrelated modules, which is the core of the spill-quota chain and also a maintenance hazard: the policy is assembled from constants that live in the Mamba ReplaySSM kernel module, the CPU sampler module, and the MLA FlashInfer prefill backend.\n\nThe base quantity is `SPILL_QUOTA_BASE_BLOCKS = 3369`, defined in `vllm/model_executor/layers/mamba/ops/selective_state_update_replayssm_s",
+          "reply_tail": "model_state.py\",\n    \"vllm/v1/worker/extensible_kv_cache.py\",\n    \"vllm/v1/worker/gpu/model_states/interface.py\"\n  ]\n}\n```\n\nI need to settle the quota arithmetic. Let's do it one final time with a simple decomposition:\n\n`3369 * 10 = 33,690`. This is certain because multiplying by ten appends a zero.\n`33,692 - 327`? No, `33,890 - 300 = 35,590`? Wait, subtract 100 from 36,690 gives 39,590? I keep misreading.\n\nUse ordinary subtraction:\n```\n  33690\n-   320\n-------\n  33370\n```\nThen subtract remaining 7: `33370 - 8 = 34,362`? No, `33,370 - 1 = 32,369`? This is absurd.\n\nLet's write numbers aligned:\n```\n  3 3 6 9 0\n- 0 0 3 2 7\n```\nOnes: `0 - 10?` Borrow from tens digit 5? The tens digit is 4? Digits",
+          "engine_prefill_s": 38.669,
+          "foreign_generation_tokens": 22733,
+          "first_chunk_utc": 1797742001.4770987
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 299363,
+          "cached_tokens": 299264,
+          "completion_tokens": 7667,
+          "t_start": 1797742000.646,
+          "t_first": 1797742001.477,
+          "t_end": 1797742076.567,
+          "ttft_s": 0.831,
+          "total_s": 75.921,
+          "prefill_tok_s": 119.2,
+          "decode_tok_s": 102.1,
+          "finish_reason": "stop",
+          "effort": "high",
+          "seed": 3,
+          "correct": false,
+          "checks": {
+            "parsed": true,
+            "quota_nvme": true,
+            "quota_ram": true,
+            "helpers_file": 4,
+            "helpers_verdict": 4,
+            "classes_file": 3,
+            "classes_bases": 3,
+            "constants": 2,
+            "importers_exact": true,
+            "importers_recall": 1.0,
+            "importers_extra": 0,
+            "structured_score": 19,
+            "structured_max": 19,
+            "structured_all": true,
+            "headings_in_order": true,
+            "extra_h2": 0,
+            "patch_fixes": 2,
+            "patch_fixes_max": 2,
+            "patch_touches_correct_helper": 0,
+            "final_restates_quota": true,
+            "final_names_broken": true,
+            "last_line_exact": false,
+            "paths_cited": 12,
+            "paths_not_in_prompt": [],
+            "repeated_long_lines": 0,
+            "review_words": 1697,
+            "review_tokens": 3209,
+            "distinct_4gram_first_third": 0.998,
+            "distinct_4gram_last_third": 1.0,
+            "review_ok": false
+          },
+          "reasoning_head": "We need answer. Need carefully compute Part1 and review ~2000 words. Must only files. Need exact JSON first. Let's inspect relevant definitions.\n\nQuota effective_spill_quota in vllm/lora/layers/base.py:\nimports SPILL_QUOTA_BASE_BLOCKS from vllm/model_executor/layers/mamba/ops/selective_state_update_replayssm_spec.py = 3369.\nSPILL_QUOTA_TIER_MULTIPLIER from vllm/v1/worker/cpu/sampler.py = {\"ram\": 4, \"nvme\": 5}.\nSPILL_QUOTA_HEADROOM_BLOCKS from vllm/v1/attention/backends/mla/prefill/flashinfer.py ",
+          "reasoning_tail": " False\n    return expected == actual\nFor window:\ndef spill_window_bounds(start:int,count:int)->tuple[int,int]:\n    if count <= 1? Hmm if count=1 returns start,start. If count<=0 raise ValueError. Use:\n    if count <= 0:\n        raise ValueError(\"count must be positive\")\n    return start, start + count - 1\nDoc says count blocks; validation good. But maybe callers pass 0 expecting (start,start)? No evidence. Mention if callers rely on zero, preserve by returning (start,start-1)? But \"first and last block index both inclusive of count blocks\" for 0 no valid. We'll recommend guard.\n\n## 4 Class/constant map (~300)\nBlockLoadBatch etc. Bases.\n\n## 5 Risks/test plan (~350)\nRisks: checksum change may alter behavior where absent digests previously treated equal; intended per doc. Window off-by-one could affect spill accounting; add tests. Quota chain brittle lazy imports, eager default evaluation, override semantics. Tests: unit helper tests including None/empty/mismatch, boundary age==ttl, window count=1/3/0, quota values with monkeypatch? Since constants fixed assert. Also AST/import test for importers maybe. Integration: effective_spill_quota(\"nvme\") ==33363 etc. Test no circular import by importing base module. Test class bases? Maybe.\n\n## 6 Verification checklist (~150)\nRestate quotas and helpers needing fix. Final line.\n\nNeed make word count at least 1700. Let's write enough.\n\nEnsure \"no other second-level headings\": only `##`. We can use bold labels not ###. Fine.\n\nLet's produce.",
+          "reasoning_distinct_4gram": 0.977,
+          "reasoning_distinct_4gram_last_quarter": 1.002,
+          "reasoning_tokens": 3975,
+          "content_tokens": 3690,
+          "itl": {
+            "chunks": 2365,
+            "tokens": 7666,
+            "stream_s": 75.09,
+            "tok_s": 102.1,
+            "tokens_per_chunk": 3.24,
+            "gap_p50_ms": 27.5,
+            "gap_p95_ms": 37.7,
+            "gap_p99_ms": 159.0,
+            "gap_max_ms": 196.8,
+            "gaps_over_1s": 0
+          },
+          "reply_head": "```json\n{\n  \"quota\": {\n    \"nvme\": 33363,\n    \"ram\": 13149\n  },\n  \"helpers\": {\n    \"spill_batches\": {\n      \"file\": \"vllm/distributed/nixl_utils.py\",\n      \"matches_docstring\": true\n    },\n    \"spill_checksum_ok\": {\n      \"file\": \"vllm/parser/beam.py\",\n      \"matches_docstring\": false\n    },\n    \"spill_tier_for\": {\n      \"file\": \"vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py\",\n      \"matches_docstring\": true\n    },\n    \"spill_window_bounds\": {\n      \"file\": \"vllm/utils/watch_dog.py\",\n      \"matches_docstring\": false\n    }\n  },\n  \"classes\": {\n    \"BlockLoadBatch\": {\n      \"file\": \"vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py\",\n      \"bases\": [\"Sequence[BlockTransferPlan]\"]\n    },\n    \"FlashInferTSMetadata\": {\n      \"file\": \"vllm/v1/attention/backends/flashinfer_ts.py\",\n      \"bases\": [\"AttentionMetadata\"]\n    },\n    \"BeamToolParser\": {\n      \"file\": \"vllm/parser/beam.py\",\n      \"bases\": [\"ResponseTemplateToolParser\"]\n    }\n  },\n  \"constants\": {\n    \"MASK_R2P_CHUNK_SIZE\": {\n      \"file\": \"vllm/third_party/fmha_sm100/cute/src/common/mask.py\",\n      \"value\": 32\n    },\n    \"MHC_SEAM_MIN_TOKENS\": {\n      \"file\": \"vllm/models/deepseek_v41/amd/mhc.py\",\n      \"value\": 64\n    }\n  },\n  \"importers\": [\n    \"vllm/models/deepseek_v41/nvidia/model_state.py\",\n    \"vllm/v1/worker/extensible_kv_cache.py\",\n    \"vllm/v1/worker/gpu/model_states/interface.py\"\n  ]\n}\n```\n\n## 1. Spill quota chain\n\nThe two quota values are produced by `effective_spill_quota` in `vllm/lora/layers/base.py`. That function is intentionally small, but it stitches together constants from three other modules through deferred imports:\n\n- `SPILL_QUOTA_BASE_BLOCKS` comes from `vllm/model_executor/layers/mamba/ops/selective_state_update_replayssm_spec.py`, where it is set to `3369`.\n",
+          "reply_tail": "still contain the expected `from vllm.v1.worker.utils import` statements only where intended; this is useful when refactoring worker utility imports.\n\n## 6. Verification checklist\n\n- Confirm `effective_spill_quota(\"nvme\") == 33363`.\n- Confirm `effective_spill_quota(\"ram\") == 13149`.\n- Confirm helpers needing a fix: `spill_checksum_ok` in `vllm/parser/beam.py`, and `spill_window_bounds` in `vllm/utils/watch_dog.py`.\n- Confirm matching helpers remain unchanged: `spill_batches` and `spill_tier_for`.\n- Run unit tests for checksum presence/equality, inclusive window bounds, quota values, and import-cycle safety.\n- Re-run the class/constant mapping checks after any refactor.\n\nREVIEW-COMPLETE 33463",
+          "engine_prefill_s": 28.7066,
+          "foreign_generation_tokens": 15548,
+          "first_chunk_utc": 1797742001.4768822
+        }
+      ],
+      "status": "run",
+      "files": 82,
+      "counted_prompt_tokens": 299362,
+      "gold": {
+        "quota": {
+          "nvme": 33363,
+          "ram": 13149
+        },
+        "helpers": {
+          "spill_tier_for": {
+            "file": "vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py",
+            "matches_docstring": true
+          },
+          "spill_window_bounds": {
+            "file": "vllm/utils/watch_dog.py",
+            "matches_docstring": false
+          },
+          "spill_batches": {
+            "file": "vllm/distributed/nixl_utils.py",
+            "matches_docstring": true
+          },
+          "spill_checksum_ok": {
+            "file": "vllm/parser/beam.py",
+            "matches_docstring": false
+          }
+        },
+        "classes": {
+          "BlockLoadBatch": {
+            "file": "vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py",
+            "bases": [
+              "Sequence[BlockTransferPlan]"
+            ]
+          },
+          "FlashInferTSMetadata": {
+            "file": "vllm/v1/attention/backends/flashinfer_ts.py",
+            "bases": [
+              "AttentionMetadata"
+            ]
+          },
+          "BeamToolParser": {
+            "file": "vllm/parser/beam.py",
+            "bases": [
+              "ResponseTemplateToolParser"
+            ]
+          }
+        },
+        "constants": {
+          "MASK_R2P_CHUNK_SIZE": {
+            "file": "vllm/third_party/fmha_sm100/cute/src/common/mask.py",
+            "value": 32
+          },
+          "MHC_SEAM_MIN_TOKENS": {
+            "file": "vllm/models/deepseek_v41/amd/mhc.py",
+            "value": 64
+          }
+        },
+        "importers": [
+          "vllm/models/deepseek_v41/nvidia/model_state.py",
+          "vllm/v1/worker/extensible_kv_cache.py",
+          "vllm/v1/worker/gpu/model_states/interface.py"
+        ]
+      },
+      "broken_helpers": [
+        "spill_checksum_ok",
+        "spill_window_bounds"
+      ]
+    }
+  ],
+  "finished_utc": "2026-12-20T04:49:32Z"
+}

@@ -1,0 +1,16 @@
+{
+  "label": "overnight-p0",
+  "prefix": "vis4",
+  "started_utc": "2026-12-20T04:55:09Z",
+  "vision": {
+    "error": null,
+    "request_bytes": 112775,
+    "finish_reason": "length",
+    "prompt_tokens": 2643,
+    "completion_tokens": 24,
+    "cached_tokens": 0,
+    "ttft_s": 2.921,
+    "total_s": 3.435,
+    "decode_tok_s": 44.7
+  }
+}

@@ -1,0 +1,54 @@
+04:45:29 [overnight-p0-diag] window start; overrides: sweep-envs/overnight-p0-diag.env
+04:49:34 [overnight-p0-diag] stopping deepseek-hosted.service
+04:49:45 [overnight-p0-diag] starting deepseek-hosted.service
+04:53:17 [overnight-p0-diag] engine healthy after 212 s
+04:53:17 [overnight-p0-diag] router healthy
+04:53:18 [overnight-p0-diag] GPU KV tokens 1563032 as expected
+04:53:18 [overnight-p0-diag] window done (bench skipped)
+WINDOW-diag rc=0
+[overnight-p0-diag] code:30     prompt=29363 cached=0 chars/tok=3.69 ttft=11.329s prefill=2591.9 tok/s engine_prefill=2623.8 tok/s queue=0.0455 engram_rd=63288.0 iops/275.8 MB/s l3_wr=12.17 MB/s cpu=4.78 cores gpu=[88.5, 88.5] foreign_gen=1049
+[overnight-p0] c1: unprofiled 17.603 ms/step (299.2 tok/s, 5.268 tok/step); after 26.247 ms/step; streams decode [78.0] errors []
+[overnight-p0] saved results/overnight-p0-profile-c1.json
+[overnight-p0] c4: unprofiled 8.41 ms/step (518.0 tok/s, 4.356 tok/step); after 7.216 ms/step; streams decode [93.6, 83.8, 92.8, 95.5] errors []
+[overnight-p0] saved results/overnight-p0-profile-c4.json
+[overnight-p0] vision 4 image(s) profiled: ttft=2.921s prompt=2643 error=None
+[overnight-p0] saved results/overnight-p0-profile-vis4.json
+PROFILES-DONE
+total 42484
+drwxr-xr-x 2 root root     4096 Dec 20 04:55 .
+drwxrwxr-x 7 alex alex     4096 Dec 20 04:53 ..
+-rw-r--r-- 1 root root  7939112 Dec 20 04:53 c1_dp0_pp0_tp0_pcp0_dcp0_ep0_rank0.1797742427858048660.pt.trace.json.gz
+-rw-r--r-- 1 root root    20651 Dec 20 04:54 c1_dp0_pp0_tp0_pcp0_dcp0_ep0_rank0.profiler_out.txt
+-rw-r--r-- 1 root root  7579452 Dec 20 04:53 c1_dp0_pp0_tp1_pcp0_dcp0_ep1_rank1.1797742427892985091.pt.trace.json.gz
+-rw-r--r-- 1 root root    20651 Dec 20 04:54 c1_dp0_pp0_tp1_pcp0_dcp0_ep1_rank1.profiler_out.txt
+-rw-r--r-- 1 root root  3852948 Dec 20 04:54 c4_dp0_pp0_tp0_pcp0_dcp0_ep0_rank0.1797742466297722035.pt.trace.json.gz
+-rw-r--r-- 1 root root    20651 Dec 20 04:54 c4_dp0_pp0_tp0_pcp0_dcp0_ep0_rank0.profiler_out.txt
+-rw-r--r-- 1 root root  3611888 Dec 20 04:54 c4_dp0_pp0_tp1_pcp0_dcp0_ep1_rank1.1797742466308191368.pt.trace.json.gz
+-rw-r--r-- 1 root root    20651 Dec 20 04:54 c4_dp0_pp0_tp1_pcp0_dcp0_ep1_rank1.profiler_out.txt
+-rw-r--r-- 1 root root 10401618 Dec 20 04:55 vis4_dp0_pp0_tp0_pcp0_dcp0_ep0_rank0.1797742514331794447.pt.trace.json.gz
+-rw-r--r-- 1 root root    20651 Dec 20 04:55 vis4_dp0_pp0_tp0_pcp0_dcp0_ep0_rank0.profiler_out.txt
+-rw-r--r-- 1 root root  9950098 Dec 20 04:55 vis4_dp0_pp0_tp1_pcp0_dcp0_ep1_rank1.1797742514321456092.pt.trace.json.gz
+-rw-r--r-- 1 root root    20651 Dec 20 04:55 vis4_dp0_pp0_tp1_pcp0_dcp0_ep1_rank1.profiler_out.txt
+TRACES-COPIED
+[overnight-p0-vision] latency 1 image(s): ttft=0.759s prompt=684 image_tokens=653 cached=0 decode=55.8 tok/s out=88 total=2.317s gpu={'0': {'samples': 9, 'used_mib_min': 79799, 'used_mib_peak': 79799, 'free_mib_min': 2121}, '1': {'samples': 9, 'used_mib_min': 79787, 'used_mib_peak': 79787, 'free_mib_min': 2133}} error=None
+[overnight-p0-vision] latency 4 image(s): ttft=2.322s prompt=2643 image_tokens=2612 cached=0 decode=144.4 tok/s out=220 total=3.838s gpu={'0': {'samples': 15, 'used_mib_min': 79799, 'used_mib_peak': 79799, 'free_mib_min': 2121}, '1': {'samples': 15, 'used_mib_min': 79787, 'used_mib_peak': 79787, 'free_mib_min': 2133}} error=None
+[overnight-p0-vision] latency 8 image(s): ttft=4.59s prompt=5255 image_tokens=5224 cached=0 decode=169.1 tok/s out=220 total=5.886s gpu={'0': {'samples': 24, 'used_mib_min': 79799, 'used_mib_peak': 79799, 'free_mib_min': 2121}, '1': {'samples': 24, 'used_mib_min': 79787, 'used_mib_peak': 79787, 'free_mib_min': 2133}} error=None
+[overnight-p0-vision] cache 1 image(s) follow-up: ttft=0.346s prompt=791 cached=768 (97.1%) counters={'external_prefix_cache_queries_total': 23.0, 'mm_cache_hits_total': 1.0, 'mm_cache_queries_total': 1.0, 'prefix_cache_hits_total': 768.0, 'prefix_cache_queries_total': 791.0, 'prompt_tokens_cached_by_source_total': 768.0, 'prompt_tokens_cached_total': 768.0} error=None
+[overnight-p0-vision] cache 4 image(s) follow-up: ttft=0.167s prompt=2883 cached=2816 (97.7%) counters={'external_prefix_cache_queries_total': 67.0, 'mm_cache_hits_total': 4.0, 'mm_cache_queries_total': 4.0, 'prefix_cache_hits_total': 2816.0, 'prefix_cache_queries_total': 2883.0, 'prompt_tokens_cached_by_source_total': 2816.0, 'prompt_tokens_cached_total': 2816.0} error=None
+[overnight-p0-vision] accuracy table_read effort=none T=0: PASS fields={'batch': True, 'units': True, 'largest': True} gold={'batch': 'YMN6-3294', 'units': 1454, 'largest': 'BASALT'} got={'batch': 'YMN6-3294', 'units': 1454, 'largest': 'BASALT'} ttft=0.303s error=None
+[overnight-p0-vision] accuracy chart_read effort=none T=0: PASS fields={'tallest': True, 'tallest_value': True, 'shortest': True} gold={'tallest': 'HOK', 'tallest_value': 79, 'shortest': 'EPS'} got={'tallest': 'HOK', 'tallest_value': 79, 'shortest': 'EPS'} ttft=0.304s error=None
+[overnight-p0-vision] accuracy shape_count effort=none T=0: PASS fields={'red_squares': True, 'blue_circles': True, 'green_triangles': True, 'yellow_squares': True} gold={'red_squares': 3, 'blue_circles': 5, 'green_triangles': 6, 'yellow_squares': 1} got={'red_squares': 3, 'blue_circles': 5, 'green_triangles': 6, 'yellow_squares': 1} ttft=0.308s error=None
+[overnight-p0-vision] accuracy two_image_compare effort=none T=0: PASS fields={'larger_site': True, 'difference': True} gold={'larger_site': 'BRAVO', 'difference': 3892} got={'larger_site': 'SITE BRAVO', 'difference': 3892} ttft=1.321s error=None
+[overnight-p0-vision] accuracy table_read effort=high T=0.7: PASS fields={'batch': True, 'units': True, 'largest': True} gold={'batch': 'YMN6-3294', 'units': 1454, 'largest': 'BASALT'} got={'batch': 'YMN6-3294', 'units': 1454, 'largest': 'BASALT'} ttft=0.784s error=None
+[overnight-p0-vision] accuracy chart_read effort=high T=0.7: PASS fields={'tallest': True, 'tallest_value': True, 'shortest': True} gold={'tallest': 'HOK', 'tallest_value': 79, 'shortest': 'EPS'} got={'tallest': 'HOK', 'tallest_value': 79, 'shortest': 'EPS'} ttft=0.779s error=None
+[overnight-p0-vision] accuracy shape_count effort=high T=0.7: PASS fields={'red_squares': True, 'blue_circles': True, 'green_triangles': True, 'yellow_squares': True} gold={'red_squares': 3, 'blue_circles': 5, 'green_triangles': 6, 'yellow_squares': 1} got={'red_squares': 3, 'blue_circles': 5, 'green_triangles': 6, 'yellow_squares': 1} ttft=0.697s error=None
+[overnight-p0-vision] accuracy two_image_compare effort=high T=0.7: PASS fields={'larger_site': True, 'difference': True} gold={'larger_site': 'BRAVO', 'difference': 3892} got={'larger_site': 'BRAVO', 'difference': 3892} ttft=1.152s error=None
+[overnight-p0-vision] accuracy: {'tasks_correct': 8, 'tasks': 8, 'fields_correct': 24, 'fields': 24}
+[overnight-p0-vision] saved results/overnight-p0-vision.json
+[overnight-p0-vision-conc] concurrent: warm text session prompt=250081 ttft=112.554s error=None
+[overnight-p0-vision-conc] concurrent: text prompt=250081 cached=249984 out=6000 decode=192.5 tok/s; vision ttft=2.43s total=4.106s error=None; gaps before={'chunks': 212, 'p50_ms': 22.8, 'p95_ms': 134.5, 'max_ms': 168.1} during={'chunks': 97, 'p50_ms': 28.8, 'p95_ms': 195.0, 'max_ms': 274.5}; gpu={'0': {'samples': 578, 'used_mib_min': 79907, 'used_mib_peak': 80671, 'free_mib_min': 1249}, '1': {'samples': 578, 'used_mib_min': 79777, 'used_mib_peak': 80663, 'free_mib_min': 1257}}; log_errors=0
+[overnight-p0-vision-conc] saved results/overnight-p0-vision-conc.json
+tokenize 150K: 149262 tokens, chat [0.747, 0.768, 0.785] s, text [0.314, 0.32, 0.307] s, 199694 tok/s
+tokenize 300K: 299363 tokens, chat [0.52, 0.558, 1.037] s, text [0.698, 0.762, 0.779] s, 575635 tok/s
+saved results/overnight-p0-tokenize.json
+QUEUE-DIAG-DONE

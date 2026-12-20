@@ -1,0 +1,34 @@
+trace dir removed from the cache mount
+05:03:09 [overnight-p0-restore] window start; overrides: sweep-envs/opt-sw3-all.env
+05:03:10 [overnight-p0-restore] stopping deepseek-hosted.service
+05:03:23 [overnight-p0-restore] starting deepseek-hosted.service
+05:07:00 [overnight-p0-restore] engine healthy after 217 s
+05:07:00 [overnight-p0-restore] router healthy
+05:07:00 [overnight-p0-restore] GPU KV tokens 1563032 as expected
+05:07:00 [overnight-p0-restore] window done (bench skipped)
+WINDOW-restore rc=0
+overrides file == opt-sw3-all.env
+engine 200 router 200
+start_profile endpoint: 404 (404 = profiler not configured)
+image: vllm-dsv41-fitq:0.35.0-sm80-vo1-sw3
+diagnostic flags in container env/args: 0
+(EngineCore pid=220) INFO 12-20 05:06:27 [kv_cache_utils.py:1218] GPU KV cache size: 1,563,032 tokens, Maximum concurrency for 327,680 tokens per request: 4.77x
+(Worker_TP1 pid=397) INFO 12-20 05:05:52 [dsv41_engram_fastio.py:289] Engram fast staging on (heads 12..23): mode=buffered, 32 reader threads, scale plane in RAM 2.86 GiB, read-ahead on, verify 0 steps; set up in 7.9 s
+(Worker_TP0 pid=396) INFO 12-20 05:05:52 [dsv41_engram_fastio.py:289] Engram fast staging on (heads 0..11): mode=buffered, 32 reader threads, scale plane in RAM 2.86 GiB, read-ahead on, verify 0 steps; set up in 8.3 s
+log errors: 0
+0, 79833 MiB, 0, 0
+1, 79821 MiB, 0, 0
+ActiveState=active
+Restart=no
+ExecStart={ path=/usr/bin/flock ; argv[]=/usr/bin/flock --nonblock --no-fork /home/alex/strata-deepseek-test-20261024/experiment.lock /home/alex/dsv41-a100-qual-20261125/scripts/run_deepseek_hosted_fitq.sh ; ignore_errors=no ; start_time=[Sun 2026-12-20 05:03:
+[overnight-p0-restore] warm-up ttft=0.142s
+[overnight-p0-restore] solo prose       median=  72.6 tok/s  runs=[72.6, 88.9, 65.5]
+[overnight-p0-restore] solo coding_lru  median= 206.6 tok/s  runs=[213.3, 135.7, 206.6]
+[overnight-p0-restore] solo math        median= 118.1 tok/s  runs=[156.7, 118.1, 109.7]
+[overnight-p0-restore] spec solo: {"num_drafts": 4672.0, "num_draft_tokens": 23360.0, "num_accepted_tokens": 14809.0, "tokens_per_step": 4.17, "acceptance_rate": 0.6339, "per_position_acceptance": [0.8722, 0.7404, 0.6284, 0.518, 0.4107], "pooled_decode_tok_s": 114.7, "foreign_token_share": 0.646, "ms_per_step": 12.86}
+[overnight-p0-restore] greedy prose       median=  91.2 tok/s  runs=[90.4, 91.9]
+[overnight-p0-restore] greedy coding_lru  median= 276.5 tok/s  runs=[270.0, 283.0]
+[overnight-p0-restore] greedy math        median= 212.6 tok/s  runs=[197.2, 228.1]
+[overnight-p0-restore] spec greedy: {"num_drafts": 1782.0, "num_draft_tokens": 8910.0, "num_accepted_tokens": 4849.0, "tokens_per_step": 3.721, "acceptance_rate": 0.5442, "per_position_acceptance": [0.8047, 0.6403, 0.514, 0.4226, 0.3395], "pooled_decode_tok_s": 161.5, "foreign_token_share": 0.307, "ms_per_step": 15.97}
+[overnight-p0-restore] saved results/overnight-p0-restore-bench.json
+QUEUE-RESTORE-DONE
