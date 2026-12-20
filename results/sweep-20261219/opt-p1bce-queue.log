@@ -1,0 +1,98 @@
+[opt-p1a-hot300-1] code:300    prompt=299968 cached=0 chars/tok=3.8 ttft=119.429s prefill=2511.7 tok/s engine_prefill=2538.3 tok/s queue=0.0624 engram_rd=29886.6 iops/128.78 MB/s l3_wr=3.08 MB/s cpu=3.47 cores gpu=[53.6, 41.1] foreign_gen=0
+P1A-HOT300-DONE
+03:15:02 [opt-p1b] window start; overrides: sweep-envs/opt-p1b-psi4-nocap.env
+03:15:02 [opt-p1b] stopping deepseek-hosted.service
+03:15:09 [opt-p1b] starting deepseek-hosted.service
+03:17:55 [opt-p1b] engine healthy after 166 s
+03:17:55 [opt-p1b] router healthy
+03:17:56 [opt-p1b] window done (bench skipped)
+WINDOW-opt-p1b rc=0
+(Worker_TP1 pid=390) INFO 12-20 03:17:36 [extensible_kv_cache.py:725] Memory after warmup: 3.09 GiB free, 0.0 GiB committed to the KV cache, 0.69 GiB kept for transient activations (0.66 GiB allocated at peak, 0.92 GiB of torch reservation growth); 12845 KV cache blocks (1.4 GiB) fit within the requested 78.11 GiB. Torch may res
+(Worker_TP0 pid=391) INFO 12-20 03:17:36 [extensible_kv_cache.py:725] Memory after warmup: 3.11 GiB free, 0.0 GiB committed to the KV cache, 0.69 GiB kept for transient activations (0.66 GiB allocated at peak, 0.92 GiB of torch reservation growth); 13007 KV cache blocks (1.42 GiB) fit within the requested 78.11 GiB. Torch may re
+(EngineCore pid=214) INFO 12-20 03:17:36 [kv_cache_utils.py:1218] GPU KV cache size: 1,352,087 tokens, Maximum concurrency for 327,680 tokens per request: 4.13x
+[opt-p1b] prefill_warm1_alone: 1/1 correct, 0 errors, wall 60.1s, aggregate 1.2 tok/s, preemptions 0, kv peak 0.1328, waiting peak 0.0, gpu mem peak [80667, 80715], load 0 MB in 0.000s, store 137 MB in 0.062s, fs read 0 MB, by source {"local_compute": 149424}, foreign gen 0
+[opt-p1b]   warm1    150K prompt=149424 cached=0 ttft=59.746s prefill=2501.0 decode=212.8 tok/s out=70 gap p50/p95/max=18.1/22.8/28.4 ms ok
+[opt-p1b] prefill_warm2_alone: 1/1 correct, 0 errors, wall 58.9s, aggregate 1.1 tok/s, preemptions 0, kv peak 0.1341, waiting peak 0.0, gpu mem peak [80139, 79883], load 0 MB in 0.000s, store 137 MB in 0.056s, fs read 0 MB, by source {"local_compute": 149595}, foreign gen 0
+[opt-p1b]   warm2    150K prompt=149595 cached=0 ttft=58.602s prefill=2552.7 decode=186.1 tok/s out=64 gap p50/p95/max=18.1/22.8/26.7 ms ok
+[opt-p1b] decode_one_stream: 1/1 correct, 0 errors, wall 3.5s, aggregate 146.1 tok/s, preemptions 0, kv peak 0.1341, waiting peak 0.0, gpu mem peak [80139, 79883], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 172, "local_cache_hit": 149376, "device": 149376}, foreign gen 0
+[opt-p1b]   warm1    150K prompt=149548 cached=149376 ttft=0.886s prefill=194.0 decode=195.3 tok/s out=511 gap p50/p95/max=18.3/19.2/26.7 ms ok
+[opt-p1b] decode_two_streams: 2/2 correct, 0 errors, wall 4.2s, aggregate 238.8 tok/s, preemptions 0, kv peak 0.1899, waiting peak 0.0, gpu mem peak [80139, 79883], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 246, "local_cache_hit": 299008, "device": 299008}, foreign gen 0
+[opt-p1b]   warm1    150K prompt=149542 cached=149376 ttft=1.052s prefill=157.8 decode=164.5 tok/s out=520 gap p50/p95/max=23.6/24.9/36.0 ms ok
+[opt-p1b]   warm2    150K prompt=149712 cached=149632 ttft=0.729s prefill=109.8 decode=151.3 tok/s out=485 gap p50/p95/max=23.6/26.8/167.4 ms ok
+[opt-p1b] decode_two_streams_during_cold_prefill: 8/8 correct, 0 errors, wall 122.9s, aggregate 27.9 tok/s, preemptions 0, kv peak 0.3619, waiting peak 2.0, gpu mem peak [80661, 80617], load 0 MB in 0.000s, store 256 MB in 0.117s, fs read 0 MB, by source {"local_compute": 280512, "local_cache_hit": 1046656, "device": 1046656}, foreign gen 0
+[opt-p1b]   cold     280K prompt=279694 cached=0 ttft=111.054s prefill=2518.5 decode=117.3 tok/s out=70 gap p50/p95/max=28.8/36.5/37.9 ms ok
+[opt-p1b]   warm2    150K prompt=149715 cached=149632 ttft=0.721s prefill=115.1 decode=134.7 tok/s out=482 gap p50/p95/max=23.5/25.7/163.6 ms ok
+[opt-p1b]   warm1    150K prompt=149545 cached=149376 ttft=1.002s prefill=168.7 decode=148.2 tok/s out=520 gap p50/p95/max=23.5/25.4/36.4 ms ok
+[opt-p1b]   warm2    150K prompt=149710 cached=149632 ttft=0.564s prefill=138.3 decode=136.5 tok/s out=421 gap p50/p95/max=23.6/25.0/169.0 ms ok
+[opt-p1b]   warm1    150K prompt=149547 cached=149376 ttft=0.585s prefill=292.5 decode=145.9 tok/s out=479 gap p50/p95/max=23.5/24.7/37.1 ms ok
+[opt-p1b]   warm2    150K prompt=149707 cached=149632 ttft=1.174s prefill=63.9 decode=47.4 tok/s out=462 gap p50/p95/max=21.0/332.8/353.9 ms ok
+[opt-p1b]   warm1    150K prompt=149542 cached=149376 ttft=110.693s prefill=1.5 decode=138.6 tok/s out=469 gap p50/p95/max=23.6/29.0/39.2 ms ok
+[opt-p1b]   warm2    150K prompt=149708 cached=149632 ttft=100.215s prefill=0.8 decode=136.0 tok/s out=520 gap p50/p95/max=23.4/28.9/39.3 ms ok
+[opt-p1b] jitter: cold 279694 tokens prefilled in 111.1s (2518.5 tok/s under load; warm sessions alone [2501.0, 2552.7]). Two decoding streams before: 141.4 tok/s pooled, gap p50/p95/max 23.5/25.4/169.0 ms; during: 49.0 tok/s pooled, gap p50/p95/max 19.1/330.7/353.9 ms, tokens per chunk 3.39 -> 3.84; follow-up TTFT during [110.693, 100.215]
+[opt-p1b] log errors: []; saved results/opt-p1b-jitter.json
+[opt-p1b-hot] code:150    prompt=149622 cached=0 chars/tok=3.69 ttft=57.109s prefill=2619.9 tok/s engine_prefill=2632.7 tok/s queue=0.0338 engram_rd=26223.0 iops/112.5 MB/s l3_wr=3.15 MB/s cpu=3.42 cores gpu=[49.5, 40.8] foreign_gen=0
+MEASURED-opt-p1b
+03:23:27 [opt-p1c] window start; overrides: sweep-envs/opt-p1c-lp512-psi4.env
+03:23:34 [opt-p1c] stopping deepseek-hosted.service
+03:23:47 [opt-p1c] starting deepseek-hosted.service
+03:26:18 [opt-p1c] engine healthy after 151 s
+03:26:19 [opt-p1c] router healthy
+03:26:19 [opt-p1c] window done (bench skipped)
+WINDOW-opt-p1c rc=0
+(Worker_TP1 pid=390) INFO 12-20 03:26:01 [extensible_kv_cache.py:725] Memory after warmup: 3.09 GiB free, 0.0 GiB committed to the KV cache, 0.69 GiB kept for transient activations (0.66 GiB allocated at peak, 0.92 GiB of torch reservation growth); 12845 KV cache blocks (1.4 GiB) fit within the requested 78.11 GiB. Torch may res
+(Worker_TP0 pid=391) INFO 12-20 03:26:01 [extensible_kv_cache.py:725] Memory after warmup: 3.11 GiB free, 0.0 GiB committed to the KV cache, 0.69 GiB kept for transient activations (0.66 GiB allocated at peak, 0.92 GiB of torch reservation growth); 13007 KV cache blocks (1.42 GiB) fit within the requested 78.11 GiB. Torch may re
+(EngineCore pid=214) INFO 12-20 03:26:01 [kv_cache_utils.py:1218] GPU KV cache size: 1,352,087 tokens, Maximum concurrency for 327,680 tokens per request: 4.13x
+[opt-p1c] prefill_warm1_alone: 1/1 correct, 0 errors, wall 65.2s, aggregate 1.0 tok/s, preemptions 0, kv peak 0.1328, waiting peak 1.0, gpu mem peak [80675, 80677], load 8 MB in 0.001s, store 146 MB in 0.018s, fs read 4 MB, by source {"local_compute": 159775, "local_cache_hit": 4352, "external_kv_transfer": 4352, "device": 4352, "disk": 4352}, foreign gen 1258
+[opt-p1c]   warm1    150K prompt=149424 cached=0 ttft=64.904s prefill=2302.2 decode=210.5 tok/s out=67 gap p50/p95/max=18.0/22.1/22.4 ms ok
+[opt-p1c] prefill_warm2_alone: 1/1 correct, 0 errors, wall 67.5s, aggregate 0.9 tok/s, preemptions 0, kv peak 0.1443, waiting peak 1.0, gpu mem peak [80205, 79981], load 1 MB in 0.000s, store 150 MB in 0.018s, fs read 0 MB, by source {"local_compute": 164142, "local_cache_hit": 8320, "external_kv_transfer": 384, "device": 8320, "disk": 384}, foreign gen 1207
+[opt-p1c]   warm2    150K prompt=149595 cached=0 ttft=67.137s prefill=2228.2 decode=149.0 tok/s out=58 gap p50/p95/max=24.7/27.6/34.0 ms ok
+[opt-p1c] decode_one_stream: 1/1 correct, 0 errors, wall 4.5s, aggregate 115.2 tok/s, preemptions 0, kv peak 0.117, waiting peak 0.0, gpu mem peak [80209, 79985], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 169, "local_cache_hit": 149376, "device": 149376}, foreign gen 968
+[opt-p1c]   warm1    150K prompt=149545 cached=149376 ttft=1.024s prefill=165.1 decode=148.7 tok/s out=520 gap p50/p95/max=23.7/24.5/29.1 ms ok
+[opt-p1c] decode_two_streams: 2/2 correct, 0 errors, wall 4.3s, aggregate 242.8 tok/s, preemptions 0, kv peak 0.1901, waiting peak 0.0, gpu mem peak [80209, 79985], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 237, "local_cache_hit": 299008, "device": 299008}, foreign gen 20
+[opt-p1c]   warm1    150K prompt=149539 cached=149376 ttft=1.074s prefill=151.8 decode=161.8 tok/s out=520 gap p50/p95/max=23.2/24.0/39.1 ms ok
+[opt-p1c]   warm2    150K prompt=149706 cached=149632 ttft=0.761s prefill=97.2 decode=150.0 tok/s out=520 gap p50/p95/max=23.2/24.1/141.2 ms ok
+[opt-p1c] decode_two_streams_during_cold_prefill: 34/34 correct, 0 errors, wall 194.6s, aggregate 80.8 tok/s, preemptions 0, kv peak 0.3939, waiting peak 2.0, gpu mem peak [80665, 80173], load 6 MB in 0.001s, store 305 MB in 0.045s, fs read 3 MB, by source {"local_compute": 335370, "local_cache_hit": 5214720, "external_kv_transfer": 3072, "device": 5214720, "disk": 3072}, foreign gen 6119
+[opt-p1c]   cold     280K prompt=279694 cached=0 ttft=183.701s prefill=1522.5 decode=123.2 tok/s out=66 gap p50/p95/max=33.4/38.9/52.8 ms ok
+[opt-p1c]   warm2    150K prompt=149709 cached=149632 ttft=0.695s prefill=110.8 decode=145.6 tok/s out=478 gap p50/p95/max=23.1/25.4/140.8 ms ok
+[opt-p1c]   warm1    150K prompt=149542 cached=149376 ttft=1.04s prefill=159.6 decode=156.4 tok/s out=520 gap p50/p95/max=23.1/24.9/32.7 ms ok
+[opt-p1c]   warm2    150K prompt=149704 cached=149632 ttft=0.983s prefill=73.3 decode=165.4 tok/s out=520 gap p50/p95/max=23.1/24.9/145.7 ms ok
+[opt-p1c]   warm1    150K prompt=149544 cached=149376 ttft=1.093s prefill=153.7 decode=136.2 tok/s out=459 gap p50/p95/max=23.2/26.9/139.3 ms ok
+[opt-p1c]   warm2    150K prompt=149701 cached=149632 ttft=0.543s prefill=127.0 decode=50.5 tok/s out=440 gap p50/p95/max=23.9/210.6/290.5 ms ok
+[opt-p1c]   warm1    150K prompt=149539 cached=149376 ttft=0.813s prefill=200.4 decode=51.4 tok/s out=475 gap p50/p95/max=23.8/210.3/262.8 ms ok
+[opt-p1c]   warm2    150K prompt=149702 cached=149632 ttft=0.966s prefill=72.4 decode=41.2 tok/s out=506 gap p50/p95/max=29.1/238.7/371.4 ms ok
+[opt-p1c]   warm1    150K prompt=149538 cached=149376 ttft=0.61s prefill=265.6 decode=43.8 tok/s out=515 gap p50/p95/max=29.2/238.8/371.5 ms ok
+[opt-p1c]   warm2    150K prompt=149704 cached=149632 ttft=0.943s prefill=76.4 decode=47.3 tok/s out=510 gap p50/p95/max=28.7/224.0/332.9 ms ok
+[opt-p1c]   warm1    150K prompt=149539 cached=149376 ttft=0.671s prefill=242.8 decode=35.3 tok/s out=518 gap p50/p95/max=29.0/313.6/333.9 ms ok
+[opt-p1c]   warm2    150K prompt=149703 cached=149632 ttft=7.571s prefill=9.4 decode=47.9 tok/s out=511 gap p50/p95/max=29.9/222.5/274.8 ms ok
+[opt-p1c]   warm1    150K prompt=149540 cached=149376 ttft=3.652s prefill=44.9 decode=45.5 tok/s out=509 gap p50/p95/max=29.8/224.2/274.7 ms ok
+[opt-p1c]   warm2    150K prompt=149702 cached=149632 ttft=0.884s prefill=79.1 decode=38.4 tok/s out=378 gap p50/p95/max=29.6/305.1/378.0 ms ok
+[opt-p1c]   warm1    150K prompt=149543 cached=149376 ttft=0.691s prefill=241.7 decode=45.5 tok/s out=520 gap p50/p95/max=29.5/326.8/377.9 ms ok
+[opt-p1c]   warm2    150K prompt=149709 cached=149632 ttft=1.008s prefill=76.4 decode=32.8 tok/s out=439 gap p50/p95/max=24.6/358.2/372.6 ms ok
+[opt-p1c]   warm1    150K prompt=149546 cached=149376 ttft=2.82s prefill=60.3 decode=28.2 tok/s out=520 gap p50/p95/max=26.3/358.9/538.3 ms ok
+[opt-p1c]   warm2    150K prompt=149699 cached=149632 ttft=5.182s prefill=12.9 decode=34.1 tok/s out=466 gap p50/p95/max=28.9/352.2/369.7 ms ok
+[opt-p1c]   warm1    150K prompt=149538 cached=149376 ttft=0.713s prefill=227.1 decode=35.0 tok/s out=324 gap p50/p95/max=26.2/352.1/369.6 ms ok
+[opt-p1c]   warm2    150K prompt=149704 cached=149632 ttft=0.805s prefill=89.4 decode=35.0 tok/s out=515 gap p50/p95/max=30.9/320.0/900.3 ms ok
+[opt-p1c]   warm1    150K prompt=149546 cached=149376 ttft=1.175s prefill=144.6 decode=36.8 tok/s out=520 gap p50/p95/max=31.0/297.5/899.4 ms ok
+[opt-p1c]   warm1    150K prompt=149540 cached=149376 ttft=0.917s prefill=178.8 decode=44.9 tok/s out=492 gap p50/p95/max=29.8/256.2/356.9 ms ok
+[opt-p1c]   warm2    150K prompt=149699 cached=149632 ttft=0.979s prefill=68.4 decode=42.6 tok/s out=509 gap p50/p95/max=30.0/273.3/356.9 ms ok
+[opt-p1c]   warm1    150K prompt=149542 cached=149376 ttft=0.668s prefill=248.4 decode=42.5 tok/s out=466 gap p50/p95/max=30.0/241.1/259.2 ms ok
+[opt-p1c]   warm2    150K prompt=149704 cached=149632 ttft=0.936s prefill=76.9 decode=38.7 tok/s out=376 gap p50/p95/max=30.0/241.1/264.8 ms ok
+[opt-p1c]   warm1    150K prompt=149539 cached=149376 ttft=0.694s prefill=235.0 decode=47.3 tok/s out=485 gap p50/p95/max=29.7/248.6/372.2 ms ok
+[opt-p1c]   warm2    150K prompt=149701 cached=149632 ttft=1.058s prefill=65.2 decode=41.0 tok/s out=492 gap p50/p95/max=29.8/250.9/372.4 ms ok
+[opt-p1c]   warm1    150K prompt=149539 cached=149376 ttft=0.71s prefill=229.6 decode=37.7 tok/s out=420 gap p50/p95/max=30.2/252.6/276.6 ms ok
+[opt-p1c]   warm2    150K prompt=149704 cached=149632 ttft=1.007s prefill=71.5 decode=41.7 tok/s out=475 gap p50/p95/max=30.2/254.0/280.4 ms ok
+[opt-p1c]   warm2    150K prompt=149704 cached=149632 ttft=0.99s prefill=72.7 decode=44.3 tok/s out=445 gap p50/p95/max=30.2/256.3/278.8 ms ok
+[opt-p1c]   warm1    150K prompt=149544 cached=149376 ttft=0.666s prefill=252.1 decode=35.2 tok/s out=520 gap p50/p95/max=30.1/257.9/278.5 ms ok
+[opt-p1c]   warm2    150K prompt=149705 cached=149632 ttft=1.013s prefill=72.1 decode=44.3 tok/s out=444 gap p50/p95/max=30.2/252.0/281.4 ms ok
+[opt-p1c]   warm1    150K prompt=149539 cached=149376 ttft=0.963s prefill=169.2 decode=51.1 tok/s out=508 gap p50/p95/max=30.5/244.0/281.5 ms ok
+[opt-p1c]   warm2    150K prompt=149701 cached=149632 ttft=0.868s prefill=79.5 decode=132.0 tok/s out=383 gap p50/p95/max=24.2/34.3/52.8 ms ok
+[opt-p1c] jitter: cold 279694 tokens prefilled in 183.7s (1522.5 tok/s under load; warm sessions alone [2302.2, 2228.2]). Two decoding streams before: 147.3 tok/s pooled, gap p50/p95/max 23.1/24.9/145.7 ms; during: 40.6 tok/s pooled, gap p50/p95/max 29.6/280.4/900.3 ms, tokens per chunk 3.42 -> 3.42; follow-up TTFT during [0.543, 0.813, 0.966, 0.61, 0.943, 0.671, 7.571, 3.652, 0.884, 0.691, 1.008, 2.82, 5.182, 0.713, 0.805, 1.175, 0.917, 0.979, 0.668, 0.936, 0.694, 1.058, 0.71, 1.007, 0.99, 0.666, 1.013, 0.963, 0.868]
+[opt-p1c] log errors: []; saved results/opt-p1c-jitter.json
+[opt-p1c-hot] code:150    prompt=149622 cached=0 chars/tok=3.69 ttft=57.245s prefill=2613.7 tok/s engine_prefill=2327.6 tok/s queue=2.3948 engram_rd=23096.2 iops/98.68 MB/s l3_wr=5.5 MB/s cpu=3.49 cores gpu=[59.6, 56.6] foreign_gen=772
+MEASURED-opt-p1c
+03:33:17 [opt-p1e] window start; overrides: sweep-envs/opt-p1e-probdraft-b800.env
+03:33:17 [opt-p1e] stopping deepseek-hosted.service
+03:33:24 [opt-p1e] starting deepseek-hosted.service
+03:36:31 [opt-p1e] engine healthy after 187 s
+03:36:31 [opt-p1e] router healthy
+03:36:31 [opt-p1e] window done (bench skipped)

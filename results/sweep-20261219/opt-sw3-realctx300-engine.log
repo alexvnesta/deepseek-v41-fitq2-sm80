@@ -1,0 +1,6 @@
+[opt-sw3-engine] synth 300K high seed1 PASS prompt=299367 cached=0 ttft=55.282s prefill=5415.3 decode=201.2 tok/s out=8205 (think 3991, reply 4212) total=96.058s finish=stop structured=19/19 review_ok=True words=2099 think_distinct4=0.938/1.002
+[opt-sw3-engine] synth 300K high seed2 PASS prompt=299367 cached=299264 ttft=1.074s prefill=95.9 decode=111.6 tok/s out=6603 (think 3401, reply 3200) total=60.25s finish=stop structured=19/19 review_ok=True words=1473 think_distinct4=0.976/0.995
+[opt-sw3-engine] synth 300K high seed3 PASS prompt=299367 cached=299264 ttft=1.066s prefill=96.6 decode=114.1 tok/s out=7052 (think 3164, reply 3886) total=62.888s finish=stop structured=19/19 review_ok=True words=1915 think_distinct4=0.964/0.997
+[opt-sw3-engine] synth 300K high seed4 FAIL prompt=299367 cached=299264 ttft=1.038s prefill=99.2 decode=120.6 tok/s out=9040 (think 5569, reply 3469) total=75.999s finish=stop structured=18/19 review_ok=True words=1572 think_distinct4=0.943/0.979
+[opt-sw3-engine] synth 300K high seed5 PASS prompt=299367 cached=299264 ttft=0.751s prefill=137.2 decode=126.1 tok/s out=10106 (think 6897, reply 3207) total=80.908s finish=stop structured=19/19 review_ok=True words=1458 think_distinct4=0.938/0.999
+[opt-sw3-engine] saved results/opt-sw3-realctx300-engine.json

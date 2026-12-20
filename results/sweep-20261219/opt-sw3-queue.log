@@ -1,0 +1,85 @@
+03:40:53 [opt-sw3] window start; overrides: sweep-envs/opt-sw3-all.env
+03:40:53 [opt-sw3] stopping deepseek-hosted.service
+03:41:00 [opt-sw3] starting deepseek-hosted.service
+03:45:57 [opt-sw3] engine healthy after 297 s
+03:45:57 [opt-sw3] router healthy
+03:45:57 [opt-sw3] window done (bench skipped)
+WINDOW-opt-sw3 rc=0
+[opt-sw3-fresh] code:30     prompt=29107 cached=0 chars/tok=3.63 ttft=5.191s prefill=5607.1 tok/s engine_prefill=5807.1 tok/s queue=0.0205 engram_rd=66995.8 iops/292.19 MB/s l3_wr=4.63 MB/s cpu=3.93 cores gpu=[63.7, 63.8] foreign_gen=0
+[opt-sw3-fresh] code:150    prompt=149622 cached=0 chars/tok=3.69 ttft=26.604s prefill=5623.9 tok/s engine_prefill=5841.1 tok/s queue=0.0861 engram_rd=77159.0 iops/340.87 MB/s l3_wr=6.49 MB/s cpu=4.86 cores gpu=[88.7, 88.2] foreign_gen=0
+[opt-sw3-hot] code:30     prompt=29106 cached=0 chars/tok=3.63 ttft=4.919s prefill=5917.5 tok/s engine_prefill=6035.5 tok/s queue=0.0187 engram_rd=53.5 iops/0.24 MB/s l3_wr=4.81 MB/s cpu=3.62 cores gpu=[63.0, 64.0] foreign_gen=0
+[opt-sw3-hot] code:150    prompt=149621 cached=0 chars/tok=3.69 ttft=26.273s prefill=5694.8 tok/s engine_prefill=5775.2 tok/s queue=0.0797 engram_rd=7.6 iops/0.03 MB/s l3_wr=6.7 MB/s cpu=4.33 cores gpu=[91.8, 90.4] foreign_gen=0
+[opt-sw3] warm-up ttft=0.051s
+[opt-sw3] solo prose       median= 134.1 tok/s  runs=[140.0, 134.1, 130.0]
+[opt-sw3] solo coding_lru  median= 279.9 tok/s  runs=[283.3, 279.9, 258.1]
+[opt-sw3] solo math        median= 207.2 tok/s  runs=[207.2, 190.1, 219.6]
+[opt-sw3] spec solo: {"num_drafts": 2066.0, "num_draft_tokens": 10330.0, "num_accepted_tokens": 4832.0, "tokens_per_step": 3.339, "acceptance_rate": 0.4678, "per_position_acceptance": [0.7667, 0.5624, 0.4177, 0.3238, 0.2682], "pooled_decode_tok_s": 193.4, "foreign_token_share": 0.004, "ms_per_step": 17.2}
+[opt-sw3] greedy prose       median= 131.4 tok/s  runs=[136.8, 126.0]
+[opt-sw3] greedy coding_lru  median= 277.6 tok/s  runs=[269.6, 285.7]
+[opt-sw3] greedy math        median= 205.2 tok/s  runs=[209.2, 201.3]
+[opt-sw3] spec greedy: {"num_drafts": 1406.0, "num_draft_tokens": 7030.0, "num_accepted_tokens": 3202.0, "tokens_per_step": 3.277, "acceptance_rate": 0.4555, "per_position_acceptance": [0.739, 0.5526, 0.3997, 0.3151, 0.271], "pooled_decode_tok_s": 191.8, "foreign_token_share": 0.003, "ms_per_step": 17.04}
+[opt-sw3] c=4: {"agg_tok_s": 407.5, "mean_per_req_tok_s": 114.8, "wall_s": 5.03}
+[opt-sw3] saved results/opt-sw3-bench.json
+[opt-sw3] prefill_warm1_alone: 1/1 correct, 0 errors, wall 26.9s, aggregate 2.7 tok/s, preemptions 0, kv peak 0.1154, waiting peak 0.0, gpu mem peak [80027, 80609], load 0 MB in 0.000s, store 137 MB in 0.017s, fs read 0 MB, by source {"local_compute": 149423}, foreign gen 0
+[opt-sw3]   warm1    150K prompt=149423 cached=0 ttft=26.543s prefill=5629.4 decode=185.8 tok/s out=72 gap p50/p95/max=17.9/18.7/22.6 ms ok
+[opt-sw3] prefill_warm2_alone: 1/1 correct, 0 errors, wall 26.6s, aggregate 2.2 tok/s, preemptions 0, kv peak 0.1154, waiting peak 0.0, gpu mem peak [80027, 80609], load 0 MB in 0.000s, store 137 MB in 0.017s, fs read 0 MB, by source {"local_compute": 149594}, foreign gen 0
+[opt-sw3]   warm2    150K prompt=149594 cached=0 ttft=26.261s prefill=5696.4 decode=186.4 tok/s out=59 gap p50/p95/max=17.9/21.3/22.3 ms ok
+[opt-sw3] decode_one_stream: 1/1 correct, 0 errors, wall 3.1s, aggregate 168.1 tok/s, preemptions 0, kv peak 0.1144, waiting peak 0.0, gpu mem peak [80027, 80609], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 173, "local_cache_hit": 149376, "device": 149376}, foreign gen 0
+[opt-sw3]   warm1    150K prompt=149549 cached=149376 ttft=0.379s prefill=456.4 decode=191.3 tok/s out=520 gap p50/p95/max=17.8/18.7/23.0 ms ok
+[opt-sw3] decode_two_streams: 2/2 correct, 0 errors, wall 3.7s, aggregate 271.9 tok/s, preemptions 0, kv peak 0.1641, waiting peak 0.0, gpu mem peak [80027, 80609], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 241, "local_cache_hit": 299008, "device": 299008}, foreign gen 0
+[opt-sw3]   warm1    150K prompt=149543 cached=149376 ttft=0.395s prefill=422.7 decode=155.6 tok/s out=520 gap p50/p95/max=22.1/23.5/112.2 ms ok
+[opt-sw3]   warm2    150K prompt=149706 cached=149632 ttft=0.517s prefill=143.1 decode=156.6 tok/s out=495 gap p50/p95/max=22.1/23.5/28.4 ms ok
+[opt-sw3] decode_two_streams_during_cold_prefill: 20/20 correct, 0 errors, wall 74.5s, aggregate 124.4 tok/s, preemptions 0, kv peak 0.2718, waiting peak 1.0, gpu mem peak [80647, 80609], load 8 MB in 0.000s, store 161 MB in 0.023s, fs read 4 MB, by source {"local_compute": 177344, "local_cache_hit": 3010176, "external_kv_transfer": 4352, "device": 3010176, "disk": 4352}, foreign gen 591
+[opt-sw3]   cold     150K prompt=149229 cached=0 ttft=63.326s prefill=2356.5 decode=107.6 tok/s out=74 gap p50/p95/max=31.5/36.8/39.6 ms ok
+[opt-sw3]   warm2    150K prompt=149709 cached=149632 ttft=0.574s prefill=134.2 decode=141.6 tok/s out=414 gap p50/p95/max=22.3/25.7/30.1 ms ok
+[opt-sw3]   warm1    150K prompt=149546 cached=149376 ttft=0.366s prefill=464.3 decode=138.3 tok/s out=520 gap p50/p95/max=22.2/26.3/142.5 ms ok
+[opt-sw3]   warm2    150K prompt=149704 cached=149632 ttft=0.489s prefill=147.1 decode=149.0 tok/s out=504 gap p50/p95/max=22.3/24.0/126.2 ms ok
+[opt-sw3]   warm1    150K prompt=149548 cached=149376 ttft=0.432s prefill=398.0 decode=167.3 tok/s out=508 gap p50/p95/max=22.3/24.0/32.4 ms ok
+[opt-sw3]   warm2    150K prompt=149701 cached=149632 ttft=1.007s prefill=68.5 decode=65.6 tok/s out=468 gap p50/p95/max=23.0/151.4/187.0 ms ok
+[opt-sw3]   warm1    150K prompt=149543 cached=149376 ttft=1.194s prefill=139.9 decode=69.8 tok/s out=513 gap p50/p95/max=23.2/151.3/177.7 ms ok
+[opt-sw3]   warm2    150K prompt=149702 cached=149632 ttft=0.588s prefill=119.1 decode=61.4 tok/s out=446 gap p50/p95/max=23.1/139.0/180.5 ms ok
+[opt-sw3]   warm1    150K prompt=149542 cached=149376 ttft=0.596s prefill=278.5 decode=56.7 tok/s out=422 gap p50/p95/max=23.1/139.2/180.1 ms ok
+[opt-sw3]   warm2    150K prompt=149704 cached=149632 ttft=0.805s prefill=89.5 decode=69.2 tok/s out=520 gap p50/p95/max=22.9/145.5/180.6 ms ok
+[opt-sw3]   warm1    150K prompt=149543 cached=149376 ttft=0.589s prefill=283.8 decode=66.8 tok/s out=463 gap p50/p95/max=22.9/145.2/164.0 ms ok
+[opt-sw3]   warm2    150K prompt=149703 cached=149632 ttft=0.888s prefill=80.0 decode=68.6 tok/s out=520 gap p50/p95/max=23.0/152.9/171.3 ms ok
+[opt-sw3]   warm1    150K prompt=149544 cached=149376 ttft=0.884s prefill=190.1 decode=62.6 tok/s out=503 gap p50/p95/max=23.0/152.2/171.3 ms ok
+[opt-sw3]   warm2    150K prompt=149702 cached=149632 ttft=0.97s prefill=72.2 decode=68.0 tok/s out=520 gap p50/p95/max=23.2/155.4/209.9 ms ok
+[opt-sw3]   warm1    150K prompt=149547 cached=149504 ttft=0.707s prefill=60.8 decode=66.6 tok/s out=520 gap p50/p95/max=23.2/155.4/210.0 ms ok
+[opt-sw3]   warm2    150K prompt=149709 cached=149632 ttft=1.106s prefill=69.6 decode=52.0 tok/s out=493 gap p50/p95/max=23.5/204.3/206.8 ms ok
+[opt-sw3]   warm1    150K prompt=149550 cached=149376 ttft=1.431s prefill=121.6 decode=48.4 tok/s out=520 gap p50/p95/max=24.2/203.9/206.6 ms ok
+[opt-sw3]   warm2    150K prompt=149699 cached=149632 ttft=0.633s prefill=105.8 decode=49.8 tok/s out=471 gap p50/p95/max=23.8/204.5/630.0 ms ok
+[opt-sw3]   warm1    150K prompt=149542 cached=149376 ttft=5.176s prefill=32.1 decode=64.3 tok/s out=382 gap p50/p95/max=27.8/160.3/212.0 ms ok
+[opt-sw3]   warm2    150K prompt=149704 cached=149632 ttft=0.881s prefill=81.7 decode=113.6 tok/s out=486 gap p50/p95/max=22.6/136.0/208.0 ms ok
+[opt-sw3] jitter: cold 149229 tokens prefilled in 63.3s (2356.5 tok/s under load; warm sessions alone [5629.4, 5696.4]). Two decoding streams before: 148.6 tok/s pooled, gap p50/p95/max 22.3/24.8/142.5 ms; during: 60.8 tok/s pooled, gap p50/p95/max 23.2/167.9/630.0 ms, tokens per chunk 3.35 -> 3.35; follow-up TTFT during [0.588, 0.596, 0.805, 0.589, 0.888, 0.884, 0.97, 0.707, 1.106, 1.431, 0.633, 5.176, 0.881]
+[opt-sw3] log errors: []; saved results/opt-sw3-jitter.json
+{
+ "label": "opt-sw3-stress",
+ "wall_s": 68.3,
+ "long": {
+  "ok": true,
+  "prompt_tokens": 175449,
+  "cached_tokens": 0,
+  "completion_tokens": 400,
+  "ttft_s": 65.271,
+  "prefill_tok_s": 2688.0,
+  "decode_tok_s": 130.5,
+  "finish_reason": "length"
+ },
+ "long_needle_ok": true,
+ "all_ok": true,
+ "vision_ok": true,
+ "gpu_mem_mib_idle_used": [
+  80059,
+  80091
+ ],
+ "gpu_mem_mib_peak_used": [
+  80389,
+  80091
+ ],
+ "gpu_mem_mib_min_free": [
+  1531,
+  1829
+ ],
+ "log_errors": []
+}
+QUEUE-SW3-DONE

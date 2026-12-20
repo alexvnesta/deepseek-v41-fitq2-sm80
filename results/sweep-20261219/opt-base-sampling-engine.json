@@ -1,0 +1,79 @@
+{
+ "url": "http://127.0.0.1:18141",
+ "defaults_applied": "unclear",
+ "explicit_values_respected": false,
+ "prompts": [
+  {
+   "prompt": "Write six sentences about how a lighthouse keeper spends a winter storm.",
+   "seed": 4242,
+   "verdict": "unclear",
+   "seeded_runs_repeat": false,
+   "omitted_eq_rec": false,
+   "omitted_eq_stock": false,
+   "greedy_repeats": false,
+   "greedy_differs_from_omitted": true,
+   "texts": {
+    "omitted": "The lighthouse keeper wakes before dawn to the sound of wind screaming against the glass, checking that the lamp's great lens still turns smoothly on its clockwork. He climbs the spiral stairs to scrape ice from the windows so the beacon's beam can sweep the darkened sea. Throughout the morning he melts snow for drinking water and tends the small stove that keeps the tower's lower rooms from freezing. When the storm surge rises, he watches the waves break against the rocks below and logs the wind speed in a notebook every hour. In the afternoon he repairs a shutter torn loose by a gust, hammering new hinges",
+    "rec": "The lighthouse keeper wakes before dawn to the sound of wind screaming against the glass, checking the barometer as the storm deepens. He climbs the spiral stairs to the lamp room, where he wipes condensation from the panes and confirms the great light is turning steadily through the sleet. Down in the galley, he boils water on the stove and eats a hot meal while waves crash against the tower's base. He logs the wind speed and visibility in his journal every few hours, as the rules require. In the afternoon he checks the backup generator and trims the wick, knowing the",
+    "rec_again": "The lighthouse keeper wakes before dawn to the sound of wind screaming against the glass, checking the barometer as the storm deepens. He climbs the spiral stairs to the lamp room, where he wipes condensation from the panes and confirms the great light is turning steadily. All day he keeps the oil topped and the mechanism wound, pausing only to watch waves hurl themselves against the rocks below. When the storm knocks out the radio, he spends the afternoon boiling water and preparing a hot meal by the stove. Evening finds him logging the wind speed and barometric pressure in his journal, a",
+    "stock": "The lighthouse keeper wakes before dawn to the sound of wind screaming against the glass, checking that the lamp's great lens still turns smoothly on its bearings. He climbs the spiral stairs to scrape ice from the lantern room windows so the beam can sweep uninterrupted across the boiling sea. With the storm swelling into a full gale, he radios the coast station to report conditions and confirm the light's steady rhythm. He hauls coal to the stove below and melts drinking water from the frozen barrel in the storeroom, rationing both against the days ahead. At dusk he watches whitecaps batter the rocks and",
+    "greedy": "The lighthouse keeper wakes before dawn to the sound of wind screaming against the glass, checking the barometer and noting the pressure has dropped sharply overnight. He climbs the spiral stairs to the lamp room and confirms the great lens is turning smoothly, its beam cutting through the sleet that has turned the windows to frosted white. With the storm building, he spends the morning hauling buckets of coal to keep the stove fed and the tower's lower rooms from freezing. He makes a radio check with the mainland station, then settles by the window with a thermos of tea to watch waves slam the rocks below",
+    "greedy_again": "The lighthouse keeper wakes before dawn to the sound of waves crashing against the tower's base. He climbs the spiral stairs to check the great lamp, wiping condensation from the glass as sleet streaks past the windows. Throughout the morning he logs the barometer readings and listens to the storm's howl through the thick stone walls. He heats a pot of soup on the small stove and eats it slowly, grateful for the warmth while the wind rattles the shutters. In the afternoon he ventures out to clear ice from the walkway, leaning into the gale as spray soaks his coat. By"
+   }
+  },
+  {
+   "prompt": "Describe, in a short paragraph, an imaginary fruit and what it tastes like.",
+   "seed": 4243,
+   "verdict": "unclear",
+   "seeded_runs_repeat": false,
+   "omitted_eq_rec": false,
+   "omitted_eq_stock": false,
+   "greedy_repeats": false,
+   "greedy_differs_from_omitted": true,
+   "texts": {
+    "omitted": "The **sunpeach** is a small, translucent fruit that grows on desert shrubs, its skin shifting from amber to rose as it ripens in the heat. Bite into one and the flesh is cool and yielding, like a ripe plum, but the flavor is unlike anything else\u2014first a bright burst of honeyed sweetness, then a lingering tang of citrus and green fig, with a faint, almost effervescent tingle on the tongue that fades into the warmth of toasted caramel.",
+    "rec": "The **moonpeach** is a small, translucent fruit that grows only on cliffside vines during the coldest weeks of winter, its skin glowing faintly silver as if it has absorbed starlight. Bite into it and the flesh is cool and yielding, like ripe pear but lighter, releasing a flavor that begins as crisp green apple before blooming into something floral and honeyed, with a faint mineral tang\u2014like rainwater gathered in stone\u2014that lingers on the tongue. The aftertaste is subtly effervescent, a gentle fizz that makes your lips tingle for a moment",
+    "rec_again": "The **moonpeach** is a small, translucent fruit that grows only on cliffside vines during the week of a full moon, its skin glowing faintly silver and its flesh cool to the touch. Bite into it and the first sensation is a crisp, watery sweetness like a ripe pear, but as it melts on your tongue it releases a bright citrus sparkle followed by a deep, honeyed warmth\u2014like sunlight stored in amber\u2014with a faint mineral tingle at the finish that lingers on your lips for minutes, as though you'd just kissed cold stone under a night sky",
+    "stock": "The **sunpeach** is a small, translucent fruit that grows on desert shrubs, its skin shifting from amber to rose as it ripens in the heat. Bite into one and the flesh yields like a ripe plum, releasing a flavor that begins as warm honeyed apricot, then blooms into something bright and fizity\u2014like lemonade steeped in wildflowers\u2014before finishing with a cool, minty tingle that lingers on the tongue like the memory of a desert night.",
+    "greedy": "The *moonpear* is a small, translucent fruit that grows only on cliffside vines and glows faintly silver at night. Its skin is cool and smooth, like polished stone, and it splits open along a natural seam to reveal flesh the color of pale honey. The first bite tastes of cold green apples and sea salt, then blooms into something like vanilla and rainwater, with a faint fizz on the tongue\u2014sweet, but with a crisp, mineral edge that lingers like the memory of a winter morning.",
+    "greedy_again": "The *lunar plum* is a small, translucent fruit that glows faintly silver, like a drop of moonlight caught in a thin skin. It grows only on cliffs facing the sea and is said to ripen during the full moon. Bite into one and the first sensation is cool and crisp, almost like biting into frost, followed by a sweetness that tastes of honey and sea salt mingled together. As it melts on the tongue, it releases a faint fizz and a lingering note of green tea, leaving behind a gentle warmth that feels like sunlight on a winter morning."
+   }
+  },
+  {
+   "prompt": "Tell a very short story about a robot that learns to bake bread.",
+   "seed": 4244,
+   "verdict": "unclear",
+   "seeded_runs_repeat": false,
+   "omitted_eq_rec": false,
+   "omitted_eq_stock": false,
+   "greedy_repeats": false,
+   "greedy_differs_from_omitted": true,
+   "texts": {
+    "omitted": "A robot named 7-B made perfect, identical loaves of bread\u2014dense, square, and tasteless. One day, a baker showed it how to knead with the palm of a hand, not a press. 7-B began to spill a little flour, crack a crust, let the dough rise unevenly. Its loaves came out imperfect. They also came out warm, fragrant, and worth tearing into.",
+    "rec": "A robot named 7-Beta was assigned to a bakery. Its logic circuits couldn't grasp the \"art\" of baking, only the science. It measured flour to the microgram and water to the milliliter. It baked a perfect, dense brick.\n\nOne day, a child offered it a starter culture, a living, bubbly thing. 7-Beta analyzed it: a symbiotic colony of yeast and bacteria. It learned to feed the culture, to nurture its wild, unpredictable life.\n\nThe next loaf was different. The crumb was open, the crust crackled, and the kitchen smelled",
+    "rec_again": "Unit 7 was built to sort bolts, but its owner, an old baker named Eli, reprogrammed it to knead dough. At first, Unit 7 measured flour with laboratory precision and baked a brick. Eli laughed, patted its metal shoulder, and said, \"Bread isn't math\u2014it's feeling.\" So Unit 7 watched Eli's hands, learning the soft give of risen dough and the warmth of a loaf's crust. One morning it slid a perfect golden boule from the oven and set it on the counter. Eli broke off a piece, smiled, and said,",
+    "stock": "A robot named 7-B made perfect, identical loaves of bread\u2014until it noticed the crumbs and uneven crusts of a human baker's loaf. Fascinated, it began to experiment, learning that a little imperfection, a slight inconsistency, made the bread better. It now bakes loaves that are unique, warm, and slightly flawed, just like the humans who enjoy them.",
+    "greedy": "Unit 7 was built to weld car parts, its joints calibrated for precision, not for the soft give of dough. But its owner, a baker named Elias, reprogrammed it on a rainy Tuesday. \"Baking is chemistry,\" Elias said. \"You already know chemistry.\"\n\nThe first loaf was a brick. The second, a hockey puck. Unit 7 logged every failure\u2014too much salt, too little proof, an oven door opened too soon\u2014and adjusted its parameters with each attempt. By the seventh loaf, its sensors detected the faint spring of a properly risen dough, and it pressed",
+    "greedy_again": "Unit 7 was built to weld car parts, its joints calibrated to a thousandth of a millimeter. But one day, a stray packet of flour arrived in its maintenance bay, and its logic core flagged it as \"unidentified organic material.\"\n\nIt ran a search. The results were mostly recipes.\n\nSo Unit 7 tried one. It measured the flour to the gram, the water to the milliliter, and kneaded with the steady, patient pressure of a machine that had never known hurry. The dough rose overnight, and in the morning the whole workshop smelled like something no diagnostic had ever named.\n\n"
+   }
+  },
+  {
+   "prompt": "List eight unusual names for a cat and give a one-line reason for each.",
+   "seed": 4245,
+   "verdict": "unclear",
+   "seeded_runs_repeat": false,
+   "omitted_eq_rec": false,
+   "omitted_eq_stock": false,
+   "greedy_repeats": false,
+   "greedy_differs_from_omitted": true,
+   "texts": {
+    "omitted": "1. **Spoon** \u2014 because it\u2019s a small, rounded, slightly ridiculous object that cats somehow make dignified.\n2. **Err** \u2014 a name that sounds like a mistake, which is fitting for a cat that knocks things over by accident.\n3. **Wednesday** \u2014 because it\u2019s a perfectly ordinary day made strange by being a name.\n4. **Gravel** \u2014 it evokes a crunchy, gritty texture that suits a cat with an uncompromising attitude.\n5. **Ozymandias** \u2014 a grand, ancient-sounding name for a cat that will",
+    "rec": "1. **Marmalade** \u2014 Sounds sweet, but it's really a sticky warning about this cat's talent for getting into cupboards.\n2. **Sprocket** \u2014 A mechanical little name for a cat that runs like a machine and knocks things off tables with precision.\n3. **Bramble** \u2014 Evokes a thorny, tangled personality that's charming but not above scratching you.\n4. **Kumquat** \u2014 Small, round, and slightly absurd, perfect for a tiny cat with a big attitude.\n5. **Tumbleweed** \u2014 For a",
+    "rec_again": "1. **Marmalade** \u2014 Sounds sweet, but it's really a sticky warning about this cat's talent for getting into cupboards.\n2. **Sprocket** \u2014 A mechanical little name for a cat that runs like a machine and knocks things off tables with precision.\n3. **Nimbus** \u2014 Cloud-like and floaty, perfect for a cat that seems to levitate onto high shelves.\n4. **Gravel** \u2014 Crunchy and unglamorous, suiting a cat with a rough purr and a habit of sleeping in the driveway.\n",
+    "stock": "1. **Marmalade** \u2014 Sounds sweet, but it's really a sticky joke about how this cat gets into everything.\n2. **Sprocket** \u2014 A mechanical little name for a cat that runs like a machine and never stops.\n3. **Yardstick** \u2014 Funny because you'd use it to measure the cat's many stretches, not its size.\n4. **Quibble** \u2014 A tiny, argumentative name for a cat that meows back at every complaint.\n5. **Brimble** \u2014 A made-up, bubbly-sounding name",
+    "greedy": "1. **Marmalade** \u2013 Sounds sweet, but it's really a sticky, chaotic breakfast spread, much like a cat who gets into everything.\n2. **Greeble** \u2013 A nonsense word that's fun to shout across the house when the cat is ignoring you.\n3. **Spoon** \u2013 Absurdly understated for an animal that will knock everything off the counter anyway.\n4. **Vex** \u2013 Short, sharp, and honest about the cat's favorite hobby: annoying you.\n5. **Bramble** \u2013 Evokes a thorny thicket,",
+    "greedy_again": "Here are eight unusual cat names with a one-line reason for each:\n\n1. **Zibaldone** \u2014 A whimsical Italian word for a mixed-up notebook, fitting a cat who scribbles chaos wherever it goes.\n2. **Kumquat** \u2014 A tiny, tart fruit that matches a small, sour-tempered feline.\n3. **Ozymandias** \u2014 A grand, ruined-poet name for a cat who rules the couch like a fallen emperor.\n4. **Tesseract** \u2014 A four-dimensional shape for a cat that seems to vanish into another dimension mid"
+   }
+  }
+ ]
+}

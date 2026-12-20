@@ -1,0 +1,582 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Orchestrated Biosciences
+"""CPU-only parity tests for dsv41_engram_fastio.py against the shipped disk_engram.py.
+
+Run inside the serving image (no GPU needed; gcc builds the reader into a temp dir):
+  python3 -m pytest -q -p no:cacheprovider test_engram_fastio.py
+
+The claim under test: for any sequence of steps, the fast path leaves the same bytes in
+the stager's host buffers (weight rows, scale rows, row map) and the same decoded rows
+in `staged_rows` as the shipped `DiskEngramStager.stage_step`.
+
+Synthetic tests use a table file whose planes start at odd offsets, so rows straddle
+4 KiB pages. Set ENGRAM_FASTIO_REAL_SHARD=/mnt/ple/dsv41-engram/model-00047-of-00048.safetensors
+to also compare random rows of a real 101 GB shard (offsets beyond 2**32), and
+ENGRAM_FASTIO_TEST_DIR to put the synthetic file on a filesystem that supports O_DIRECT.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import dsv41_engram_fastio as fio  # noqa: E402
+
+de = pytest.importorskip("vllm.models.deepseek_v41.common.disk_engram")
+from vllm.models.deepseek_v41.common.mm_preprocess import (  # noqa: E402
+    IMAGE_SENTINEL_BASE_ID,
+    image_sentinel_mask,
+)
+
+DIM, BLOCK, SCALE_DIM = 256, 32, 8
+ROWS = 120_000                      # rows in the synthetic table
+OWN_LO, OWN_HI = 20_000, 110_000    # the rows this "rank" owns
+LAYERS, COLS, TOTAL_COLS = 2, 12, 24
+MAX_TOKENS = 1024
+DEPTH = 2
+W_OFF = 1237                        # odd offsets: every 16th weight row straddles a page
+S_OFF = W_OFF + ROWS * DIM + 3
+
+
+@pytest.fixture(scope="session")
+def lib(tmp_path_factory):
+    out = tmp_path_factory.mktemp("lib") / "libengram_fastio.so"
+    subprocess.run(
+        ["gcc", "-O2", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", "-pthread",
+         "-o", str(out), str(HERE / "engram_fastio.c")],
+        check=True,
+    )
+    os.environ["VLLM_DSV41_ENGRAM_FASTIO_LIB"] = str(out)
+    return fio.load_library(str(out))
+
+
+@pytest.fixture(scope="session")
+def table_file(tmp_path_factory):
+    base = os.environ.get("ENGRAM_FASTIO_TEST_DIR")
+    root = Path(base) if base else tmp_path_factory.mktemp("table")
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / f"engram-fastio-test-{os.getpid()}.bin"
+    rng = np.random.default_rng(20261219)
+    with open(path, "wb") as f:
+        f.write(rng.integers(0, 256, W_OFF, dtype=np.uint8).tobytes())
+        f.write(rng.integers(0, 256, ROWS * DIM, dtype=np.uint8).tobytes())
+        f.write(b"\x00\x01\x02")
+        # ue8m0 exponents near 127 keep the decoded values finite
+        f.write(rng.integers(120, 134, ROWS * SCALE_DIM, dtype=np.uint8).tobytes())
+        f.write(rng.integers(0, 256, 777, dtype=np.uint8).tobytes())
+    yield str(path)
+    path.unlink(missing_ok=True)
+
+
+def make_table(path, own=(OWN_LO, OWN_HI), w_off=W_OFF, s_off=S_OFF, rows=ROWS, head_start=0,
+               part_cols=COLS, total_cols=TOTAL_COLS):
+    table = de.DiskOffloadEngramTable(
+        num_embeddings=rows, dim=DIM, block_size=BLOCK, packed_fp4=False, head_start=head_start,
+        part_n_hash_cols=part_cols, n_hash_cols=total_cols, vocab_start_idx=own[0],
+        vocab_end_idx=own[1],
+    )
+    w = torch.empty((0, DIM), dtype=torch.float8_e4m3fn)
+    w._disk_engram_source = de.DiskEngramSource(path, w_off, (rows, DIM), torch.float8_e4m3fn)
+    s = torch.empty((0, SCALE_DIM), dtype=torch.uint8)
+    s._disk_engram_source = de.DiskEngramSource(path, s_off, (rows, SCALE_DIM), torch.uint8)
+    table.bind_from_tensor("weight", w)
+    table.bind_from_tensor("scale", s)
+    return table
+
+
+def evict(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+    finally:
+        os.close(fd)
+
+
+def direct_ok(path) -> bool:
+    try:
+        os.close(os.open(path, os.O_RDONLY | os.O_DIRECT))
+        return True
+    except OSError:
+        return False
+
+
+class FakeHash:
+    """Stand-in for NgramHashState on the CPU: the id of (layer, column) at a position
+    depends on that token and its one or two predecessors, taken from the chunk or, at
+    the chunk start, from the lookback row (column c = token at start - 1 - c), which is
+    the layout of the real kernel. Image sentinels and their n-grams are dead (-1)."""
+
+    def __init__(self, layers=LAYERS, total_cols=TOTAL_COLS, lo=OWN_LO - 700, hi=OWN_HI + 700):
+        self.layers, self.total_cols, self.lo, self.hi = layers, total_cols, lo, hi
+        self.calls = 0
+
+    def ensure_cache(self) -> bool:
+        return True
+
+    def __call__(self, input_ids, positions, query_start_loc, dead_mask, lookback, lookback_dead):
+        self.calls += 1
+        n = input_ids.shape[0]
+        out = torch.empty((n, self.layers, self.total_cols), dtype=torch.int32)
+        qsl = query_start_loc.tolist()
+        for r in range(len(qsl) - 1):
+            a, b = qsl[r], qsl[r + 1]
+            if b <= a:
+                continue
+            tok = input_ids[a:b].to(torch.int64)
+            dead = dead_mask[a:b].clone()
+            p1 = torch.cat([lookback[r, 0:1].to(torch.int64), tok[:-1]])
+            d1 = torch.cat([lookback_dead[r, 0:1], dead[:-1]])
+            p2 = torch.cat([lookback[r, 1:2].to(torch.int64), p1[:-1]])
+            d2 = torch.cat([lookback_dead[r, 1:2], d1[:-1]])
+            pos = positions[a:b].to(torch.int64)
+            for layer in range(self.layers):
+                for col in range(self.total_cols):
+                    key = tok * 1_000_003 + p1 * 998_244_353 + (layer * 131 + col) * 7_919
+                    blocked = dead | d1 | (pos < 1)
+                    if col >= self.total_cols // 2:        # the 3-gram half
+                        key = key + p2 * 1_000_000_007
+                        blocked = blocked | d2 | (pos < 2)
+                    ids = self.lo + (key % (self.hi - self.lo))
+                    out[a:b, layer, col] = torch.where(blocked, torch.full_like(ids, -1), ids).to(torch.int32)
+        return out
+
+
+def make_stager(path, hasher, fast: bool, lib=None, monkeypatch=None, **env):
+    engrams = []
+    for layer in range(LAYERS):
+        table = make_table(path)
+        embed = SimpleNamespace(
+            disk_offload=True, _disk_table=table, head_start=0, part_n_hash_cols=COLS,
+            n_hash_cols=TOTAL_COLS, dim=DIM, block_size=BLOCK, packed_fp4=False, row_bytes=DIM,
+            _num_sms=1,
+        )
+        engrams.append(SimpleNamespace(
+            layer_hash_index=layer, embed_tokens=embed,
+            staged_rows=torch.zeros((MAX_TOKENS, COLS, DIM), dtype=torch.bfloat16),
+        ))
+    stager = de.DiskEngramStager.__new__(de.DiskEngramStager)
+    shipped_init = getattr(de.DiskEngramStager, "_fastio_shipped_init", de.DiskEngramStager.__init__)
+    shipped_init(stager, hasher, engrams, MAX_TOKENS, torch.device("cpu"))
+    stager._fastio = None
+    stager._fastio_ctx = None
+    if fast:
+        for key, value in {"THREADS": 4, **env}.items():
+            monkeypatch.setenv(f"VLLM_DSV41_ENGRAM_FASTIO_{key}", str(value))
+        stager._fastio = fio.FastStaging(stager, lib, image_sentinel_mask)
+    return stager
+
+
+def shipped_step(stager, *args, **kwargs):
+    fn = getattr(de.DiskEngramStager, "_fastio_shipped_stage_step", de.DiskEngramStager.stage_step)
+    fn(stager, *args, **kwargs)
+
+
+def fast_step(stager, *args, **kwargs):
+    """What the installed wrapper does: fast path, else the shipped code."""
+    fast = stager._fastio
+    if fast is not None and fast.active:
+        try:
+            if fast.stage_step(*args, **kwargs):
+                return "fast"
+        except Exception as exc:  # noqa: BLE001
+            fast.disable(repr(exc))
+    shipped_step(stager, *args, **kwargs)
+    return "shipped"
+
+
+class Sim:
+    """Requests with token histories; builds the tensors of one engine step."""
+
+    def __init__(self, seed=0, max_reqs=8, max_len=20_000):
+        self.rng = np.random.default_rng(seed)
+        self.all_ids = torch.full((max_reqs, max_len), -1, dtype=torch.int32)
+        self.prefill_len = np.zeros(max_reqs, dtype=np.int32)
+        self.computed = np.zeros(max_reqs, dtype=np.int32)
+        self.req_states = SimpleNamespace(all_token_ids=SimpleNamespace(gpu=self.all_ids))
+
+    def add(self, req, prompt_len, vocab=50_000, image_at=()):
+        ids = self.rng.integers(0, vocab, prompt_len)
+        for pos in image_at:
+            ids[pos] = IMAGE_SENTINEL_BASE_ID
+        self.all_ids[req, :prompt_len] = torch.from_numpy(ids.astype(np.int32))
+        self.prefill_len[req] = prompt_len
+        self.computed[req] = 0
+
+    def append(self, req, n):
+        """Generated tokens (a decode step's rows are not in any read-ahead)."""
+        start = int(self.computed[req])
+        self.all_ids[req, start : start + n] = torch.from_numpy(
+            self.rng.integers(0, 50_000, n).astype(np.int32)
+        )
+
+    def batch(self, parts, pad=0):
+        """parts: (req, num_tokens) per request, in batch order."""
+        ids, pos, bounds, lookback = [], [], [0], []
+        prefilling, computed, idx_map = [], [], []
+        for req, n in parts:
+            start = int(self.computed[req])
+            ids.append(self.all_ids[req, start : start + n])
+            pos.append(torch.arange(start, start + n, dtype=torch.int64))
+            bounds.append(bounds[-1] + n)
+            row = [int(self.all_ids[req, start - 1 - c]) if start - 1 - c >= 0 else -1 for c in range(DEPTH)]
+            lookback.append(row)
+            prefilling.append(start < self.prefill_len[req])
+            computed.append(start)
+            idx_map.append(req)
+        num_tokens = bounds[-1]
+        input_ids = torch.cat(ids + [torch.zeros(pad, dtype=torch.int32)])
+        positions = torch.cat(pos + [torch.zeros(pad, dtype=torch.int64)])
+        lb = torch.full((8, DEPTH), -1, dtype=torch.int32)
+        lb[: len(parts)] = torch.tensor(lookback, dtype=torch.int32)
+        ctx_batch = SimpleNamespace(
+            num_reqs=len(parts), query_start_loc_np=np.array(bounds, dtype=np.int32),
+            is_prefilling_np=np.array(prefilling), num_computed_tokens_np=np.array(computed, dtype=np.int32),
+            prefill_len_np=self.prefill_len[idx_map].copy(), idx_mapping_np=np.array(idx_map, dtype=np.int32),
+        )
+        args = (input_ids, positions, torch.tensor(bounds, dtype=torch.int32), lb)
+        kwargs = dict(num_tokens=num_tokens, num_tokens_after_padding=num_tokens + pad, num_reqs=len(parts))
+        for req, n in parts:
+            self.computed[req] += n
+        return args, kwargs, (ctx_batch, self.req_states)
+
+
+def assert_same(shipped, fast, kwargs, label):
+    n_tok, n_pad = kwargs["num_tokens"], kwargs["num_tokens_after_padding"]
+    assert torch.equal(shipped._host_ids[:n_tok], fast._host_ids[:n_tok]), label
+    num_rows = n_tok * COLS
+    for idx in range(LAYERS):
+        table = shipped.engrams[idx].embed_tokens._disk_table
+        unique, _ = table.prepare_unique_plan(shipped._host_ids[:n_tok, idx, :])
+        n = int(unique.size)
+        assert torch.equal(shipped._host_weight[idx][:n], fast._host_weight[idx][:n]), f"{label}: weight rows, layer {idx}"
+        assert torch.equal(shipped._host_scale[idx][:n], fast._host_scale[idx][:n]), f"{label}: scale rows, layer {idx}"
+        if n:
+            assert torch.equal(shipped._host_row_map[idx][:num_rows], fast._host_row_map[idx][:num_rows]), f"{label}: row map"
+        a = shipped.engrams[idx].staged_rows[:n_pad].view(torch.int16)
+        b = fast.engrams[idx].staged_rows[:n_pad].view(torch.int16)
+        assert torch.equal(a, b), f"{label}: staged rows, layer {idx}"
+
+
+def run_sequence(path, lib, monkeypatch, steps, sim, evict_first=True, **env):
+    """steps: list of (parts, pad). Returns the fast stager's counters."""
+    hasher = FakeHash()
+    shipped = make_stager(path, hasher, fast=False)
+    fast = make_stager(path, hasher, fast=True, lib=lib, monkeypatch=monkeypatch, **env)
+    if evict_first:
+        evict(path)
+    try:
+        for i, (parts, pad) in enumerate(steps):
+            args, kwargs, ctx = sim.batch(parts, pad)
+            shipped_step(shipped, *args, **kwargs)
+            fast._fastio_ctx = ctx
+            how = fast_step(fast, *args, **kwargs)
+            assert how == "fast", f"step {i} fell back to the shipped reader"
+            assert_same(shipped, fast, kwargs, f"step {i} {parts}")
+        return dict(fast._fastio.stats)
+    finally:
+        fast._fastio.close()
+
+
+MODES = ["buffered", "direct", "hybrid"]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_reader_matches_shipped_rows(lib, table_file, mode):
+    """Random, first, last and page-straddling rows: native reader == shipped reader."""
+    if mode != "buffered" and not direct_ok(table_file):
+        pytest.skip("filesystem without O_DIRECT")
+    table = make_table(table_file, own=(0, ROWS))
+    reader = fio.RowReader(lib, 4)
+    layer = fio._Layer(table, fio.MODES[mode], scale_ram=False, max_rows=MAX_TOKENS * COLS)
+    rng = np.random.default_rng(1)
+    all_rows = np.arange(ROWS, dtype=np.int64)
+    straddlers = all_rows[(W_OFF + all_rows * DIM) % 4096 > 4096 - DIM]
+    assert straddlers.size > 1000
+    cases = [
+        np.array([0], dtype=np.int64), np.array([ROWS - 1], dtype=np.int64),
+        np.array([0, 1, 2, ROWS - 2, ROWS - 1], dtype=np.int64), straddlers[:3000],
+        np.unique(rng.integers(0, ROWS, 7)), np.unique(rng.integers(0, ROWS, 12_288)),
+        np.unique(rng.integers(0, ROWS, 5000)),
+    ]
+    try:
+        for ids in cases:
+            for cold in (True, False):
+                if cold:
+                    evict(table_file)
+                n = ids.size
+                ref_w = torch.zeros((n, DIM), dtype=torch.uint8)
+                ref_s = torch.zeros((n, SCALE_DIM), dtype=torch.uint8)
+                got_w = np.full((n, DIM), 0xAA, dtype=np.uint8)
+                got_s = np.full((n, SCALE_DIM), 0xAA, dtype=np.uint8)
+                reader.read(layer.w_fd, layer.w_dfd, fio.MODES[mode], layer.w_base + ids * DIM, DIM, got_w)
+                reader.read(layer.s_fd, layer.s_dfd, fio.MODES[mode], layer.s_base + ids * SCALE_DIM, SCALE_DIM, got_s)
+                table.read_unique_rows(ids, ref_w, ref_s)
+                assert np.array_equal(got_w, ref_w.numpy())
+                assert np.array_equal(got_s, ref_s.numpy())
+                # asynchronous job, as the read-ahead uses it
+                got2 = np.full((n, DIM), 0x55, dtype=np.uint8)
+                reader.wait(reader.submit(layer.w_fd, layer.w_dfd, fio.MODES[mode], layer.w_base + ids * DIM, DIM, got2))
+                assert np.array_equal(got2, ref_w.numpy())
+    finally:
+        layer.close()
+        reader.close()
+
+
+def test_reader_reports_errors(lib, table_file):
+    """A read past the end of the file is an error, not silent garbage."""
+    table = make_table(table_file, own=(0, ROWS))
+    reader = fio.RowReader(lib, 2)
+    layer = fio._Layer(table, fio.MODES["buffered"], scale_ram=False, max_rows=16)
+    size = os.path.getsize(table_file)
+    dst = np.zeros((4, DIM), dtype=np.uint8)
+    try:
+        with pytest.raises(OSError):
+            reader.read(layer.w_fd, -1, 0, np.array([size + 4096], dtype=np.int64), DIM, dst)
+        with pytest.raises(OSError):   # more rows than the probe handles: pool path
+            reader.read(layer.w_fd, -1, 0, np.full(4, size + 4096, dtype=np.int64), DIM, dst, probe_max=0)
+        with pytest.raises(OSError):
+            reader.wait(reader.submit(layer.w_fd, -1, 0, np.array([size + 4096], dtype=np.int64), DIM, dst))
+        # a cancelled job never raises and leaves the pool usable
+        reader.wait(reader.submit(layer.w_fd, -1, 0, np.arange(4, dtype=np.int64) * DIM + W_OFF, DIM, dst), cancel=True)
+        reader.read(layer.w_fd, -1, 0, np.array([W_OFF], dtype=np.int64), DIM, dst)
+    finally:
+        layer.close()
+        reader.close()
+
+
+def prefill_steps(req, total, chunk):
+    steps, done = [], 0
+    while done < total:
+        n = min(chunk, total - done)
+        steps.append(([(req, n)], 0))
+        done += n
+    return steps
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("scale_ram", [1, 0])
+def test_solo_prefill_sequence(lib, table_file, monkeypatch, mode, scale_ram):
+    """A 7,000-token prompt in 1,024-token chunks: every chunk after the first comes
+    from the read-ahead, and every byte equals the shipped stager's."""
+    if mode != "buffered" and not direct_ok(table_file):
+        pytest.skip("filesystem without O_DIRECT")
+    sim = Sim(seed=3)
+    sim.add(0, 7000, image_at=(5, 6, 1500, 6999))
+    stats = run_sequence(table_file, lib, monkeypatch, prefill_steps(0, 7000, 1024), sim,
+                         MODE=mode, SCALE_RAM=scale_ram)
+    assert stats["steps"] == 7 and stats["ra_jobs"] == 6 * LAYERS
+    assert stats["ra_hit_rows"] > 0.8 * stats["rows"] * 6 / 7     # all but the first chunk
+    assert stats["ra_miss_rows"] == 0 and stats["ra_cancelled"] == 0
+
+
+def test_readahead_off_and_tiny_steps(lib, table_file, monkeypatch):
+    sim = Sim(seed=4)
+    sim.add(0, 3000)
+    steps = prefill_steps(0, 3000, 1024)
+    for _ in range(40):          # decode steps: 1 to 6 rows of generated tokens
+        n = int(sim.rng.integers(1, 7))
+        steps.append(([(0, n)], int(sim.rng.integers(0, 3))))
+    # generated tokens must exist before their step is built
+    sim.all_ids[0, 3000:3400] = torch.from_numpy(sim.rng.integers(0, 50_000, 400).astype(np.int32))
+    stats = run_sequence(table_file, lib, monkeypatch, steps, sim, READAHEAD=0)
+    assert stats["ra_jobs"] == 0 and stats["ra_hit_rows"] == 0
+    assert stats["sync_rows"] == stats["rows"]
+
+
+def test_mixed_load_sequence(lib, table_file, monkeypatch):
+    """Two decoders, a long prompt arriving in 512-token chunks with decode-only steps in
+    between (a prefill interval), a chunk-size change, and a second prompt joining."""
+    sim = Sim(seed=5)
+    sim.add(0, 200); sim.add(1, 300); sim.add(2, 9000); sim.add(3, 2500)
+    for req in (0, 1):
+        sim.all_ids[req, sim.prefill_len[req] : sim.prefill_len[req] + 600] = torch.from_numpy(
+            sim.rng.integers(0, 50_000, 600).astype(np.int32))
+    steps = [([(0, 200)], 0), ([(1, 300)], 4)]
+    for i in range(6):                       # 512-token chunks sharing steps with decodes
+        steps.append(([(2, 512), (0, 6), (1, 6)], 0))
+        steps.append(([(0, 6), (1, 6)], 2))  # decode-only step: the read-ahead must survive
+        steps.append(([(0, 5), (1, 6)], 0))
+    for i in range(3):                       # alone: full chunks (first one is a half hit)
+        steps.append(([(2, 1000)], 0))
+    steps.append(([(2, 400), (3, 600)], 0))  # a second prompt starts: two predictions
+    steps.append(([(2, 400), (3, 600)], 0))
+    steps.append(([(3, 700), (2, 300)], 0))  # order and sizes change: partial hits
+    steps.append(([(2, 2000 - 1100 + 28 - 300), (3, 300)], 0))
+    stats = run_sequence(table_file, lib, monkeypatch, steps, sim, MODE="buffered")
+    assert stats["ra_hit_rows"] > 0 and stats["ra_miss_rows"] > 0
+
+
+def test_wrong_prediction_is_harmless(lib, table_file, monkeypatch):
+    """The predicted request disappears (cancelled by its client): the read-ahead is for
+    rows nobody asks for, and the next steps still match the shipped stager."""
+    sim = Sim(seed=6)
+    sim.add(0, 5000); sim.add(1, 5000)
+    steps = [([(0, 1024)], 0), ([(0, 1024)], 0),
+             ([(1, 1024)], 0), ([(1, 1024)], 0),       # request 0 is gone; 1 was never predicted
+             ([(0, 77)], 0), ([(1, 1024)], 0)]
+    stats = run_sequence(table_file, lib, monkeypatch, steps, sim)
+    assert stats["ra_cancelled"] >= 1 or stats["ra_miss_rows"] > 0 or stats["sync_rows"] > 0
+
+
+def test_verify_mode_counts_and_catches_corruption(lib, table_file, monkeypatch):
+    sim = Sim(seed=7)
+    sim.add(0, 5000)
+    stats = run_sequence(table_file, lib, monkeypatch, prefill_steps(0, 5000, 1024), sim, VERIFY=1000)
+    assert stats["verified_steps"] == 5 and stats["verify_mismatch_rows"] == 0
+    assert stats["verified_rows"] == stats["rows"] > 0
+
+    # Corrupt one read-ahead byte: verification must catch it, disable the fast path and
+    # the step must still be staged correctly by the shipped code.
+    sim = Sim(seed=8)
+    sim.add(0, 4000)
+    hasher = FakeHash()
+    shipped = make_stager(table_file, hasher, fast=False)
+    fast = make_stager(table_file, hasher, fast=True, lib=lib, monkeypatch=monkeypatch, VERIFY=1000)
+    try:
+        outcomes = []
+        for i, (parts, pad) in enumerate(prefill_steps(0, 4000, 1024)):
+            args, kwargs, ctx = sim.batch(parts, pad)
+            shipped_step(shipped, *args, **kwargs)
+            fast._fastio_ctx = ctx
+            if i == 1:
+                layer = fast._fastio.layers[1]
+                fast._fastio.reader.wait(layer.ra_job)
+                layer.ra_job = None
+                layer.ra_w[17, 3] ^= 0x40
+            outcomes.append(fast_step(fast, *args, **kwargs))
+            assert_same(shipped, fast, kwargs, f"step {i}")
+        assert outcomes == ["fast", "shipped", "shipped", "shipped"]
+        assert not fast._fastio.active
+        assert fast._fastio.stats["verify_mismatch_rows"] == 1
+    finally:
+        fast._fastio.close()
+
+
+def test_reader_failure_falls_back(lib, table_file, monkeypatch):
+    sim = Sim(seed=9)
+    sim.add(0, 3000)
+    hasher = FakeHash()
+    shipped = make_stager(table_file, hasher, fast=False)
+    fast = make_stager(table_file, hasher, fast=True, lib=lib, monkeypatch=monkeypatch)
+    try:
+        outcomes = []
+        for i, (parts, pad) in enumerate(prefill_steps(0, 3000, 1024)):
+            args, kwargs, ctx = sim.batch(parts, pad)
+            shipped_step(shipped, *args, **kwargs)
+            fast._fastio_ctx = ctx
+            if i == 1:
+                def boom(*a, **k):
+                    raise OSError(5, "injected")
+                monkeypatch.setattr(fast._fastio, "_fill_weight", boom)
+            outcomes.append(fast_step(fast, *args, **kwargs))
+            assert_same(shipped, fast, kwargs, f"step {i}")
+        assert outcomes == ["fast", "shipped", "shipped"]
+    finally:
+        fast._fastio.close()
+
+
+def test_install_is_inert_by_default(monkeypatch):
+    monkeypatch.delenv(fio.ENV_ENABLE, raising=False)
+    before = de.DiskEngramStager.stage_step
+    assert fio.install(de) is False or getattr(de.DiskEngramStager, "_fastio_installed", False)
+    if not getattr(de.DiskEngramStager, "_fastio_installed", False):
+        assert de.DiskEngramStager.stage_step is before
+
+
+@pytest.mark.skipif(not os.environ.get("ENGRAM_FASTIO_REAL_SHARD"), reason="set ENGRAM_FASTIO_REAL_SHARD")
+@pytest.mark.parametrize("half", [0, 1])
+def test_real_shard_rows(lib, half):
+    """Random rows of a production shard (offsets past 2**32): every mode, plus the RAM
+    scale plane, against the shipped reader."""
+    path = os.environ["ENGRAM_FASTIO_REAL_SHARD"]
+    header, data_base = de.read_safetensors_header(path)
+    w_key = next(k for k in header if k.endswith("engram.embed.weight"))
+    s_key = next(k for k in header if k.endswith("engram.embed.scale"))
+    rows, dim = header[w_key]["shape"]
+    assert dim == DIM and header[s_key]["shape"] == [rows, SCALE_DIM]
+    w_off = data_base + header[w_key]["data_offsets"][0]
+    s_off = data_base + header[s_key]["data_offsets"][0]
+    own = (0, rows // 2) if half == 0 else (rows // 2, rows)
+    table = make_table(path, own=own, w_off=w_off, s_off=s_off, rows=rows)
+    reader = fio.RowReader(lib, 16)
+    rng = np.random.default_rng(100 + half)
+    straddlers = 0
+    layers = {m: fio._Layer(table, fio.MODES[m], scale_ram=(m == "buffered" and half == 0),
+                            max_rows=MAX_TOKENS * COLS) for m in MODES}
+    try:
+        for batch in range(4):
+            ids = np.unique(rng.integers(own[0], own[1], MAX_TOKENS * COLS))
+            if batch == 0:      # the first and last rows this rank owns
+                ids = np.unique(np.concatenate([ids, [own[0], own[1] - 1]]))
+            n = ids.size
+            straddlers += int(np.count_nonzero((w_off + ids * DIM) % 4096 > 4096 - DIM))
+            ref_w = torch.zeros((n, DIM), dtype=torch.uint8)
+            ref_s = torch.zeros((n, SCALE_DIM), dtype=torch.uint8)
+            table.read_unique_rows(ids, ref_w, ref_s)
+            for mode, layer in layers.items():
+                got_w = np.full((n, DIM), 0xAA, dtype=np.uint8)
+                reader.read(layer.w_fd, layer.w_dfd, fio.MODES[mode], w_off + ids * DIM, DIM, got_w)
+                assert np.array_equal(got_w, ref_w.numpy()), (mode, batch)
+                got_s = np.full((n, SCALE_DIM), 0xAA, dtype=np.uint8)
+                if layer.scale is not None:
+                    np.take(layer.scale, ids - layer.row0, axis=0, out=got_s)
+                else:
+                    reader.read(layer.s_fd, layer.s_dfd, fio.MODES[mode], s_off + ids * SCALE_DIM, SCALE_DIM, got_s)
+                assert np.array_equal(got_s, ref_s.numpy()), (mode, batch)
+        assert straddlers > 100
+        print(f"real shard half {half}: 4 batches, {straddlers} page-straddling rows, all modes identical")
+    finally:
+        for layer in layers.values():
+            layer.close()
+        reader.close()
+
+
+def test_patch_apply_check_revert(tmp_path):
+    """patch_engram_fastio.py on a copy of the installed files: apply, check, apply again,
+    revert to the pristine bytes. Never touches the installed package."""
+    import hashlib
+    import importlib.util
+    import shutil
+
+    import overlay_patch
+    import patch_engram_fastio as pef
+
+    installed = Path(next(iter(importlib.util.find_spec("vllm").submodule_search_locations)))
+    root = tmp_path / "vllm"
+    for patch in pef.PATCHES:
+        src = installed / patch.target
+        backup = src.with_name(src.name + patch.backup_suffix)
+        dst = root / patch.target
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(backup if backup.is_file() else src, dst)
+        assert hashlib.sha256(dst.read_bytes()).hexdigest() == patch.pristine_sha256
+    assert pef.main(pef.OVERLAY, ["--check", "--vllm-root", str(root)]) == 1      # not patched yet
+    assert pef.main(pef.OVERLAY, ["--apply", "--vllm-root", str(root)]) == 0
+    assert pef.main(pef.OVERLAY, ["--check", "--vllm-root", str(root)]) == 0
+    assert pef.main(pef.OVERLAY, ["--apply", "--vllm-root", str(root)]) == 0      # idempotent
+    common = root / pef.COMMON
+    assert (common / "dsv41_engram_fastio.py").read_bytes() == (HERE / "dsv41_engram_fastio.py").read_bytes()
+    assert fio.load_library(str(common / "libengram_fastio.so")).eio_abi_version() == fio.ABI_VERSION
+    patched = (common / "disk_engram.py").read_text()
+    assert patched.count(pef.MARKER) == 1 and "VLLM_DSV41_ENGRAM_FASTIO" in patched
+    # a changed base file is refused
+    other = tmp_path / "other" / "vllm"
+    shutil.copytree(root, other)
+    assert pef.main(pef.OVERLAY, ["--revert", "--vllm-root", str(other)]) == 0
+    target = other / pef.PATCHES[0].target
+    target.write_text(target.read_text() + "\n# drift\n")
+    assert pef.main(pef.OVERLAY, ["--apply", "--vllm-root", str(other)]) == 1
+    assert pef.main(pef.OVERLAY, ["--revert", "--vllm-root", str(root)]) == 0
+    for patch in pef.PATCHES:
+        assert overlay_patch.sha256((root / patch.target).read_bytes()) == patch.pristine_sha256
+    assert not (common / "libengram_fastio.so").exists()

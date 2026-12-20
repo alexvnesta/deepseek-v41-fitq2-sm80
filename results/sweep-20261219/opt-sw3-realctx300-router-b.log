@@ -1,0 +1,4 @@
+[opt-sw3-router-b] synth 300K high seed2 PASS prompt=299367 cached=299264 ttft=0.763s prefill=135.1 decode=186.4 tok/s out=8965 (think 5278, reply 3685) total=48.862s finish=stop structured=19/19 review_ok=True words=1905 think_distinct4=0.961/1.0
+[opt-sw3-router-b] synth 300K high seed4 FAIL prompt=299367 cached=299264 ttft=0.766s prefill=134.5 decode=161.6 tok/s out=8149 (think 5168, reply 2979) total=51.177s finish=stop structured=19/19 review_ok=False words=1347 think_distinct4=0.947/1.002
+[opt-sw3-router-b] synth 300K high seed3 PASS prompt=299367 cached=299264 ttft=0.997s prefill=103.3 decode=157.5 tok/s out=8142 (think 4900, reply 3240) total=52.702s finish=stop structured=19/19 review_ok=True words=1518 think_distinct4=0.936/0.984
+[opt-sw3-router-b] saved results/opt-sw3-realctx300-router-b.json

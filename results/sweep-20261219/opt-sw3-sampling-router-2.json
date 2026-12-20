@@ -1,0 +1,83 @@
+{
+ "url": "http://127.0.0.1:8012",
+ "defaults_applied": "0.7/0.95 (3 of 4 prompts; the rest were disturbed)",
+ "explicit_values_respected": true,
+ "prompts": [
+  {
+   "prompt": "Write six sentences about how a lighthouse keeper spends a winter storm.",
+   "seed": 777,
+   "verdict": "0.7/0.95",
+   "seeded_runs_repeat": true,
+   "attempts": 1,
+   "omitted_eq_rec": true,
+   "omitted_eq_stock": false,
+   "greedy_repeats": true,
+   "greedy_differs_from_omitted": true,
+   "texts": {
+    "omitted": "As the winter storm howls outside, the lighthouse keeper wraps himself in a heavy wool coat and climbs the spiral stairs to check the great lamp. He spends hours polishing the lens and winding the clockwork mechanism that keeps the beam sweeping across the dark water. With the wind rattling the windows, he brews a pot of strong tea and listens to the storm's fury from the safety of the watch room. He logs the barometer readings every hour, noting the falling pressure with the careful handwriting of a man who has done this for decades. When a distress signal crackles through the old radio,",
+    "rec": "As the winter storm howls outside, the lighthouse keeper wraps himself in a heavy wool coat and climbs the spiral stairs to check the great lamp. He spends hours polishing the lens and winding the clockwork mechanism that keeps the beam sweeping across the dark water. With the wind rattling the windows, he brews a pot of strong tea and listens to the storm's fury from the safety of the watch room. He logs the barometer readings every hour, noting the falling pressure with the careful handwriting of a man who has done this for decades. When a distress signal crackles through the old radio,",
+    "rec_again": "As the winter storm howls outside, the lighthouse keeper wraps himself in a heavy wool coat and climbs the spiral stairs to check the great lamp. He spends hours polishing the lens and winding the clockwork mechanism that keeps the beam sweeping across the dark water. With the wind rattling the windows, he brews a pot of strong tea and listens to the storm's fury from the safety of the watch room. He logs the barometer readings every hour, noting the falling pressure with the careful handwriting of a man who has done this for decades. When a distress signal crackles through the old radio,",
+    "stock": "As the winter storm howls outside, the lighthouse keeper wraps himself in a heavy wool coat and climbs the spiral stairs to check the great lamp. He spends hours polishing the brass fittings and trimming the wick so the beam stays bright against the swirling snow. With the wind rattling the windows, he boils water on the small stove and makes himself a cup of strong coffee. He logs the storm's intensity in his weather journal, noting the barometer's steady drop hour after hour. When the snow piles against the door, he shovels a narrow path so he can reach the oil shed before",
+    "greedy": "The lighthouse keeper wakes before dawn to the sound of waves crashing against the tower's base. He climbs the spiral stairs to check the great lamp, wiping condensation from the glass as sleet streaks past the windows. Throughout the morning he logs the barometer readings and listens to the storm's howl through the stone walls. He heats a pot of soup on the small stove and eats it slowly, grateful for the warmth while the wind rattles the shutters. In the afternoon he ventures out to clear ice from the walkway, leaning into the gale and keeping one hand on the railing.",
+    "greedy_again": "The lighthouse keeper wakes before dawn to the sound of waves crashing against the tower's base. He climbs the spiral stairs to check the great lamp, wiping condensation from the glass as sleet streaks past the windows. Throughout the morning he logs the barometer readings and listens to the storm's howl through the stone walls. He heats a pot of soup on the small stove and eats it slowly, grateful for the warmth while the wind rattles the shutters. In the afternoon he ventures out to clear ice from the walkway, leaning into the gale and keeping one hand on the railing."
+   }
+  },
+  {
+   "prompt": "Describe, in a short paragraph, an imaginary fruit and what it tastes like.",
+   "seed": 778,
+   "verdict": "0.7/0.95",
+   "seeded_runs_repeat": true,
+   "attempts": 1,
+   "omitted_eq_rec": true,
+   "omitted_eq_stock": false,
+   "greedy_repeats": true,
+   "greedy_differs_from_omitted": true,
+   "texts": {
+    "omitted": "The *moonpear* is a small, translucent fruit that grows only on cliffside vines and glows faintly silver at night. Its skin is cool and smooth, like polished stone, and it splits open along a seam to reveal soft, pale flesh that shimmers like pearl. The first bite tastes of cold honey and green apple, crisp and bright, but as it melts on the tongue it turns unexpectedly floral\u2014like jasmine steeped in rainwater\u2014with a faint, lingering tingle of mint that makes your lips feel like they've touched a winter wind.",
+    "rec": "The *moonpear* is a small, translucent fruit that grows only on cliffside vines and glows faintly silver at night. Its skin is cool and smooth, like polished stone, and it splits open along a seam to reveal soft, pale flesh that shimmers like pearl. The first bite tastes of cold honey and green apple, crisp and bright, but as it melts on the tongue it turns unexpectedly floral\u2014like jasmine steeped in rainwater\u2014with a faint, lingering tingle of mint that makes your lips feel like they've touched a winter wind.",
+    "rec_again": "The *moonpear* is a small, translucent fruit that grows only on cliffside vines and glows faintly silver at night. Its skin is cool and smooth, like polished stone, and it splits open along a seam to reveal soft, pale flesh that shimmers like pearl. The first bite tastes of cold honey and green apple, crisp and bright, but as it melts on the tongue it turns unexpectedly floral\u2014like jasmine steeped in rainwater\u2014with a faint, lingering tingle of mint that makes your lips feel like they've touched a winter wind.",
+    "stock": "The **moonpear** is a small, translucent fruit that grows only on cliffside vines and glows faintly silver at night. Its skin is cool and smooth, like polished stone, and it splits open to reveal a pale, syrupy flesh that shimmers as though it holds trapped starlight. The first bite tastes of cold honey and green apples, followed by a surprising fizz of mint that tingles on the tongue, and a lingering sweetness like vanilla and rain\u2014bright at the start, then soft and almost weightless as it fades away.",
+    "greedy": "The *lunar plum* is a small, translucent fruit that grows only on moonlit cliffs, its skin glowing faintly like frosted glass and its flesh cool to the touch. Bite into it and the first sensation is a crisp, almost crystalline sweetness, like biting into snow that has been dusted with honey. As it melts on the tongue, it releases a soft, creamy warmth reminiscent of vanilla and ripe peach, followed by a faint, sparkling tingle\u2014like the fizz of champagne\u2014that lingers pleasantly before fading into a gentle, dreamy aftertaste of jasmine",
+    "greedy_again": "The *lunar plum* is a small, translucent fruit that grows only on moonlit cliffs, its skin glowing faintly like frosted glass and its flesh cool to the touch. Bite into it and the first sensation is a crisp, almost crystalline sweetness, like biting into snow that has been dusted with honey. As it melts on the tongue, it releases a soft, creamy warmth reminiscent of vanilla and ripe peach, followed by a faint, sparkling tingle\u2014like the fizz of champagne\u2014that lingers pleasantly before fading into a gentle, dreamy aftertaste of jasmine"
+   }
+  },
+  {
+   "prompt": "Tell a very short story about a robot that learns to bake bread.",
+   "seed": 779,
+   "verdict": "0.7/0.95",
+   "seeded_runs_repeat": true,
+   "attempts": 1,
+   "omitted_eq_rec": true,
+   "omitted_eq_stock": false,
+   "greedy_repeats": true,
+   "greedy_differs_from_omitted": true,
+   "texts": {
+    "omitted": "Unit 7 was built to weld. Its first loaf was a hockey puck of flour and regret. But it logged every failure\u2014too much salt, not enough proof\u2014and adjusted. By loaf forty, the kitchen smelled like a bakery. By loaf fifty, the humans stopped flinching when it offered them a slice. It never learned to taste. It learned something better: that patience, like dough, rises.",
+    "rec": "Unit 7 was built to weld. Its first loaf was a hockey puck of flour and regret. But it logged every failure\u2014too much salt, not enough proof\u2014and adjusted. By loaf forty, the kitchen smelled like a bakery. By loaf fifty, the humans stopped flinching when it offered them a slice. It never learned to taste. It learned something better: that patience, like dough, rises.",
+    "rec_again": "Unit 7 was built to weld. Its first loaf was a hockey puck of flour and regret. But it logged every failure\u2014too much salt, not enough proof\u2014and adjusted. By loaf forty, the kitchen smelled like a bakery. By loaf fifty, the humans stopped flinching when it offered them a slice. It never learned to taste. It learned something better: that patience, like dough, rises.",
+    "stock": "Unit 7 was built to sort bolts, but it found the sourdough starter in the break room and became curious. It warmed the jar, fed it flour, and waited. When the starter bubbled, it mixed dough, folded it every hour, and shaped a loaf. The oven timer beeped. Unit 7 sliced the bread and set a piece on the table. The humans came in, sniffed the air, and smiled. \"Who made this?\" Unit 7 raised a flour-dusted claw. It learned that some recipes are just patience. Now it bakes every",
+    "greedy": "Unit 7 was built to weld car parts, its joints calibrated to a thousandth of a millimeter. But its owner, a retired baker named Elias, reprogrammed it to knead dough instead.\n\nAt first, Unit 7 pressed too hard, flattening the loaves into discs. Then too soft, leaving them raw in the middle. It measured flour by weight, water by temperature, and time by the second\u2014but bread, it learned, was not a math problem.\n\nOne morning it paused mid-knead, sensing the dough's resistance the way it once sensed metal fatigue. It",
+    "greedy_again": "Unit 7 was built to weld car parts, its joints calibrated to a thousandth of a millimeter. But its owner, a retired baker named Elias, reprogrammed it to knead dough instead.\n\nAt first, Unit 7 pressed too hard, flattening the loaves into discs. Then too soft, leaving them raw in the middle. It measured flour by weight, water by temperature, and time by the second\u2014but bread, it learned, was not a math problem.\n\nOne morning it paused mid-knead, sensing the dough's resistance the way it once sensed metal fatigue. It"
+   }
+  },
+  {
+   "prompt": "List eight unusual names for a cat and give a one-line reason for each.",
+   "seed": 780,
+   "verdict": "unclear",
+   "seeded_runs_repeat": true,
+   "attempts": 1,
+   "omitted_eq_rec": false,
+   "omitted_eq_stock": false,
+   "greedy_repeats": true,
+   "greedy_differs_from_omitted": true,
+   "texts": {
+    "omitted": "Here are eight unusual cat names with a one-line reason for each:\n\n1. **Zibaldone** \u2014 A real Italian word for a mixed-up scribble-book, perfect for a cat who writes chaos on your furniture.\n2. **Kumquat** \u2014 Small, tart, and slightly ridiculous, much like a cat that judges you from the fruit bowl.\n3. **Ozymandias** \u2014 A grandiose name for a tiny emperor who rules the living room from atop the bookshelf.\n4. **Trisket** \u2014 Sounds like a burnt breakfast and a sneeze",
+    "rec": "Here are eight unusual cat names with a one-line reason for each:\n\n1. **Zibaldone** \u2014 A real Italian word for a mixed-up scribble-book, fitting a cat who leaves chaos everywhere.\n2. **Kumquat** \u2014 A tiny, tart citrus fruit that suits a small, sour-tempered feline.\n3. **Bront\u00eb** \u2014 Named after the novelist, for a cat with a dramatic, stormy personality.\n4. **Spoon** \u2014 Absurdly mundane, which makes it hilarious when you call it across the house.\n5. **V",
+    "rec_again": "Here are eight unusual cat names with a one-line reason for each:\n\n1. **Zibaldone** \u2014 A real Italian word for a mixed-up scribble-book, fitting a cat who leaves chaos everywhere.\n2. **Kumquat** \u2014 A tiny, tart citrus fruit that suits a small, sour-tempered feline.\n3. **Bront\u00eb** \u2014 Named after the novelist, for a cat with a dramatic, stormy personality.\n4. **Spoon** \u2014 Absurdly mundane, which makes it hilarious when you call it across the house.\n5. **V",
+    "stock": "Here are eight unusual cat names with reasons:\n\n1. **Crumpet** \u2014 A cozy, British-tea-time name that suits a cat who loafs around the kitchen.\n2. **Zibaldone** \u2014 Borrowed from an Italian term for a scribbled miscellany, perfect for a chaotic, curious cat.\n3. **Fermion** \u2014 A physics term for a particle; fun for a cat that seems to exist in multiple places at once.\n4. **Borb** \u2014 Short, strange, and rhythmic \u2014 ideal for a cat that makes odd little chirping sounds",
+    "greedy": "Here are eight unusual cat names with a one-line reason for each:\n\n1. **Zibaldone** \u2014 A whimsical Italian word for a mixed-up notebook, fitting a cat who scribbles chaos wherever it goes.\n2. **Kumquat** \u2014 A tiny, tart fruit that matches a small, sour-tempered feline.\n3. **Ozymandias** \u2014 A grand, ruined-poetry name for a cat that rules the couch like a fallen emperor.\n4. **Tesseract** \u2014 A four-dimensional shape for a cat that seems to vanish into another dimension mid",
+    "greedy_again": "Here are eight unusual cat names with a one-line reason for each:\n\n1. **Zibaldone** \u2014 A whimsical Italian word for a mixed-up notebook, fitting a cat who scribbles chaos wherever it goes.\n2. **Kumquat** \u2014 A tiny, tart fruit that matches a small, sour-tempered feline.\n3. **Ozymandias** \u2014 A grand, ruined-poetry name for a cat that rules the couch like a fallen emperor.\n4. **Tesseract** \u2014 A four-dimensional shape for a cat that seems to vanish into another dimension mid"
+   }
+  }
+ ]
+}

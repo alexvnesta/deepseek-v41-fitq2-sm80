@@ -1,0 +1,2 @@
+[opt-sw3-router] synth 300K high seed1 FAIL prompt=299367 cached=0 ttft=97.067s prefill=3084.1 decode=201.5 tok/s out=20000 (think 20000, reply 0) total=196.323s finish=length structured=0/19 review_ok=False words=0 think_distinct4=0.194/0.01
+[opt-sw3-router] saved results/opt-sw3-realctx300-router.json

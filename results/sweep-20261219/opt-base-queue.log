@@ -1,0 +1,38 @@
+[opt-base] warm-up ttft=0.09s
+[opt-base] solo prose       median= 127.8 tok/s  runs=[127.8, 129.7, 126.6]
+[opt-base] solo coding_lru  median= 274.9 tok/s  runs=[260.9, 279.7, 274.9]
+[opt-base] solo math        median= 207.2 tok/s  runs=[187.1, 219.6, 207.2]
+[opt-base] spec solo: {"num_drafts": 2059.0, "num_draft_tokens": 10295.0, "num_accepted_tokens": 4766.0, "tokens_per_step": 3.315, "acceptance_rate": 0.4629, "per_position_acceptance": [0.7397, 0.544, 0.424, 0.3361, 0.271], "pooled_decode_tok_s": 189.4, "foreign_token_share": 0.003, "ms_per_step": 17.46}
+[opt-base] greedy prose       median= 125.8 tok/s  runs=[123.1, 128.6]
+[opt-base] greedy coding_lru  median= 267.0 tok/s  runs=[271.4, 262.6]
+[opt-base] greedy math        median= 200.7 tok/s  runs=[187.4, 213.9]
+[opt-base] spec greedy: {"num_drafts": 1431.0, "num_draft_tokens": 7155.0, "num_accepted_tokens": 3127.0, "tokens_per_step": 3.185, "acceptance_rate": 0.437, "per_position_acceptance": [0.7289, 0.5269, 0.3906, 0.297, 0.2418], "pooled_decode_tok_s": 185.7, "foreign_token_share": 0.002, "ms_per_step": 17.13}
+[opt-base] prefill cold: 29788 tok ttft=6.558s = 4542.0 tok/s needle=True; warm: cached=29696 ttft=0.278s
+[opt-base] c=4: {"agg_tok_s": 310.1, "mean_per_req_tok_s": 79.6, "wall_s": 6.6}
+[opt-base] vision ttft=0.14s colors_ok=True
+[opt-base] saved results/opt-base-bench.json
+BASE-BENCH-DONE
+{"time_utc": "2026-12-20T02:20:18Z", "cached_gib_before": 56.42}
+[opt-base-fresh] code:30     prompt=29106 cached=0 chars/tok=3.63 ttft=13.03s prefill=2233.8 tok/s engine_prefill=2250.0 tok/s queue=0.0051 engram_rd=18700.5 iops/79.8 MB/s l3_wr=2.62 MB/s cpu=3.1 cores gpu=[47.3, 39.4] foreign_gen=64
+[opt-base-fresh] code:150    prompt=149621 cached=0 chars/tok=3.69 ttft=66.057s prefill=2265.0 tok/s engine_prefill=2009.2 tok/s queue=1.404 engram_rd=20711.8 iops/88.34 MB/s l3_wr=2.92 MB/s cpu=3.31 cores gpu=[57.5, 48.8] foreign_gen=800
+[opt-base-fresh] code:300    prompt=299964 cached=0 chars/tok=3.8 ttft=112.73s prefill=2660.9 tok/s engine_prefill=2674.6 tok/s queue=0.035 engram_rd=21370.5 iops/91.08 MB/s l3_wr=3.3 MB/s cpu=3.51 cores gpu=[55.6, 49.3] foreign_gen=0
+[opt-base-hot] code:30     prompt=29105 cached=0 chars/tok=3.63 ttft=8.169s prefill=3562.8 tok/s engine_prefill=3603.5 tok/s queue=0.0058 engram_rd=3415.6 iops/14.25 MB/s l3_wr=3.19 MB/s cpu=3.25 cores gpu=[52.2, 44.9] foreign_gen=0
+[opt-base-hot] code:150    prompt=149620 cached=0 chars/tok=3.69 ttft=41.931s prefill=3568.3 tok/s engine_prefill=3589.2 tok/s queue=0.019 engram_rd=2866.2 iops/11.92 MB/s l3_wr=4.03 MB/s cpu=3.65 cores gpu=[64.6, 55.2] foreign_gen=0
+[opt-base-hot] code:300    prompt=299963 cached=0 chars/tok=3.8 ttft=139.859s prefill=2144.8 tok/s engine_prefill=1421.2 tok/s queue=7.5311 engram_rd=6329.4 iops/26.89 MB/s l3_wr=3.63 MB/s cpu=3.53 cores gpu=[66.9, 60.0] foreign_gen=672
+[opt-base-hot] repeat:30   prompt=53148 cached=0 chars/tok=4.85 ttft=26.899s prefill=1975.9 tok/s engine_prefill=1287.2 tok/s queue=0.4045 engram_rd=11128.8 iops/47.47 MB/s l3_wr=4.01 MB/s cpu=3.45 cores gpu=[68.4, 59.0] foreign_gen=346
+BASE-HOT-DONE
+{"time_utc": "2026-12-20T02:27:34Z", "cached_gib_before": 62.12, "cached_gib_after_evict": 1.57}
+[opt-base-evicted] code:30     prompt=29106 cached=0 chars/tok=3.63 ttft=23.181s prefill=1255.6 tok/s engine_prefill=1304.0 tok/s queue=0.7249 engram_rd=69299.4 iops/295.86 MB/s l3_wr=2.26 MB/s cpu=3.24 cores gpu=[45.4, 39.2] foreign_gen=292
+[opt-base-evicted] code:150    prompt=149621 cached=0 chars/tok=3.69 ttft=86.199s prefill=1735.8 tok/s engine_prefill=1550.7 tok/s queue=0.3387 engram_rd=36474.1 iops/156.85 MB/s l3_wr=2.13 MB/s cpu=3.05 cores gpu=[50.4, 42.5] foreign_gen=1715
+[opt-base-evicted] code:300    prompt=299964 cached=0 chars/tok=3.8 ttft=177.214s prefill=1692.7 tok/s engine_prefill=1599.1 tok/s queue=0.6043 engram_rd=24718.4 iops/106.49 MB/s l3_wr=2.62 MB/s cpu=3.15 cores gpu=[54.6, 45.4] foreign_gen=2329
+[opt-base-2] warm-up ttft=0.075s
+[opt-base-2] solo prose       median=  67.4 tok/s  runs=[70.1, 52.5, 67.4]
+[opt-base-2] solo coding_lru  median=  95.0 tok/s  runs=[53.8, 198.8, 95.0]
+[opt-base-2] solo math        median= 149.1 tok/s  runs=[155.9, 149.1, 136.3]
+[opt-base-2] spec solo: {"num_drafts": 4984.0, "num_draft_tokens": 24920.0, "num_accepted_tokens": 15595.0, "tokens_per_step": 4.129, "acceptance_rate": 0.6258, "per_position_acceptance": [0.8674, 0.7348, 0.6132, 0.5076, 0.4061], "pooled_decode_tok_s": 87.7, "foreign_token_share": 0.666, "ms_per_step": 15.72}
+[opt-base-2] greedy prose       median=  73.7 tok/s  runs=[51.7, 95.6]
+[opt-base-2] greedy coding_lru  median= 206.3 tok/s  runs=[195.1, 217.5]
+[opt-base-2] greedy math        median= 158.9 tok/s  runs=[150.0, 167.9]
+[opt-base-2] spec greedy: {"num_drafts": 2741.0, "num_draft_tokens": 13705.0, "num_accepted_tokens": 8298.0, "tokens_per_step": 4.027, "acceptance_rate": 0.6055, "per_position_acceptance": [0.849, 0.7162, 0.591, 0.4856, 0.3856], "pooled_decode_tok_s": 119.7, "foreign_token_share": 0.584, "ms_per_step": 14.0}
+[opt-base-2] saved results/opt-base-bench-2.json
+QUEUE-BASE-DONE

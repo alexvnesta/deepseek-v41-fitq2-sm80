@@ -31,3 +31,17 @@ are in `BALANCE_RESULTS.md`. Each was installed by `tools/sweep_window.sh` with
 - `balance-d-320k-b1024-io8-lp512.env` is point D (8 Engram I/O threads and the long-prefill
   cap). The I/O threads were rejected.
 - `balance-e-320k-b1024-lp512.env` is point E (point A plus the long-prefill cap only).
+
+## Optimization sprint windows (2026-12-20 UTC)
+
+Results are in `OPT_SPRINT_RESULTS.md`. Each was installed by `tools/sweep_window.sh`; from
+window opt-p1b on with `ROLLBACK_ENV=sweep-envs/opt-p1a-keep.env`.
+
+- `opt-p1a-lp512-logits256-gencfg.env` is window A (with its diagnostic); `opt-p1a-keep.env` is
+  the same without the diagnostic, the Phase 1 rollback target on image `-sw2`.
+- `opt-p1b-psi4-nocap.env` (prefill interval 4 without the long-prefill cap) was rejected.
+- `opt-p1c-lp512-psi4.env` (cap and interval together) was kept.
+- `opt-p1d-lp768-psi4.env` was prepared but not run.
+- `opt-p1e-probdraft-b800.env` (probabilistic draft sampling, 800 batched tokens) was not adopted.
+- `opt-sw3-all.env` is the production overrides file since 03:45 UTC: image `-sw3` with fast
+  Engram staging, the 2x indexer workspace, and the opt-p1a and opt-p1c flags.

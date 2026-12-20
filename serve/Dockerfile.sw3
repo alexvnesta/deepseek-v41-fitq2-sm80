@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+# Optimization-sprint overlay: vllm-dsv41-fitq:0.35.0-sm80-vo1-sw2 + the 2026-12-20 patches.
+#
+# One thin layer on top of the production sweep image. No network and no GPU; the only
+# compilation is one small C file (gcc is already in the base image). Every patch is
+# sha256-pinned to the file it edits, and the patch sources are pinned by SHA256SUMS.sw3,
+# so a changed base image or a changed patch fails the build instead of producing a
+# silently mispatched image. Every patch has a runtime switch, read from the environment
+# (set them through EXTRA_ENV in scripts/deepseek_hosted_fitq.env):
+#
+#   patch_engram_fastio       native threaded Engram row reader, RAM scale plane and
+#                             next-chunk read-ahead. OFF by default;
+#                             VLLM_DSV41_ENGRAM_FASTIO=1 turns it on (see dsv41_engram_fastio.py
+#                             for _THREADS, _MODE, _SCALE_RAM, _READAHEAD, _VERIFY).
+#   patch_indexer_workspace   stock sizing by default; VLLM_DSV41_INDEXER_WORKSPACE_ROWS_MULT=N
+#                             sizes the indexer key workspace as N * max_model_len rows.
+#   patch_dsv41_toolcalls     two upstream tool-calling fixes, ON by default;
+#                             VLLM_DSV41_TOOLARG_GROUNDING=0 and VLLM_DSV41_TOOLCALL_SLOT_ARGS=0
+#                             restore vLLM 0.35.0 for each.
+#
+# Build (on ubuntuserver, from the serve/ directory; CPU-only, about a minute):
+#   docker build -f Dockerfile.sw3 -t vllm-dsv41-fitq:0.35.0-sm80-vo1-sw3 .
+#   docker build -f Dockerfile.sw3 --build-arg PATCHES="engram_fastio" -t <tag> .
+#
+# Never build onto the -sw2 tag: it is the rollback image.
+ARG BASE_IMAGE=vllm-dsv41-fitq:0.35.0-sm80-vo1-sw2
+FROM ${BASE_IMAGE}
+
+ARG PATCHES="engram_fastio indexer_workspace dsv41_toolcalls"
+
+USER root
+COPY SHA256SUMS.sw3 overlay_patch.py \
+     patch_engram_fastio.py dsv41_engram_fastio.py engram_fastio.c \
+     patch_indexer_workspace.py patch_dsv41_toolcalls.py /opt/fitq-serve/sw3/
+
+RUN set -eux; \
+    cd /opt/fitq-serve/sw3; \
+    sha256sum -c SHA256SUMS.sw3; \
+    for p in ${PATCHES}; do \
+        python3 "patch_${p}.py" --apply; \
+        python3 "patch_${p}.py" --check; \
+    done; \
+    python3 -m compileall -q \
+        "$(python3 -c 'import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec("vllm").origin).parent)')"; \
+    echo "${PATCHES}" > /opt/fitq-serve/SW3_PATCHES
+
+ARG PATCHES
+LABEL org.opencontainers.image.title="vllm-dsv41-fitq + vision offload + sweep patches + 2026-12-20 optimization patches" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      bio.orchestrated.fitq.sw3-patches="${PATCHES}"

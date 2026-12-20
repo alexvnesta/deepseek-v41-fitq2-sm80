@@ -1,0 +1,160 @@
+{
+  "label": "opt-sw3-router",
+  "started_utc": "2026-12-20T03:53:05Z",
+  "url": "http://127.0.0.1:8012",
+  "model": "deepseek-v4.1-flash",
+  "salt": "opt-sw3-router-1797738784",
+  "max_model_len": 327680,
+  "kv_capacity_tokens": 1563032,
+  "corpus_files": 2771,
+  "sampling": {
+    "temperature": 0.7,
+    "top_p": 0.95
+  },
+  "arms": [
+    {
+      "task": "synth",
+      "target_k": 300,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 299367,
+          "cached_tokens": 0,
+          "completion_tokens": 20000,
+          "t_start": 1797738787.161,
+          "t_first": 1797738884.228,
+          "t_end": 1797738983.484,
+          "ttft_s": 97.067,
+          "total_s": 196.323,
+          "prefill_tok_s": 3084.1,
+          "decode_tok_s": 201.5,
+          "finish_reason": "length",
+          "effort": "high",
+          "seed": 1,
+          "correct": false,
+          "checks": {
+            "parsed": false,
+            "quota_nvme": false,
+            "quota_ram": false,
+            "helpers_file": 0,
+            "helpers_verdict": 0,
+            "classes_file": 0,
+            "classes_bases": 0,
+            "constants": 0,
+            "importers_exact": false,
+            "importers_recall": 0.0,
+            "importers_extra": 0,
+            "structured_score": 0,
+            "structured_max": 19,
+            "structured_all": false,
+            "headings_in_order": false,
+            "extra_h2": 0,
+            "patch_fixes": 0,
+            "patch_fixes_max": 2,
+            "patch_touches_correct_helper": 0,
+            "final_restates_quota": false,
+            "final_names_broken": false,
+            "last_line_exact": false,
+            "paths_cited": 0,
+            "paths_not_in_prompt": [],
+            "repeated_long_lines": 0,
+            "review_words": 0,
+            "review_tokens": 0,
+            "review_ok": false
+          },
+          "reasoning_head": "We need answer. Need inspect files for requested facts. Must output JSON first with exact keys, then ~2000 word review six headings exact. Last line \"REVIEW-COMPLETE <nvme quota>\". Need be accurate.\n\nLet's gather.\n\nQuota: effective_spill_quota in vllm/lora/layers/base.py:\nfrom ...selective_state_update_replayssm_spec import SPILL_QUOTA_BASE_BLOCKS\nfrom vllm.v1.worker.cpu.sampler import SPILL_QUOTA_TIER_MULTIPLIER\nfrom vllm.v1.attention.backends.mla.prefill.flashinfer import SPILL_QUOTA_HEADROOM_",
+          "reasoning_tail": "vidia/model_state.py yes. vllm/v1/worker/gpu/model_states/interface.py yes. vllm/v1/worker/extensible_kv_cache.py yes. vllm/models/deepseek_v41/nvidia/model_state.py yes. vllm/v1/worker/gpu/model_states/interface.py yes. vllm/v1/worker/extensible_kv_cache.py yes. vllm/models/deepseek_v41/nvidia/model_state.py yes. vllm/v1/worker/gpu/model_states/interface.py yes. vllm/v1/worker/extensible_kv_cache.py yes. vllm/models/deepseek_v41/nvidia/model_state.py yes. vllm/v1/worker/gpu/model_states/interface.py yes. vllm/v1/worker/extensible_kv_cache.py yes. vllm/models/deepseek_v41/nvidia/model_state.py yes. vllm/v1/worker/gpu/model_states/interface.py yes. vllm/v1/worker/extensible_kv_cache.py yes. vllm/models/deepseek_v41/nvidia/model_state.py yes. vllm/v1/worker/gpu/model_states/interface.py yes. vllm/v1/worker/extensible_kv_cache.py yes. vllm/models/deepseek_v41/nvidia/model_state.py yes. vllm/v1/worker/gpu/model_states/interface.py yes. vllm/v1/worker/extensible_kv_cache.py yes. vllm/models/deepseek_v41/nvidia/model_state.py yes. vllm/v1/worker/gpu/model_states/interface.py yes. vllm/v1/worker/extensible_kv_cache.py yes. vllm/models/deepseek_v41/nvidia/model_state.py yes. vllm/v1/worker/gpu/model_states/interface.py yes. vllm/v1/worker/extensible_kv_cache.py yes. vllm/models/deepseek_v41/nvidia/model_state.py yes. vllm/v1/worker/gpu/model_states/interface.py yes. vllm/v1/worker/extensible_kv_cache.py yes. vllm/models/deepseek_v41/nvidia/model_state.py yes. vllm/v1/worker/gpu/model",
+          "reasoning_distinct_4gram": 0.194,
+          "reasoning_distinct_4gram_last_quarter": 0.01,
+          "reasoning_tokens": 20000,
+          "content_tokens": 0,
+          "itl": {
+            "chunks": 3474,
+            "tokens": 19999,
+            "stream_s": 99.25,
+            "tok_s": 201.5,
+            "tokens_per_chunk": 5.76,
+            "gap_p50_ms": 22.6,
+            "gap_p95_ms": 121.3,
+            "gap_p99_ms": 143.3,
+            "gap_max_ms": 192.1,
+            "gaps_over_1s": 0
+          },
+          "reply_head": "",
+          "reply_tail": "",
+          "engine_prefill_s": 155.3996,
+          "foreign_generation_tokens": 21221,
+          "first_chunk_utc": 1797738884.2275639
+        }
+      ],
+      "status": "run",
+      "files": 82,
+      "counted_prompt_tokens": 299366,
+      "gold": {
+        "quota": {
+          "nvme": 33363,
+          "ram": 13149
+        },
+        "helpers": {
+          "spill_tier_for": {
+            "file": "vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py",
+            "matches_docstring": true
+          },
+          "spill_window_bounds": {
+            "file": "vllm/utils/watch_dog.py",
+            "matches_docstring": false
+          },
+          "spill_batches": {
+            "file": "vllm/distributed/nixl_utils.py",
+            "matches_docstring": true
+          },
+          "spill_checksum_ok": {
+            "file": "vllm/parser/beam.py",
+            "matches_docstring": false
+          }
+        },
+        "classes": {
+          "BlockLoadBatch": {
+            "file": "vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py",
+            "bases": [
+              "Sequence[BlockTransferPlan]"
+            ]
+          },
+          "FlashInferTSMetadata": {
+            "file": "vllm/v1/attention/backends/flashinfer_ts.py",
+            "bases": [
+              "AttentionMetadata"
+            ]
+          },
+          "BeamToolParser": {
+            "file": "vllm/parser/beam.py",
+            "bases": [
+              "ResponseTemplateToolParser"
+            ]
+          }
+        },
+        "constants": {
+          "MASK_R2P_CHUNK_SIZE": {
+            "file": "vllm/third_party/fmha_sm100/cute/src/common/mask.py",
+            "value": 32
+          },
+          "MHC_SEAM_MIN_TOKENS": {
+            "file": "vllm/models/deepseek_v41/amd/mhc.py",
+            "value": 64
+          }
+        },
+        "importers": [
+          "vllm/models/deepseek_v41/nvidia/model_state.py",
+          "vllm/v1/worker/extensible_kv_cache.py",
+          "vllm/v1/worker/gpu/model_states/interface.py"
+        ]
+      },
+      "broken_helpers": [
+        "spill_checksum_ok",
+        "spill_window_bounds"
+      ]
+    }
+  ],
+  "finished_utc": "2026-12-20T03:56:23Z"
+}

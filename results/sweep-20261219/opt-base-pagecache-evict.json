@@ -1,0 +1,29 @@
+{
+ "time_utc": "2026-12-20T02:27:34Z",
+ "before": [
+  {
+   "path": "/mnt/ple/dsv41-engram/model-00047-of-00048.safetensors",
+   "size": 101535150936,
+   "cached_bytes": 33373151232
+  },
+  {
+   "path": "/mnt/ple/dsv41-engram/model-00048-of-00048.safetensors",
+   "size": 101537926640,
+   "cached_bytes": 33324953600
+  }
+ ],
+ "after_evict": [
+  {
+   "path": "/mnt/ple/dsv41-engram/model-00047-of-00048.safetensors",
+   "size": 101535150936,
+   "cached_bytes": 1591250944
+  },
+  {
+   "path": "/mnt/ple/dsv41-engram/model-00048-of-00048.safetensors",
+   "size": 101537926640,
+   "cached_bytes": 95690752
+  }
+ ],
+ "cached_gib_before": 62.12,
+ "cached_gib_after_evict": 1.57
+}

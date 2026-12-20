@@ -1,0 +1,16 @@
+{
+ "time_utc": "2026-12-20T02:20:18Z",
+ "before": [
+  {
+   "path": "/mnt/ple/dsv41-engram/model-00047-of-00048.safetensors",
+   "size": 101535150936,
+   "cached_bytes": 30219108352
+  },
+  {
+   "path": "/mnt/ple/dsv41-engram/model-00048-of-00048.safetensors",
+   "size": 101537926640,
+   "cached_bytes": 30359535616
+  }
+ ],
+ "cached_gib_before": 56.42
+}
