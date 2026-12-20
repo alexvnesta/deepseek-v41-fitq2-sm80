@@ -521,3 +521,14 @@ server: `/tmp/overnight-triage/` (14 MB) and `/tmp/overnight-p0-prof/` (74 MB), 
   section 3.1.
 - `results/sweep-20261219/overnight-final-queue.{sh,log}` and the `overnight-final-*` files named
   in section 2.
+
+## 9. Post-review promotion and ops hygiene (2026-12-20 14:14 to 14:25 UTC)
+
+Approved and applied after the morning review:
+
+1. **Ops hygiene (`deepseek_autorecover.py` and `switcher.py`):**
+   - `/home/alex/dsv41-a100-qual-20261125/ops/deepseek_autorecover.py` (backup `.bak-pre-fitq-fingerprint-20261220`): `Host.fingerprint()` now hashes the unit text, `scripts/run_deepseek_hosted_fitq.sh`, `scripts/deepseek_hosted_fitq.env`, and `fitq/*` (`_fitq_C_best.so`). `test_deepseek_autorecover.py` passed 34/34.
+   - `/home/alex/strata-deepseek-test-20261024/reliability-optimization-20261025/apps-model-router/switcher.py` (backup `.bak-pre-ready-reasoning-none-20261220`): changed `Services.smoke()` from `reasoning_effort='low'` to `'none'` (keeping `temperature=0, seed=1`; verified 3/3 `READY` in 3 tokens, 0 reasoning tokens), and fixed `lifespan()` to call `_set_phase('ready', target_model=ctrl.active)` when attaching to an already-active backend so restarting `llm-router.service` no longer leaves `telemetry.phase='idle'` (which would block `deepseek_autorecover`). Restarted `llm-router.service` cleanly without touching `deepseek-hosted.service`.
+2. **S3 promoted live (`serve/sweep-envs/sw4-final.env`, mirrored in `opt-overnight-final.env`):**
+   - Added `VLLM_DSV41_SHARE_GLOBAL_TOPK=1` via `tools/sweep_window.sh prod-sw4-s3` (`ROLLBACK_ENV=sweep-envs/opt-sw4.env`).
+   - Booted healthy in **197 s**; live logs confirm `E1 + S3 + V1 + V2` active on both TP ranks, GPU KV **1,540,506 tokens** (`4.70x` of 320K), 0 flagged log errors, volatile ECC `0 / 0`, router `:8012` `phase: ready`, and `deepseek_autorecover.py` automatically recorded the new invocation (`080b4d41797e42e2bca97deb0de15173`) and updated fingerprint (`a54f85731a15`).
