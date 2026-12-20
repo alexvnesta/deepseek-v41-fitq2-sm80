@@ -1,0 +1,13 @@
+[balance-c-380-more] synth 380K high seed2 FAIL prompt=379315 cached=379264 ttft=1.124s prefill=45.4 decode=288.3 tok/s out=20000 (think 20000, reply 0) total=70.482s finish=length structured=0/19 review_ok=False words=0 think_distinct4=0.273/0.094
+[balance-c-380-more] synth 380K high seed4 FAIL prompt=379315 cached=379264 ttft=0.962s prefill=53.0 decode=208.6 tok/s out=20000 (think 20000, reply 0) total=96.815s finish=length structured=0/19 review_ok=False words=0 think_distinct4=0.707/0.015
+[balance-c-380-more] synth 380K high seed3 FAIL prompt=379315 cached=379264 ttft=1.145s prefill=44.5 decode=199.4 tok/s out=20000 (think 20000, reply 0) total=101.416s finish=length structured=0/19 review_ok=False words=0 think_distinct4=0.457/0.027
+[balance-c-380-more] synth 380K high seed6 PASS prompt=379315 cached=379264 ttft=0.801s prefill=63.7 decode=159.7 tok/s out=8887 (think 5447, reply 3438) total=56.455s finish=stop structured=19/19 review_ok=True words=1605 think_distinct4=0.957/0.989
+[balance-c-380-more] synth 380K high seed5 FAIL prompt=379315 cached=379264 ttft=0.857s prefill=59.5 decode=248.0 tok/s out=20000 (think 20000, reply 0) total=81.492s finish=length structured=0/19 review_ok=False words=0 think_distinct4=0.343/0.1
+[balance-c-380-more] saved results/balance-c-synth-380-more.json
+[balance-c-300-control] synth 300K high seed1 PASS prompt=299362 cached=299264 ttft=1.475s prefill=66.5 decode=202.4 tok/s out=7012 (think 3566, reply 3444) total=36.119s finish=stop structured=19/19 review_ok=True words=1664 think_distinct4=0.969/1.003
+[balance-c-300-control] synth 300K high seed2 PASS prompt=299362 cached=299264 ttft=0.886s prefill=110.6 decode=154.2 tok/s out=7646 (think 4533, reply 3111) total=50.462s finish=stop structured=19/19 review_ok=True words=1443 think_distinct4=0.945/1.002
+[balance-c-300-control] synth 300K high seed3 PASS prompt=299362 cached=299264 ttft=0.713s prefill=137.4 decode=159.3 tok/s out=8709 (think 5318, reply 3389) total=55.386s finish=stop structured=19/19 review_ok=True words=1497 think_distinct4=0.947/0.998
+[balance-c-300-control] synth 300K high seed5 PASS prompt=299362 cached=299264 ttft=0.785s prefill=124.9 decode=152.0 tok/s out=8159 (think 4659, reply 3498) total=54.452s finish=stop structured=19/19 review_ok=True words=1639 think_distinct4=0.961/1.0
+[balance-c-300-control] synth 300K high seed4 PASS prompt=299362 cached=299264 ttft=0.716s prefill=136.8 decode=151.1 tok/s out=9549 (think 5615, reply 3932) total=63.899s finish=stop structured=19/19 review_ok=True words=1995 think_distinct4=0.936/1.0
+[balance-c-300-control] saved results/balance-c-synth-300-control.json
+QUEUE-C2-DONE

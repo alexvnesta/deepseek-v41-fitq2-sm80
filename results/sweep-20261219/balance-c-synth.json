@@ -1,0 +1,292 @@
+{
+  "label": "balance-c",
+  "started_utc": "2026-12-20T01:09:52Z",
+  "url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "salt": "balance-c-s1",
+  "max_model_len": 409600,
+  "kv_capacity_tokens": 1241787,
+  "corpus_files": 2771,
+  "sampling": {
+    "temperature": 0.7,
+    "top_p": 0.95
+  },
+  "arms": [
+    {
+      "task": "synth",
+      "target_k": 380,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 379315,
+          "cached_tokens": 0,
+          "completion_tokens": 12889,
+          "t_start": 1797728995.218,
+          "t_first": 1797729183.176,
+          "t_end": 1797729268.432,
+          "ttft_s": 187.958,
+          "total_s": 273.214,
+          "prefill_tok_s": 2018.1,
+          "decode_tok_s": 151.2,
+          "finish_reason": "stop",
+          "effort": "high",
+          "seed": 1,
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "quota_nvme": true,
+            "quota_ram": true,
+            "helpers_file": 4,
+            "helpers_verdict": 4,
+            "classes_file": 3,
+            "classes_bases": 3,
+            "constants": 2,
+            "importers_exact": true,
+            "importers_recall": 1.0,
+            "importers_extra": 0,
+            "structured_score": 19,
+            "structured_max": 19,
+            "structured_all": true,
+            "headings_in_order": true,
+            "extra_h2": 0,
+            "patch_fixes": 2,
+            "patch_fixes_max": 2,
+            "patch_touches_correct_helper": 0,
+            "final_restates_quota": true,
+            "final_names_broken": true,
+            "last_line_exact": true,
+            "paths_cited": 13,
+            "paths_not_in_prompt": [],
+            "repeated_long_lines": 0,
+            "review_words": 1653,
+            "review_tokens": 3153,
+            "distinct_4gram_first_third": 0.993,
+            "distinct_4gram_last_third": 0.998,
+            "review_ok": true
+          },
+          "reasoning_tokens": 9281,
+          "content_tokens": 3606,
+          "itl": {
+            "chunks": 3193,
+            "tokens": 12887,
+            "stream_s": 85.23,
+            "tok_s": 151.2,
+            "tokens_per_chunk": 4.04,
+            "gap_p50_ms": 23.0,
+            "gap_p95_ms": 29.8,
+            "gap_p99_ms": 187.4,
+            "gap_max_ms": 300.2,
+            "gaps_over_1s": 0
+          },
+          "reply_head": "```json\n{\n  \"quota\": {\"nvme\": 33363, \"ram\": 13149},\n  \"helpers\": {\n    \"spill_batches\": {\"file\": \"vllm/model_executor/models/deepseek_ocr2.py\", \"matches_docstring\": true},\n    \"spill_checksum_ok\": {\"file\": \"vllm/third_party/flash_linear_attention/ops/solve_tril.py\", \"matches_docstring\": false},\n    \"spill_tier_for\": {\"file\": \"vllm/models/kimi_k3/amd/ops/third_party/kda/fused_recurrent.py\", \"matches_docstring\": true},\n    \"spill_window_bounds\": {\"file\": \"vllm/models/mistral/amd/moe.py\", \"matches_docstring\": false}\n  },\n  \"classes\": {\n    \"BaseMultiModalField\": {\"file\": \"vllm/multimodal/inputs.py\", \"bases\": [\"ABC\"]},\n    \"Glm4MoeLiteMultiTokenPredictor\": {\"file\": \"vllm/model_executor/models/glm4_moe_lite_mtp.py\", \"bases\": [\"nn.Module\"]},\n    \"DeepSeekMultiTokenPredictor\": {\"file\": \"vllm/model_executor/models/deepseek_mtp.py\", \"bases\": [\"nn.Module\"]}\n  },\n  \"constants\": {\n    \"FUSED_MQA_TOPK_HEAD_DIM\": {\"file\": \"vllm/model_executor/kernels/attention/dsa/fused_mqa_topk.py\", \"value\": 128},\n    \"RDNA3_INT4_INT8_MAX_TOKENS\": {\"file\": \"vllm/model_executor/layers/fused_moe/experts/rdna3_int4_int8_moe.py\", \"value\": 64}\n  },\n  \"importers\": [\n    \"vllm/config/scheduler.py\",\n    \"vllm/multimodal/image.py\",\n    \"vllm/multimodal/inputs.py\"\n  ]\n}\n```\n\n## 1. Spill quota chain\n\nThe quota calculation is defined by `effective_spill_quota` at the bottom of `vllm/models/muse_spark/nvidia/specialized_decode/cutedsl/oproj/draft_all_reduce_boundary.py`. That function does not own any of its inputs; it imports three pieces from three other files and combines them as `base * multiplier - headroom`.\n\nThe base value comes from `SPILL_QUOTA_BASE_BLOCKS = 3369` in `vllm/models/deepseek_v4/xpu/dspark.py`. The default tier multipliers come from `SPILL_QUOTA_TIER_MULTIPLIER = {\"ram\": 4, \"nvme\": 5}` in `",
+          "reply_tail": "ependency is introduced.\n\n## 6. Verification checklist\n\nThe verified quota values are `nvme = 33363` and `ram = 13149`, computed as `3369 * 10 - 327` and `3369 * 4 - 327` respectively. The helpers that need a fix are `spill_checksum_ok` in `vllm/third_party/flash_linear_attention/ops/solve_tril.py` and `spill_window_bounds` in `vllm/models/mistral/amd/moe.py`. `spill_batches` and `spill_tier_for` match their docstrings and should remain unchanged. Before merging, run the helper unit tests, quota tests, kernel-threshold tests, and the multimodal/MTP regression suites; confirm no caller depends on the old inclusive-window off-by-one or on `None == None` checksum success.\n\nREVIEW-COMPLETE 33363",
+          "engine_prefill_s": 211.4738,
+          "foreign_generation_tokens": 15458,
+          "first_chunk_utc": 1797729183.1755965
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 379315,
+          "cached_tokens": 379264,
+          "completion_tokens": 20000,
+          "t_start": 1797729268.498,
+          "t_first": 1797729271.625,
+          "t_end": 1797729425.728,
+          "ttft_s": 3.127,
+          "total_s": 157.23,
+          "prefill_tok_s": 16.3,
+          "decode_tok_s": 129.8,
+          "finish_reason": "length",
+          "effort": "high",
+          "seed": 2,
+          "correct": false,
+          "checks": {
+            "parsed": false,
+            "quota_nvme": false,
+            "quota_ram": false,
+            "helpers_file": 0,
+            "helpers_verdict": 0,
+            "classes_file": 0,
+            "classes_bases": 0,
+            "constants": 0,
+            "importers_exact": false,
+            "importers_recall": 0.0,
+            "importers_extra": 0,
+            "structured_score": 0,
+            "structured_max": 19,
+            "structured_all": false,
+            "headings_in_order": false,
+            "extra_h2": 0,
+            "patch_fixes": 0,
+            "patch_fixes_max": 2,
+            "patch_touches_correct_helper": 0,
+            "final_restates_quota": false,
+            "final_names_broken": false,
+            "last_line_exact": false,
+            "paths_cited": 0,
+            "paths_not_in_prompt": [],
+            "repeated_long_lines": 0,
+            "review_words": 0,
+            "review_tokens": 0,
+            "review_ok": false
+          },
+          "reasoning_tokens": 20000,
+          "content_tokens": 0,
+          "itl": {
+            "chunks": 3816,
+            "tokens": 19999,
+            "stream_s": 154.1,
+            "tok_s": 129.8,
+            "tokens_per_chunk": 5.24,
+            "gap_p50_ms": 29.6,
+            "gap_p95_ms": 173.9,
+            "gap_p99_ms": 266.0,
+            "gap_max_ms": 428.6,
+            "gaps_over_1s": 0
+          },
+          "reply_head": "",
+          "reply_tail": "",
+          "engine_prefill_s": 52.6211,
+          "foreign_generation_tokens": 39993,
+          "first_chunk_utc": 1797729271.62497
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 379315,
+          "cached_tokens": 379264,
+          "completion_tokens": 20000,
+          "t_start": 1797729268.506,
+          "t_first": 1797729271.625,
+          "t_end": 1797729425.969,
+          "ttft_s": 3.119,
+          "total_s": 157.463,
+          "prefill_tok_s": 16.3,
+          "decode_tok_s": 129.6,
+          "finish_reason": "length",
+          "effort": "high",
+          "seed": 3,
+          "correct": false,
+          "checks": {
+            "parsed": false,
+            "quota_nvme": false,
+            "quota_ram": false,
+            "helpers_file": 0,
+            "helpers_verdict": 0,
+            "classes_file": 0,
+            "classes_bases": 0,
+            "constants": 0,
+            "importers_exact": false,
+            "importers_recall": 0.0,
+            "importers_extra": 0,
+            "structured_score": 0,
+            "structured_max": 19,
+            "structured_all": false,
+            "headings_in_order": false,
+            "extra_h2": 0,
+            "patch_fixes": 0,
+            "patch_fixes_max": 2,
+            "patch_touches_correct_helper": 0,
+            "final_restates_quota": false,
+            "final_names_broken": false,
+            "last_line_exact": false,
+            "paths_cited": 0,
+            "paths_not_in_prompt": [],
+            "repeated_long_lines": 0,
+            "review_words": 0,
+            "review_tokens": 0,
+            "review_ok": false
+          },
+          "reasoning_tokens": 20000,
+          "content_tokens": 0,
+          "itl": {
+            "chunks": 3826,
+            "tokens": 19999,
+            "stream_s": 154.34,
+            "tok_s": 129.6,
+            "tokens_per_chunk": 5.23,
+            "gap_p50_ms": 29.6,
+            "gap_p95_ms": 173.7,
+            "gap_p99_ms": 267.0,
+            "gap_max_ms": 428.7,
+            "gaps_over_1s": 0
+          },
+          "reply_head": "",
+          "reply_tail": "",
+          "engine_prefill_s": 53.4658,
+          "foreign_generation_tokens": 40066,
+          "first_chunk_utc": 1797729271.6251647
+        }
+      ],
+      "status": "run",
+      "files": 94,
+      "counted_prompt_tokens": 379236,
+      "gold": {
+        "quota": {
+          "nvme": 33363,
+          "ram": 13149
+        },
+        "helpers": {
+          "spill_tier_for": {
+            "file": "vllm/models/kimi_k3/amd/ops/third_party/kda/fused_recurrent.py",
+            "matches_docstring": true
+          },
+          "spill_window_bounds": {
+            "file": "vllm/models/mistral/amd/moe.py",
+            "matches_docstring": false
+          },
+          "spill_batches": {
+            "file": "vllm/model_executor/models/deepseek_ocr2.py",
+            "matches_docstring": true
+          },
+          "spill_checksum_ok": {
+            "file": "vllm/third_party/flash_linear_attention/ops/solve_tril.py",
+            "matches_docstring": false
+          }
+        },
+        "classes": {
+          "BaseMultiModalField": {
+            "file": "vllm/multimodal/inputs.py",
+            "bases": [
+              "ABC"
+            ]
+          },
+          "Glm4MoeLiteMultiTokenPredictor": {
+            "file": "vllm/model_executor/models/glm4_moe_lite_mtp.py",
+            "bases": [
+              "nn.Module"
+            ]
+          },
+          "DeepSeekMultiTokenPredictor": {
+            "file": "vllm/model_executor/models/deepseek_mtp.py",
+            "bases": [
+              "nn.Module"
+            ]
+          }
+        },
+        "constants": {
+          "FUSED_MQA_TOPK_HEAD_DIM": {
+            "file": "vllm/model_executor/kernels/attention/dsa/fused_mqa_topk.py",
+            "value": 128
+          },
+          "RDNA3_INT4_INT8_MAX_TOKENS": {
+            "file": "vllm/model_executor/layers/fused_moe/experts/rdna3_int4_int8_moe.py",
+            "value": 64
+          }
+        },
+        "importers": [
+          "vllm/config/scheduler.py",
+          "vllm/multimodal/image.py",
+          "vllm/multimodal/inputs.py"
+        ]
+      },
+      "broken_helpers": [
+        "spill_checksum_ok",
+        "spill_window_bounds"
+      ]
+    }
+  ],
+  "finished_utc": "2026-12-20T01:17:06Z"
+}

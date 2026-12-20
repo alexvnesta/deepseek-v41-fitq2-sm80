@@ -1,0 +1,2 @@
+[balance-d-fresh] code:30     prompt=29973 cached=0 chars/tok=3.98 ttft=15.576s prefill=1924.3 tok/s engine_prefill=1935.3 tok/s queue=0.0108 engram_rd=20258.9 iops/86.94 MB/s l3_wr=2.05 MB/s cpu=3.95 cores gpu=[52.5, 36.3] foreign_gen=0
+[balance-d-fresh] code:150    prompt=149530 cached=0 chars/tok=3.82 ttft=77.7s prefill=1924.5 tok/s engine_prefill=1944.3 tok/s queue=0.0453 engram_rd=18577.2 iops/79.64 MB/s l3_wr=2.46 MB/s cpu=4.22 cores gpu=[51.3, 36.1] foreign_gen=0

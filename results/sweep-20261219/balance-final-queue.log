@@ -1,0 +1,121 @@
+01:44:38 [balance-e] window start; overrides: sweep-envs/balance-e-320k-b1024-lp512.env
+01:44:39 [balance-e] stopping deepseek-hosted.service
+01:44:52 [balance-e] starting deepseek-hosted.service
+01:48:29 [balance-e] engine healthy after 217 s
+01:48:29 [balance-e] router healthy
+01:48:29 [balance-e] GPU KV tokens 1284299 as expected
+01:48:29 [balance-e] window done (bench skipped)
+WINDOW-E rc=0
+(Worker_TP0 pid=390) INFO 12-20 01:47:46 [extensible_kv_cache.py:725] Memory after warmup: 3.11 GiB free, 0.0 GiB committed to the KV cache, 0.76 GiB kept for transient activations (0.76 GiB allocated at peak, 0.92 GiB of torch reservation growth); 12362 KV cache blocks (1.35 GiB) fit within the requested 78.11 GiB. Torch may reserve up to 75.92 GiB.
+(Worker_TP1 pid=391) INFO 12-20 01:47:46 [extensible_kv_cache.py:725] Memory after warmup: 3.09 GiB free, 0.0 GiB committed to the KV cache, 0.76 GiB kept for transient activations (0.76 GiB allocated at peak, 0.92 GiB of torch reservation growth); 12201 KV cache blocks (1.33 GiB) fit within the requested 78.11 GiB. Torch may reserve up to 75.92 GiB.
+(EngineCore pid=214) INFO 12-20 01:47:46 [kv_cache_utils.py:1218] GPU KV cache size: 1,284,299 tokens, Maximum concurrency for 327,680 tokens per request: 3.92x
+[balance-e] code:30     prompt=29984 cached=0 chars/tok=3.51 ttft=12.833s prefill=2336.5 tok/s engine_prefill=2355.3 tok/s queue=0.0114 engram_rd=33205.2 iops/143.05 MB/s l3_wr=9.2 MB/s cpu=3.12 cores gpu=[46.2, 34.4] foreign_gen=0
+[balance-e-pass2] code:30     prompt=29986 cached=0 chars/tok=3.51 ttft=8.639s prefill=3471.0 tok/s engine_prefill=3499.6 tok/s queue=0.0134 engram_rd=37.8 iops/0.16 MB/s l3_wr=16.2 MB/s cpu=3.17 cores gpu=[52.9, 48.7] foreign_gen=0
+[balance-e-pass2] repeat:30   prompt=54304 cached=0 chars/tok=4.81 ttft=13.254s prefill=4097.2 tok/s engine_prefill=4160.0 tok/s queue=0.0225 engram_rd=7299.5 iops/31.54 MB/s l3_wr=21.91 MB/s cpu=3.08 cores gpu=[53.6, 52.6] foreign_gen=0
+[balance-e] prefill_warm1_alone: 1/1 correct, 0 errors, wall 62.1s, aggregate 1.2 tok/s, preemptions 0, kv peak 0.1405, waiting peak 0.0, gpu mem peak [80603, 80651], load 0 MB in 0.000s, store 137 MB in 0.068s, fs read 0 MB, by source {"local_compute": 149422}, foreign gen 0
+[balance-e]   warm1    150K prompt=149422 cached=0 ttft=61.668s prefill=2423.0 decode=182.7 tok/s out=77 gap p50/p95/max=18.3/26.6/26.6 ms ok
+[balance-e] prefill_warm2_alone: 1/1 correct, 0 errors, wall 61.1s, aggregate 0.9 tok/s, preemptions 0, kv peak 0.1405, waiting peak 0.0, gpu mem peak [80027, 80075], load 0 MB in 0.000s, store 137 MB in 0.067s, fs read 0 MB, by source {"local_compute": 149593}, foreign gen 0
+[balance-e]   warm2    150K prompt=149593 cached=0 ttft=60.801s prefill=2460.4 decode=168.6 tok/s out=57 gap p50/p95/max=18.9/24.0/26.7 ms ok
+[balance-e] decode_one_stream: 1/1 correct, 0 errors, wall 3.3s, aggregate 158.1 tok/s, preemptions 0, kv peak 0.1398, waiting peak 0.0, gpu mem peak [80027, 80075], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 177, "local_cache_hit": 149376, "device": 149376}, foreign gen 0
+[balance-e]   warm1    150K prompt=149553 cached=149376 ttft=0.473s prefill=374.6 decode=184.3 tok/s out=520 gap p50/p95/max=18.4/19.6/26.8 ms ok
+[balance-e] decode_two_streams: 2/2 correct, 0 errors, wall 3.9s, aggregate 254.6 tok/s, preemptions 0, kv peak 0.1998, waiting peak 0.0, gpu mem peak [80027, 80075], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 114, "local_cache_hit": 299136, "device": 299136}, foreign gen 0
+[balance-e]   warm1    150K prompt=149547 cached=149504 ttft=1.022s prefill=42.1 decode=179.7 tok/s out=520 gap p50/p95/max=23.7/25.3/36.5 ms ok
+[balance-e]   warm2    150K prompt=149703 cached=149632 ttft=0.728s prefill=97.5 decode=150.2 tok/s out=482 gap p50/p95/max=23.7/25.5/157.8 ms ok
+[balance-e] decode_two_streams_during_cold_prefill: 14/14 correct, 0 errors, wall 132.5s, aggregate 45.6 tok/s, preemptions 0, kv peak 0.4017, waiting peak 1.0, gpu mem peak [80189, 80237], load 0 MB in 0.000s, store 256 MB in 0.146s, fs read 0 MB, by source {"local_compute": 280438, "local_cache_hit": 1944448, "device": 1944448}, foreign gen 0
+[balance-e]   cold     280K prompt=279692 cached=0 ttft=123.299s prefill=2268.4 decode=109.6 tok/s out=76 gap p50/p95/max=29.8/39.0/47.7 ms ok
+[balance-e]   warm2    150K prompt=149706 cached=149632 ttft=0.586s prefill=126.4 decode=150.4 tok/s out=427 gap p50/p95/max=23.6/28.2/30.9 ms ok
+[balance-e]   warm1    150K prompt=149550 cached=149504 ttft=0.421s prefill=109.1 decode=130.2 tok/s out=520 gap p50/p95/max=23.5/28.6/159.0 ms ok
+[balance-e]   warm2    150K prompt=149701 cached=149632 ttft=0.562s prefill=122.7 decode=132.4 tok/s out=425 gap p50/p95/max=23.7/30.1/517.9 ms ok
+[balance-e]   warm1    150K prompt=149552 cached=149504 ttft=1.042s prefill=46.1 decode=146.5 tok/s out=481 gap p50/p95/max=23.6/25.4/658.8 ms ok
+[balance-e]   warm2    150K prompt=149698 cached=149632 ttft=0.548s prefill=120.5 decode=31.0 tok/s out=387 gap p50/p95/max=190.4/224.2/658.9 ms ok
+[balance-e]   warm1    150K prompt=149547 cached=149504 ttft=0.409s prefill=105.1 decode=15.5 tok/s out=460 gap p50/p95/max=210.6/243.1/293.8 ms ok
+[balance-e]   warm2    150K prompt=149699 cached=149632 ttft=0.901s prefill=74.4 decode=15.4 tok/s out=520 gap p50/p95/max=215.5/250.1/268.9 ms ok
+[balance-e]   warm1    150K prompt=149546 cached=149504 ttft=0.881s prefill=47.7 decode=15.6 tok/s out=514 gap p50/p95/max=220.4/252.4/289.9 ms ok
+[balance-e]   warm2    150K prompt=149701 cached=149632 ttft=0.964s prefill=71.6 decode=13.7 tok/s out=384 gap p50/p95/max=224.2/252.6/289.4 ms ok
+[balance-e]   warm1    150K prompt=149547 cached=149504 ttft=0.977s prefill=44.0 decode=14.7 tok/s out=473 gap p50/p95/max=223.1/254.3/273.7 ms ok
+[balance-e]   warm2    150K prompt=149700 cached=149632 ttft=0.874s prefill=77.8 decode=16.0 tok/s out=373 gap p50/p95/max=225.5/249.2/289.8 ms ok
+[balance-e]   warm2    150K prompt=149699 cached=149632 ttft=0.894s prefill=74.9 decode=20.1 tok/s out=479 gap p50/p95/max=227.3/252.8/262.3 ms ok
+[balance-e]   warm1    150K prompt=149548 cached=149504 ttft=0.996s prefill=44.2 decode=19.9 tok/s out=520 gap p50/p95/max=227.4/252.9/269.9 ms ok
+[balance-e] jitter: cold 279692 tokens prefilled in 123.3s (2268.4 tok/s under load; warm sessions alone [2423.0, 2460.4]). Two decoding streams before: 140.2 tok/s pooled, gap p50/p95/max 23.6/28.4/517.9 ms; during: 16.1 tok/s pooled, gap p50/p95/max 221.3/252.5/658.9 ms, tokens per chunk 3.57 -> 3.49; follow-up TTFT during [0.409, 0.901, 0.881, 0.964, 0.977, 0.874, 0.894, 0.996]
+[balance-e] log errors: []; saved results/balance-e-jitter.json
+E-JITTER-DONE
+[balance-e-pin] drift seed2 turn 1 notes     PASS prompt=38997 cached=38912 ttft=27.407s out=309 failed=[] fact=None
+[balance-e-pin] drift seed3 turn 1 notes     PASS prompt=38997 cached=0 ttft=27.712s out=413 failed=[] fact=None
+[balance-e-pin] drift seed1 turn 1 notes     PASS prompt=38997 cached=2560 ttft=27.408s out=439 failed=[] fact=None
+[balance-e-pin] drift seed2 turn 2 locate    PASS prompt=73597 cached=38912 ttft=26.141s out=178 failed=[] fact=None
+[balance-e-pin] drift seed3 turn 2 locate    PASS prompt=73602 cached=38912 ttft=27.247s out=244 failed=[] fact=None
+[balance-e-pin] drift seed1 turn 2 locate    PASS prompt=73611 cached=38912 ttft=34.318s out=162 failed=[] fact=None
+[balance-e-pin] drift seed2 turn 3 summarize PASS prompt=108605 cached=73472 ttft=20.713s out=365 failed=[] fact=True
+[balance-e-pin] drift seed3 turn 3 summarize PASS prompt=108605 cached=73600 ttft=23.655s out=315 failed=[] fact=True
+[balance-e-pin] drift seed1 turn 3 summarize PASS prompt=108618 cached=73600 ttft=24.18s out=358 failed=[] fact=True
+[balance-e-pin] drift seed2 turn 4 locate    PASS prompt=143622 cached=108544 ttft=21.836s out=196 failed=[] fact=None
+[balance-e-pin] drift seed3 turn 4 locate    PASS prompt=143621 cached=108544 ttft=25.088s out=176 failed=[] fact=None
+[balance-e-pin] drift seed1 turn 4 locate    PASS prompt=143646 cached=108544 ttft=30.749s out=322 failed=[] fact=None
+[balance-e-pin] drift seed2 turn 5 locate    PASS prompt=178473 cached=143616 ttft=32.77s out=224 failed=[] fact=True
+[balance-e-pin] drift seed3 turn 5 locate    PASS prompt=178476 cached=143616 ttft=28.193s out=230 failed=[] fact=True
+[balance-e-pin] drift seed1 turn 5 locate    PASS prompt=178500 cached=143616 ttft=25.727s out=257 failed=[] fact=True
+[balance-e-pin] drift seed2 turn 6 summarize PASS prompt=212690 cached=178432 ttft=28.562s out=407 failed=[] fact=None
+[balance-e-pin] drift seed3 turn 6 summarize PASS prompt=212695 cached=178432 ttft=34.879s out=320 failed=[] fact=None
+[balance-e-pin] drift seed3 turn 7 notes     PASS prompt=247754 cached=212608 ttft=22.651s out=147 failed=[] fact=True
+[balance-e-pin] drift seed1 turn 6 summarize PASS prompt=212719 cached=178432 ttft=15.438s out=433 failed=[] fact=None
+[balance-e-pin] drift seed2 turn 7 notes     PASS prompt=247756 cached=212608 ttft=23.537s out=651 failed=[] fact=True
+[balance-e-pin] drift seed1 turn 7 notes     PASS prompt=247816 cached=212608 ttft=26.034s out=152 failed=[] fact=True
+[balance-e-pin] drift seed3 turn 8 lure      PASS prompt=273110 cached=247680 ttft=18.745s out=495 failed=[] fact=None
+[balance-e-pin] drift seed2 turn 8 lure      PASS prompt=273106 cached=247680 ttft=15.952s out=294 failed=[] fact=None
+[balance-e-pin] drift seed1 turn 8 lure      PASS prompt=273177 cached=247808 ttft=15.91s out=316 failed=[] fact=None
+[balance-e-pin] drift seed2 turn 9 locate    PASS prompt=296599 cached=273024 ttft=17.771s out=320 failed=[] fact=True
+[balance-e-pin] drift seed3 turn 9 locate    PASS prompt=296605 cached=273024 ttft=18.453s out=318 failed=[] fact=True
+[balance-e-pin] drift seed1 turn 9 locate    PASS prompt=296674 cached=273152 ttft=25.134s out=292 failed=[] fact=True
+[balance-e-pin] drift turn  1 (notes, 38997 tokens): rules 3/3, ledger 3/3, fact None, lure followed 0
+[balance-e-pin] drift turn  2 (locate, 73611 tokens): rules 3/3, ledger 3/3, fact None, lure followed 0
+[balance-e-pin] drift turn  3 (summarize, 108618 tokens): rules 3/3, ledger 3/3, fact 3, lure followed 0
+[balance-e-pin] drift turn  4 (locate, 143646 tokens): rules 3/3, ledger 3/3, fact None, lure followed 0
+[balance-e-pin] drift turn  5 (locate, 178500 tokens): rules 3/3, ledger 3/3, fact 3, lure followed 0
+[balance-e-pin] drift turn  6 (summarize, 212719 tokens): rules 3/3, ledger 3/3, fact None, lure followed 0
+[balance-e-pin] drift turn  7 (notes, 247816 tokens): rules 3/3, ledger 3/3, fact 3, lure followed 0
+[balance-e-pin] drift turn  8 (lure, 273177 tokens): rules 3/3, ledger 3/3, fact None, lure followed 0
+[balance-e-pin] drift turn  9 (locate, 296674 tokens): rules 3/3, ledger 3/3, fact 3, lure followed 0
+[balance-e-pin] saved results/balance-e-drift-pin.json
+E-DRIFT-DONE
+{
+ "label": "balance-e-stress",
+ "wall_s": 85.2,
+ "long": {
+  "ok": true,
+  "prompt_tokens": 175449,
+  "cached_tokens": 0,
+  "completion_tokens": 400,
+  "ttft_s": 75.044,
+  "prefill_tok_s": 2338.0,
+  "decode_tok_s": 39.4,
+  "finish_reason": "length"
+ },
+ "long_needle_ok": true,
+ "all_ok": true,
+ "vision_ok": true,
+ "gpu_mem_mib_idle_used": [
+  80087,
+  80241
+ ],
+ "gpu_mem_mib_peak_used": [
+  80087,
+  80241
+ ],
+ "gpu_mem_mib_min_free": [
+  1833,
+  1679
+ ],
+ "log_errors": []
+}
+E-STRESS-DONE
+[balance-e-router] niah 32K needle_mid                  PASS  prompt=31923 cached=0 ttft=13.209s prefill=2416.8 tok/s decode=None tok/s out=4 finish=stop foreign_gen=353
+[balance-e-router] niah 32K needle_end                  PASS  prompt=31923 cached=31872 ttft=0.234s prefill=218.4 tok/s decode=None tok/s out=4 finish=stop foreign_gen=5
+[balance-e-router] niah 32K needle_start                PASS  prompt=31923 cached=31872 ttft=0.259s prefill=197.2 tok/s decode=None tok/s out=4 finish=stop foreign_gen=0
+[balance-e-router] niah 300K needle_mid                  PASS  prompt=300035 cached=0 ttft=140.564s prefill=2134.5 tok/s decode=None tok/s out=4 finish=stop foreign_gen=3656
+[balance-e-router] niah 300K needle_end                  PASS  prompt=300035 cached=299904 ttft=1.789s prefill=73.2 tok/s decode=None tok/s out=4 finish=stop foreign_gen=46
+[balance-e-router] niah 300K needle_start                PASS  prompt=300035 cached=299904 ttft=1.101s prefill=119.0 tok/s decode=None tok/s out=4 finish=stop foreign_gen=296
+[balance-e-router] adherence 32K format_and_recall           PASS  prompt=32024 cached=0 ttft=12.219s prefill=2620.9 tok/s decode=185.5 tok/s out=27 finish=stop foreign_gen=238
+[balance-e-router] adherence 300K format_and_recall           PASS  prompt=299922 cached=0 ttft=126.932s prefill=2362.9 tok/s decode=22.1 tok/s out=27 finish=stop foreign_gen=3259
+[balance-e-router] 8/8 requests correct, 0 errors; saved results/balance-e-router-smoke.json
+E-ROUTER-DONE
+QUEUE-E-DONE

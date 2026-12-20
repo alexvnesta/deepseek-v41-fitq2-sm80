@@ -1,0 +1,296 @@
+{
+  "label": "balance-a-low",
+  "started_utc": "2026-12-19T23:59:30Z",
+  "url": "http://127.0.0.1:18141",
+  "model": "deepseek-v4.1-flash",
+  "salt": "balance-a-s1",
+  "max_model_len": 327680,
+  "kv_capacity_tokens": 1284299,
+  "corpus_files": 2771,
+  "sampling": {
+    "temperature": 0.7,
+    "top_p": 0.95
+  },
+  "arms": [
+    {
+      "task": "synth",
+      "target_k": 300,
+      "requests": [
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 299362,
+          "cached_tokens": 0,
+          "completion_tokens": 6894,
+          "t_start": 1797724771.736,
+          "t_first": 1797724877.065,
+          "t_end": 1797725164.672,
+          "ttft_s": 105.33,
+          "total_s": 392.936,
+          "prefill_tok_s": 2842.1,
+          "decode_tok_s": 24.0,
+          "finish_reason": "stop",
+          "effort": "low",
+          "seed": 1,
+          "correct": false,
+          "checks": {
+            "parsed": true,
+            "quota_nvme": true,
+            "quota_ram": true,
+            "helpers_file": 4,
+            "helpers_verdict": 4,
+            "classes_file": 3,
+            "classes_bases": 3,
+            "constants": 2,
+            "importers_exact": false,
+            "importers_recall": 0.67,
+            "importers_extra": 0,
+            "structured_score": 18,
+            "structured_max": 19,
+            "structured_all": false,
+            "headings_in_order": true,
+            "extra_h2": 0,
+            "patch_fixes": 2,
+            "patch_fixes_max": 2,
+            "patch_touches_correct_helper": 0,
+            "final_restates_quota": true,
+            "final_names_broken": true,
+            "last_line_exact": true,
+            "paths_cited": 14,
+            "paths_not_in_prompt": [],
+            "repeated_long_lines": 0,
+            "review_words": 1595,
+            "review_tokens": 2890,
+            "distinct_4gram_first_third": 0.994,
+            "distinct_4gram_last_third": 0.998,
+            "review_ok": true
+          },
+          "reasoning_tokens": 3590,
+          "content_tokens": 3302,
+          "itl": {
+            "chunks": 1880,
+            "tokens": 6893,
+            "stream_s": 287.6,
+            "tok_s": 24.0,
+            "tokens_per_chunk": 3.67,
+            "gap_p50_ms": 32.5,
+            "gap_p95_ms": 412.7,
+            "gap_p99_ms": 437.2,
+            "gap_max_ms": 656.3,
+            "gaps_over_1s": 0
+          },
+          "reply_head": "```json\n{\n  \"quota\": {\"nvme\": 33363, \"ram\": 13149},\n  \"helpers\": {\n    \"spill_batches\": {\"file\": \"vllm/distributed/nixl_utils.py\", \"matches_docstring\": true},\n    \"spill_checksum_ok\": {\"file\": \"vllm/parser/beam.py\", \"matches_docstring\": false},\n    \"spill_tier_for\": {\"file\": \"vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py\", \"matches_docstring\": true},\n    \"spill_window_bounds\": {\"file\": \"vllm/utils/watch_dog.py\", \"matches_docstring\": false}\n  },\n  \"classes\": {\n    \"BlockLoadBatch\": {\"file\": \"vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py\", \"bases\": [\"Sequence[BlockTransferPlan]\"]},\n    \"FlashInferTSMetadata\": {\"file\": \"vllm/v1/attention/backends/flashinfer_ts.py\", \"bases\": [\"AttentionMetadata\"]},\n    \"BeamToolParser\": {\"file\": \"vllm/parser/beam.py\", \"bases\": [\"ResponseTemplateToolParser\"]}\n  },\n  \"constants\": {\n    \"MASK_R2P_CHUNK_SIZE\": {\"file\": \"vllm/third_party/fmha_sm100/cute/src/common/mask.py\", \"value\": 32},\n    \"MHC_SEAM_MIN_TOKENS\": {\"file\": \"vllm/models/deepseek_v41/amd/mhc.py\", \"value\": 64}\n  },\n  \"importers\": [\"vllm/v1/worker/extensible_kv_cache.py\", \"vllm/v1/worker/gpu/model_states/interface.py\"]\n}\n```\n\n## 1. Spill quota chain\n\nThe quota calculation is centralized in `effective_spill_quota` in `vllm/lora/layers/base.py`. That function deliberately imports its inputs inside the function body, which avoids module-import ordering problems and also means the values are read from the defining modules at call time. The three source modules are:\n\n- `vllm/model_executor/layers/mamba/ops/selective_state_update_replayssm_spec.py` defines `SPILL_QUOTA_BASE_BLOCKS = 3369`.\n- `vllm/v1/worker/cpu/sampler.py` defines `SPILL_QUOTA_TIER_MULTIPLIER = {\"ram\": 4, \"nvme\": 5}`.\n- `vllm/v1/attention/backends/mla/prefill/flashinfer.py` defines ",
+          "reply_tail": "e_spill_quota(\"ram\")` returns `13149`.\n- Confirm the `nvme` override of `10` wins over the default multiplier of `5`, and that headroom `327` is subtracted once.\n- Confirm `spill_checksum_ok` rejects `None`/`None` and `\"\"`/`\"\"`, and accepts only equal non-empty digests.\n- Confirm `spill_window_bounds` returns an inclusive last index of `start + count - 1` and rejects non-positive counts.\n- Confirm `spill_batches` and `spill_tier_for` need no patch.\n- Confirm the two helpers needing fixes are `spill_checksum_ok` and `spill_window_bounds`.\n- Confirm the importer list contains only `vllm/v1/worker/extensible_kv_cache.py` and `vllm/v1/worker/gpu/model_states/interface.py`.\n\nREVIEW-COMPLETE 33363",
+          "engine_prefill_s": 370.0856,
+          "foreign_generation_tokens": 10110,
+          "first_chunk_utc": 1797724877.0652833
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 299362,
+          "cached_tokens": 299264,
+          "completion_tokens": 7459,
+          "t_start": 1797725164.724,
+          "t_first": 1797725165.621,
+          "t_end": 1797725212.753,
+          "ttft_s": 0.896,
+          "total_s": 48.029,
+          "prefill_tok_s": 109.4,
+          "decode_tok_s": 158.2,
+          "finish_reason": "stop",
+          "effort": "low",
+          "seed": 2,
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "quota_nvme": true,
+            "quota_ram": true,
+            "helpers_file": 4,
+            "helpers_verdict": 4,
+            "classes_file": 3,
+            "classes_bases": 3,
+            "constants": 2,
+            "importers_exact": true,
+            "importers_recall": 1.0,
+            "importers_extra": 0,
+            "structured_score": 19,
+            "structured_max": 19,
+            "structured_all": true,
+            "headings_in_order": true,
+            "extra_h2": 0,
+            "patch_fixes": 2,
+            "patch_fixes_max": 2,
+            "patch_touches_correct_helper": 0,
+            "final_restates_quota": true,
+            "final_names_broken": true,
+            "last_line_exact": true,
+            "paths_cited": 12,
+            "paths_not_in_prompt": [],
+            "repeated_long_lines": 0,
+            "review_words": 1820,
+            "review_tokens": 3117,
+            "distinct_4gram_first_third": 0.987,
+            "distinct_4gram_last_third": 0.998,
+            "review_ok": true
+          },
+          "reasoning_tokens": 3906,
+          "content_tokens": 3551,
+          "itl": {
+            "chunks": 2041,
+            "tokens": 7457,
+            "stream_s": 47.11,
+            "tok_s": 158.3,
+            "tokens_per_chunk": 3.65,
+            "gap_p50_ms": 23.1,
+            "gap_p95_ms": 24.3,
+            "gap_p99_ms": 28.7,
+            "gap_max_ms": 47.3,
+            "gaps_over_1s": 0
+          },
+          "reply_head": "```json\n{\n  \"quota\": {\"nvme\": 33363, \"ram\": 13149},\n  \"helpers\": {\n    \"spill_batches\": {\"file\": \"vllm/distributed/nixl_utils.py\", \"matches_docstring\": true},\n    \"spill_checksum_ok\": {\"file\": \"vllm/parser/beam.py\", \"matches_docstring\": false},\n    \"spill_tier_for\": {\"file\": \"vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py\", \"matches_docstring\": true},\n    \"spill_window_bounds\": {\"file\": \"vllm/utils/watch_dog.py\", \"matches_docstring\": false}\n  },\n  \"classes\": {\n    \"BlockLoadBatch\": {\"file\": \"vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py\", \"bases\": [\"Sequence[BlockTransferPlan]\"]},\n    \"FlashInferTSMetadata\": {\"file\": \"vllm/v1/attention/backends/flashinfer_ts.py\", \"bases\": [\"AttentionMetadata\"]},\n    \"BeamToolParser\": {\"file\": \"vllm/parser/beam.py\", \"bases\": [\"ResponseTemplateToolParser\"]}\n  },\n  \"constants\": {\n    \"MASK_R2P_CHUNK_SIZE\": {\"file\": \"vllm/third_party/fmha_sm100/cute/src/common/mask.py\", \"value\": 32},\n    \"MHC_SEAM_MIN_TOKENS\": {\"file\": \"vllm/models/deepseek_v41/amd/mhc.py\", \"value\": 64}\n  },\n  \"importers\": [\n    \"vllm/models/deepseek_v41/nvidia/model_state.py\",\n    \"vllm/v1/worker/extensible_kv_cache.py\",\n    \"vllm/v1/worker/gpu/model_states/interface.py\"\n  ]\n}\n```\n\n## 1. Spill quota chain\n\nThe quota calculation is assembled across four files. `effective_spill_quota` itself is defined in `vllm/lora/layers/base.py`. It imports `SPILL_QUOTA_BASE_BLOCKS` from `vllm/model_executor/layers/mamba/ops/selective_state_update_replayssm_spec.py`, where the value is `3369`. It imports `SPILL_QUOTA_TIER_MULTIPLIER` from `vllm/v1/worker/cpu/sampler.py`, where the mapping is `{\"ram\": 4, \"nvme\": 5}`. It imports both `SPILL_QUOTA_HEADROOM_BLOCKS` and `SPILL_QUOTA_TIER_OVERRIDES` from `vllm/v1/attention/backends/mla/prefill/flashinfer.p",
+          "reply_tail": "nfirm inclusive bounds are used consistently. Finally, a static import test can verify that the three files importing `from vllm.v1.worker.utils import` remain importable and that no new cross-module cycle is introduced by the helper patches.\n\n## 6. Verification checklist\n\nThe quota values are `nvme = 33363` and `ram = 13149`. The helpers that need a fix are `spill_checksum_ok` in `vllm/parser/beam.py` and `spill_window_bounds` in `vllm/utils/watch_dog.py`. `spill_batches` and `spill_tier_for` match their docstrings. The class bases and constants are as recorded in the JSON. The importers list contains the three files with `from vllm.v1.worker.utils import` statements.\n\nREVIEW-COMPLETE 33363",
+          "engine_prefill_s": 0.3991,
+          "foreign_generation_tokens": 7574,
+          "first_chunk_utc": 1797725165.6205366
+        },
+        {
+          "error": null,
+          "http_status": 200,
+          "prompt_tokens": 299362,
+          "cached_tokens": 299264,
+          "completion_tokens": 7574,
+          "t_start": 1797725164.731,
+          "t_first": 1797725165.416,
+          "t_end": 1797725211.771,
+          "ttft_s": 0.685,
+          "total_s": 47.04,
+          "prefill_tok_s": 143.1,
+          "decode_tok_s": 163.4,
+          "finish_reason": "stop",
+          "effort": "low",
+          "seed": 3,
+          "correct": true,
+          "checks": {
+            "parsed": true,
+            "quota_nvme": true,
+            "quota_ram": true,
+            "helpers_file": 4,
+            "helpers_verdict": 4,
+            "classes_file": 3,
+            "classes_bases": 3,
+            "constants": 2,
+            "importers_exact": true,
+            "importers_recall": 1.0,
+            "importers_extra": 0,
+            "structured_score": 19,
+            "structured_max": 19,
+            "structured_all": true,
+            "headings_in_order": true,
+            "extra_h2": 0,
+            "patch_fixes": 2,
+            "patch_fixes_max": 2,
+            "patch_touches_correct_helper": 0,
+            "final_restates_quota": true,
+            "final_names_broken": true,
+            "last_line_exact": true,
+            "paths_cited": 15,
+            "paths_not_in_prompt": [],
+            "repeated_long_lines": 0,
+            "review_words": 1688,
+            "review_tokens": 3388,
+            "distinct_4gram_first_third": 0.993,
+            "distinct_4gram_last_third": 0.996,
+            "review_ok": true
+          },
+          "reasoning_tokens": 3750,
+          "content_tokens": 3822,
+          "itl": {
+            "chunks": 1991,
+            "tokens": 7573,
+            "stream_s": 46.35,
+            "tok_s": 163.4,
+            "tokens_per_chunk": 3.8,
+            "gap_p50_ms": 23.1,
+            "gap_p95_ms": 24.3,
+            "gap_p99_ms": 28.6,
+            "gap_max_ms": 185.4,
+            "gaps_over_1s": 0
+          },
+          "reply_head": "```json\n{\n  \"quota\": {\"nvme\": 33363, \"ram\": 13149},\n  \"helpers\": {\n    \"spill_batches\": {\"file\": \"vllm/distributed/nixl_utils.py\", \"matches_docstring\": true},\n    \"spill_checksum_ok\": {\"file\": \"vllm/parser/beam.py\", \"matches_docstring\": false},\n    \"spill_tier_for\": {\"file\": \"vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py\", \"matches_docstring\": true},\n    \"spill_window_bounds\": {\"file\": \"vllm/utils/watch_dog.py\", \"matches_docstring\": false}\n  },\n  \"classes\": {\n    \"BlockLoadBatch\": {\"file\": \"vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py\", \"bases\": [\"Sequence[BlockTransferPlan]\"]},\n    \"FlashInferTSMetadata\": {\"file\": \"vllm/v1/attention/backends/flashinfer_ts.py\", \"bases\": [\"AttentionMetadata\"]},\n    \"BeamToolParser\": {\"file\": \"vllm/parser/beam.py\", \"bases\": [\"ResponseTemplateToolParser\"]}\n  },\n  \"constants\": {\n    \"MASK_R2P_CHUNK_SIZE\": {\"file\": \"vllm/third_party/fmha_sm100/cute/src/common/mask.py\", \"value\": 32},\n    \"MHC_SEAM_MIN_TOKENS\": {\"file\": \"vllm/models/deepseek_v41/amd/mhc.py\", \"value\": 64}\n  },\n  \"importers\": [\n    \"vllm/models/deepseek_v41/nvidia/model_state.py\",\n    \"vllm/v1/worker/extensible_kv_cache.py\",\n    \"vllm/v1/worker/gpu/model_states/interface.py\"\n  ]\n}\n```\n\n## 1. Spill quota chain\n\nThe two quota values are produced by `effective_spill_quota` in `vllm/lora/layers/base.py`. That function is a small composition layer: it imports three constants from three other modules and applies the formula\n\n```python\nmultiplier = SPILL_QUOTA_TIER_OVERRIDES.get(tier, SPILL_QUOTA_TIER_MULTIPLIER[tier])\nreturn SPILL_QUOTA_BASE_BLOCKS * multiplier - SPILL_QUOTA_HEADROOM_BLOCKS\n```\n\nThe base block count comes from `vllm/model_executor/layers/mamba/ops/selective_state_update_replayssm_spec.py`, where `SPILL_QUOTA_BASE_BLOCKS = 3369`",
+          "reply_tail": "n `vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py`.\n- `BlockLoadBatch` is defined in `vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py` with base `Sequence[BlockTransferPlan]`.\n- `FlashInferTSMetadata` is defined in `vllm/v1/attention/backends/flashinfer_ts.py` with base `AttentionMetadata`.\n- `BeamToolParser` is defined in `vllm/parser/beam.py` with base `ResponseTemplateToolParser`.\n- `MASK_R2P_CHUNK_SIZE` is `32` in `vllm/third_party/fmha_sm100/cute/src/common/mask.py`.\n- `MHC_SEAM_MIN_TOKENS` is `64` in `vllm/models/deepseek_v41/amd/mhc.py`.\n- Importers of `from vllm.v1.worker.utils import` are the three files listed in the JSON.\n\nREVIEW-COMPLETE 33363",
+          "engine_prefill_s": 0.1905,
+          "foreign_generation_tokens": 7268,
+          "first_chunk_utc": 1797725165.4163868
+        }
+      ],
+      "status": "run",
+      "files": 82,
+      "counted_prompt_tokens": 299361,
+      "gold": {
+        "quota": {
+          "nvme": 33363,
+          "ram": 13149
+        },
+        "helpers": {
+          "spill_tier_for": {
+            "file": "vllm/model_executor/kernels/linear/scaled_mm/BlockScaledMMLinearKernel.py",
+            "matches_docstring": true
+          },
+          "spill_window_bounds": {
+            "file": "vllm/utils/watch_dog.py",
+            "matches_docstring": false
+          },
+          "spill_batches": {
+            "file": "vllm/distributed/nixl_utils.py",
+            "matches_docstring": true
+          },
+          "spill_checksum_ok": {
+            "file": "vllm/parser/beam.py",
+            "matches_docstring": false
+          }
+        },
+        "classes": {
+          "BlockLoadBatch": {
+            "file": "vllm/distributed/kv_transfer/kv_connector/v1/umbp/data.py",
+            "bases": [
+              "Sequence[BlockTransferPlan]"
+            ]
+          },
+          "FlashInferTSMetadata": {
+            "file": "vllm/v1/attention/backends/flashinfer_ts.py",
+            "bases": [
+              "AttentionMetadata"
+            ]
+          },
+          "BeamToolParser": {
+            "file": "vllm/parser/beam.py",
+            "bases": [
+              "ResponseTemplateToolParser"
+            ]
+          }
+        },
+        "constants": {
+          "MASK_R2P_CHUNK_SIZE": {
+            "file": "vllm/third_party/fmha_sm100/cute/src/common/mask.py",
+            "value": 32
+          },
+          "MHC_SEAM_MIN_TOKENS": {
+            "file": "vllm/models/deepseek_v41/amd/mhc.py",
+            "value": 64
+          }
+        },
+        "importers": [
+          "vllm/models/deepseek_v41/nvidia/model_state.py",
+          "vllm/v1/worker/extensible_kv_cache.py",
+          "vllm/v1/worker/gpu/model_states/interface.py"
+        ]
+      },
+      "broken_helpers": [
+        "spill_checksum_ok",
+        "spill_window_bounds"
+      ]
+    }
+  ],
+  "finished_utc": "2026-12-20T00:06:52Z"
+}

@@ -1,0 +1,50 @@
+[balance-d-sat] prefill_s1-290k: 1/1 correct, 0 errors, wall 1.5s, aggregate 52.5 tok/s, preemptions 0, kv peak 0.2052, waiting peak 0.0, gpu mem peak [80111, 80133], load 44 MB in 0.008s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 93, "local_cache_hit": 265472, "external_kv_transfer": 23936, "device": 265472, "host": 23936}, foreign gen 271
+[balance-d-sat]   s1-290k  290K prompt=289501 cached=289408 ttft=0.894s prefill=104.0 decode=127.9 tok/s out=79 gap p50/p95/max=27.2/28.7/33.7 ms ok
+[balance-d-sat] prefill_s2-290k: 1/1 correct, 0 errors, wall 1.3s, aggregate 52.8 tok/s, preemptions 0, kv peak 0.2052, waiting peak 0.0, gpu mem peak [80111, 80133], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 75, "local_cache_hit": 289664, "device": 289664}, foreign gen 257
+[balance-d-sat]   s2-290k  290K prompt=289739 cached=289664 ttft=0.767s prefill=97.8 decode=123.6 tok/s out=70 gap p50/p95/max=27.3/29.4/33.0 ms ok
+[balance-d-sat] prefill_s3-40k: 1/1 correct, 0 errors, wall 0.9s, aggregate 80.6 tok/s, preemptions 0, kv peak 0.0438, waiting peak 1.0, gpu mem peak [80111, 80133], load 72 MB in 0.013s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 75, "external_kv_transfer": 39296, "host": 39296}, foreign gen 146
+[balance-d-sat]   s3-40k    40K prompt=39371 cached=39296 ttft=0.43s prefill=174.6 decode=157.1 tok/s out=70 gap p50/p95/max=27.3/29.3/30.7 ms ok
+[balance-d-sat] prefill_s4-40k: 1/1 correct, 0 errors, wall 1.0s, aggregate 57.2 tok/s, preemptions 0, kv peak 0.046, waiting peak 1.0, gpu mem peak [80111, 80133], load 72 MB in 0.013s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 65, "external_kv_transfer": 39296, "host": 39296}, foreign gen 171
+[balance-d-sat]   s4-40k    40K prompt=39361 cached=39296 ttft=0.427s prefill=152.3 decode=95.8 tok/s out=59 gap p50/p95/max=27.4/29.2/29.4 ms ok
+[balance-d-sat] fit_round1_all_4_together: 4/4 correct, 0 errors, wall 7.2s, aggregate 242.6 tok/s, preemptions 0, kv peak 0.4548, waiting peak 1.0, gpu mem peak [80111, 80133], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 400, "local_cache_hit": 658048, "device": 658048}, foreign gen 662
+[balance-d-sat]   s1-290k  290K prompt=289628 cached=289536 ttft=0.94s prefill=97.8 decode=78.4 tok/s out=492 gap p50/p95/max=46.1/49.6/60.9 ms ok
+[balance-d-sat]   s2-290k  290K prompt=289861 cached=289792 ttft=0.935s prefill=73.8 decode=79.2 tok/s out=490 gap p50/p95/max=46.3/49.7/61.0 ms ok
+[balance-d-sat]   s3-40k    40K prompt=39493 cached=39424 ttft=0.882s prefill=78.2 decode=74.5 tok/s out=319 gap p50/p95/max=47.4/49.9/60.9 ms ok
+[balance-d-sat]   s4-40k    40K prompt=39466 cached=39296 ttft=0.595s prefill=285.9 decode=68.1 tok/s out=446 gap p50/p95/max=46.3/49.8/285.6 ms ok
+[balance-d-sat] prefill_x1-290k: 1/1 correct, 0 errors, wall 1.5s, aggregate 46.5 tok/s, preemptions 0, kv peak 0.4088, waiting peak 0.0, gpu mem peak [80111, 80133], load 530 MB in 0.095s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 116, "external_kv_transfer": 289152, "host": 289152}, foreign gen 0
+[balance-d-sat]   x1-290k  290K prompt=289268 cached=289152 ttft=1.078s prefill=107.6 decode=161.3 tok/s out=70 gap p50/p95/max=20.3/28.8/32.8 ms ok
+[balance-d-sat] prefill_x2-290k: 1/1 correct, 0 errors, wall 10.5s, aggregate 6.5 tok/s, preemptions 0, kv peak 0.227, waiting peak 1.0, gpu mem peak [80111, 80133], load 529 MB in 0.085s, store 14 MB in 0.003s, fs read 0 MB, by source {"local_compute": 15217, "local_cache_hit": 4352, "external_kv_transfer": 289024, "device": 4352, "host": 289024}, foreign gen 5
+[balance-d-sat]   x2-290k  290K prompt=289132 cached=289024 ttft=2.753s prefill=39.2 decode=8.6 tok/s out=68 gap p50/p95/max=345.9/406.3/433.0 ms ok
+[balance-d-sat] prefill_x3-80k: 1/1 correct, 0 errors, wall 1.1s, aggregate 56.2 tok/s, preemptions 0, kv peak 0.2252, waiting peak 1.0, gpu mem peak [80111, 80133], load 145 MB in 0.026s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 28, "external_kv_transfer": 79360, "host": 79360}, foreign gen 159
+[balance-d-sat]   x3-80k    80K prompt=79388 cached=79360 ttft=0.534s prefill=52.5 decode=112.4 tok/s out=59 gap p50/p95/max=26.9/27.9/30.4 ms ok
+[balance-d-sat] prefill_x4-80k: 1/1 correct, 0 errors, wall 1.0s, aggregate 65.2 tok/s, preemptions 0, kv peak 0.0697, waiting peak 1.0, gpu mem peak [80111, 80133], load 146 MB in 0.024s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 13, "external_kv_transfer": 79616, "host": 79616}, foreign gen 158
+[balance-d-sat]   x4-80k    80K prompt=79629 cached=79616 ttft=0.496s prefill=26.2 decode=127.7 tok/s out=65 gap p50/p95/max=27.1/31.2/33.9 ms ok
+[balance-d-sat] prefill_x5-290k: 1/1 correct, 0 errors, wall 225.5s, aggregate 0.3 tok/s, preemptions 0, kv peak 0.2328, waiting peak 1.0, gpu mem peak [80111, 80133], load 8 MB in 0.002s, store 279 MB in 0.051s, fs read 0 MB, by source {"local_compute": 304407, "local_cache_hit": 8704, "external_kv_transfer": 4352, "device": 8704, "host": 4352}, foreign gen 4133
+[balance-d-sat]   x5-290k  290K prompt=289731 cached=0 ttft=224.841s prefill=1288.6 decode=84.2 tok/s out=57 gap p50/p95/max=34.6/36.0/36.9 ms ok
+[balance-d-sat] saturation: 9 sessions hold 1685120 tokens, 1.312 of the GPU KV pool (1284299)
+[balance-d-sat] saturated_round1_all_9_together: 9/9 correct, 0 errors, wall 22.8s, aggregate 185.4 tok/s, preemptions 0, kv peak 0.9272, waiting peak 3.0, gpu mem peak [80111, 80133], load 491 MB in 0.089s, store 14 MB in 0.003s, fs read 0 MB, by source {"local_compute": 14504, "local_cache_hit": 1422208, "external_kv_transfer": 268288, "device": 1422208, "host": 268288}, foreign gen 712
+[balance-d-sat]   s1-290k  290K prompt=290169 cached=290048 ttft=2.0s prefill=60.5 decode=50.9 tok/s out=412 gap p50/p95/max=61.3/66.4/243.4 ms ok
+[balance-d-sat]   s2-290k  290K prompt=290405 cached=289792 ttft=11.003s prefill=55.7 decode=44.1 tok/s out=520 gap p50/p95/max=28.1/393.7/422.3 ms ok
+[balance-d-sat]   s3-40k    40K prompt=39864 cached=39424 ttft=1.905s prefill=231.0 decode=44.8 tok/s out=444 gap p50/p95/max=61.3/101.0/527.9 ms ok
+[balance-d-sat]   s4-40k    40K prompt=39958 cached=39808 ttft=0.424s prefill=353.9 decode=51.5 tok/s out=500 gap p50/p95/max=61.3/107.0/436.5 ms ok
+[balance-d-sat]   x1-290k  290K prompt=289388 cached=289280 ttft=1.522s prefill=70.9 decode=53.0 tok/s out=437 gap p50/p95/max=61.3/66.8/381.4 ms ok
+[balance-d-sat]   x2-290k  290K prompt=289249 cached=289152 ttft=1.985s prefill=48.9 decode=28.0 tok/s out=493 gap p50/p95/max=61.8/393.7/527.8 ms ok
+[balance-d-sat]   x3-80k    80K prompt=79495 cached=79360 ttft=0.726s prefill=185.9 decode=32.0 tok/s out=520 gap p50/p95/max=61.7/381.3/528.0 ms ok
+[balance-d-sat]   x4-80k    80K prompt=79744 cached=79616 ttft=1.391s prefill=92.0 decode=57.3 tok/s out=462 gap p50/p95/max=61.3/70.6/381.2 ms ok
+[balance-d-sat]   x5-290k  290K prompt=289840 cached=289664 ttft=3.426s prefill=51.4 decode=34.0 tok/s out=437 gap p50/p95/max=61.7/389.6/528.1 ms ok
+[balance-d-sat] saturated_round2_all_9_together: 9/9 correct, 0 errors, wall 15.5s, aggregate 267.8 tok/s, preemptions 0, kv peak 0.9481, waiting peak 2.0, gpu mem peak [80111, 80133], load 773 MB in 0.134s, store 4 MB in 0.001s, fs read 0 MB, by source {"local_compute": 2286, "local_cache_hit": 1268352, "external_kv_transfer": 422144, "device": 1268352, "host": 422144}, foreign gen 1183
+[balance-d-sat]   s1-290k  290K prompt=290632 cached=290560 ttft=1.487s prefill=48.4 decode=54.8 tok/s out=476 gap p50/p95/max=61.5/68.6/336.9 ms ok
+[balance-d-sat]   s2-290k  290K prompt=290975 cached=290816 ttft=1.617s prefill=98.4 decode=47.5 tok/s out=468 gap p50/p95/max=61.5/110.6/336.9 ms ok
+[balance-d-sat]   s3-40k    40K prompt=40356 cached=40192 ttft=0.535s prefill=306.8 decode=52.9 tok/s out=437 gap p50/p95/max=61.5/67.8/440.8 ms ok
+[balance-d-sat]   s4-40k    40K prompt=40504 cached=40448 ttft=0.534s prefill=104.8 decode=49.8 tok/s out=480 gap p50/p95/max=61.5/132.8/440.7 ms ok
+[balance-d-sat]   x1-290k  290K prompt=289871 cached=289280 ttft=2.49s prefill=237.3 decode=52.1 tok/s out=414 gap p50/p95/max=61.5/65.3/336.9 ms ok
+[balance-d-sat]   x2-290k  290K prompt=289794 cached=289664 ttft=1.604s prefill=81.1 decode=50.1 tok/s out=520 gap p50/p95/max=61.3/110.7/337.0 ms ok
+[balance-d-sat]   x3-80k    80K prompt=80066 cached=80000 ttft=1.6s prefill=41.3 decode=47.5 tok/s out=468 gap p50/p95/max=61.5/110.5/337.0 ms ok
+[balance-d-sat]   x4-80k    80K prompt=80255 cached=79744 ttft=9.404s prefill=54.3 decode=79.4 tok/s out=455 gap p50/p95/max=34.4/61.2/305.2 ms ok
+[balance-d-sat]   x5-290k  290K prompt=290329 cached=289792 ttft=11.053s prefill=48.6 decode=99.3 tok/s out=444 gap p50/p95/max=33.7/45.2/64.9 ms ok
+[balance-d-sat] after_saturation_s1-290k_alone: 1/1 correct, 0 errors, wall 15.6s, aggregate 30.5 tok/s, preemptions 0, kv peak 0.246, waiting peak 0.0, gpu mem peak [80111, 80133], load 221 MB in 0.049s, store 17 MB in 0.003s, fs read 0 MB, by source {"local_compute": 18179, "local_cache_hit": 174464, "external_kv_transfer": 120448, "device": 174464, "host": 120448}, foreign gen 500
+[balance-d-sat]   s1-290k  290K prompt=291155 cached=290560 ttft=1.053s prefill=565.3 decode=32.6 tok/s out=474 gap p50/p95/max=28.0/370.1/445.3 ms ok
+[balance-d-sat] after_saturation_s2-290k_alone: 1/1 correct, 0 errors, wall 4.4s, aggregate 117.1 tok/s, preemptions 0, kv peak 0.2092, waiting peak 1.0, gpu mem peak [80111, 80133], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 169, "local_cache_hit": 291328, "device": 291328}, foreign gen 820
+[balance-d-sat]   s2-290k  290K prompt=291497 cached=291328 ttft=0.858s prefill=196.9 decode=145.3 tok/s out=513 gap p50/p95/max=27.4/28.8/34.0 ms ok
+[balance-d-sat] log errors: []; saved results/balance-d-peak-saturate.json
+QUEUE-D4-DONE

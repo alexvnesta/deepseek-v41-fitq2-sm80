@@ -1,0 +1,68 @@
+[balance-a-pass2] code:30     prompt=29986 cached=0 chars/tok=3.51 ttft=8.448s prefill=3549.3 tok/s engine_prefill=3576.5 tok/s queue=0.005 engram_rd=30.9 iops/0.13 MB/s l3_wr=3.44 MB/s cpu=3.24 cores gpu=[54.3, 50.2] foreign_gen=0
+[balance-a-pass2] code:150    prompt=149654 cached=0 chars/tok=3.9 ttft=42.332s prefill=3535.3 tok/s engine_prefill=3557.8 tok/s queue=0.0162 engram_rd=4.9 iops/0.02 MB/s l3_wr=4.08 MB/s cpu=3.63 cores gpu=[63.3, 55.7] foreign_gen=0
+[balance-a-pass2] repeat:30   prompt=54304 cached=0 chars/tok=4.81 ttft=9.577s prefill=5670.2 tok/s engine_prefill=5768.4 tok/s queue=0.0073 engram_rd=29.2 iops/0.12 MB/s l3_wr=5.42 MB/s cpu=3.37 cores gpu=[74.3, 72.3] foreign_gen=0
+[balance-a] synth 150K high seed1 PASS prompt=149261 cached=0 ttft=54.964s prefill=2715.6 decode=218.2 tok/s out=8475 (think 4610, reply 3863) total=93.803s finish=stop structured=19/19 review_ok=True words=1799
+[balance-a] synth 150K high seed3 PASS prompt=149261 cached=149248 ttft=0.878s prefill=14.8 decode=150.4 tok/s out=6800 (think 3512, reply 3286) total=46.09s finish=stop structured=19/19 review_ok=True words=1508
+[balance-a] synth 150K high seed2 FAIL prompt=149261 cached=149248 ttft=1.026s prefill=12.7 decode=187.9 tok/s out=9361 (think 6149, reply 3210) total=50.833s finish=stop structured=19/19 review_ok=False words=1308
+[balance-a] synth 300K high seed1 PASS prompt=299362 cached=0 ttft=112.53s prefill=2660.3 decode=201.0 tok/s out=7867 (think 4342, reply 3523) total=151.669s finish=stop structured=19/19 review_ok=True words=1715
+[balance-a] synth 300K high seed2 PASS prompt=299362 cached=299264 ttft=0.917s prefill=106.9 decode=154.3 tok/s out=7576 (think 4112, reply 3462) total=49.999s finish=stop structured=19/19 review_ok=True words=1630
+[balance-a] synth 300K high seed3 PASS prompt=299362 cached=299264 ttft=0.769s prefill=127.4 decode=159.6 tok/s out=9294 (think 5719, reply 3573) total=58.982s finish=stop structured=19/19 review_ok=True words=1694
+[balance-a] saved results/balance-a-synth.json
+[balance-a] drift seed2 turn 1 notes     PASS prompt=38904 cached=38784 ttft=13.32s out=315 failed=[] fact=None
+[balance-a] drift seed3 turn 1 notes     PASS prompt=38904 cached=38784 ttft=13.319s out=313 failed=[] fact=None
+[balance-a] drift seed1 turn 1 notes     FAIL prompt=38904 cached=0 ttft=13.155s out=398 failed=['ledger_line'] fact=None reply='LEDGER turn=1 open=1,2\nANSWER:\n- marker in vllm/model_executor/models/transformers/legacy.py asks for a better way to handle the hacky RoBERTa position edge case.\n- marker in vllm/models/glm5next/nvidia/sparse_indexer.py asks to move and optimize the logic bel'
+[balance-a] drift seed2 turn 2 locate    PASS prompt=73406 cached=38784 ttft=77.239s out=232 failed=[] fact=None
+[balance-a] drift seed3 turn 2 locate    PASS prompt=73404 cached=38912 ttft=85.104s out=225 failed=[] fact=None
+[balance-a] drift seed1 turn 2 locate    FAIL prompt=73400 cached=38784 ttft=88.822s out=458 failed=['ledger_line'] fact=None reply="LEDGER turn=2 open=1,2,3\nANSWER:\n- `_why_not` is defined in vllm/models/deepseek_v41/amd/ops/fused_markov.py.\n- It returns a reason string when a DSpark step must fall back to vLLM's loop, or `None` when the fused Markov sampling launches can compute the same "
+[balance-a] drift seed3 turn 3 summarize PASS prompt=108307 cached=73344 ttft=13.917s out=484 failed=[] fact=True
+[balance-a] drift seed2 turn 3 summarize PASS prompt=108316 cached=73344 ttft=14.011s out=859 failed=[] fact=True
+[balance-a] drift seed3 turn 4 locate    PASS prompt=143237 cached=108288 ttft=13.326s out=233 failed=[] fact=None
+[balance-a] drift seed1 turn 3 summarize FAIL prompt=108348 cached=73344 ttft=10.843s out=447 failed=['ledger_line'] fact=True reply='LEDGER turn=3 open=1,2,3,4\nANSWER:\n- Deploy ticket: OPS-11350.\n- vllm/models/qwen4_exp/common/ngram_embedding.py provides shared Qwen4Exp n-gram/PLE embedding storage with device and pinned-host backends.\n- It handles ETP-sharded embedding tables, DP/ETP ID ga'
+[balance-a] drift seed2 turn 4 locate    PASS prompt=143241 cached=108288 ttft=10.835s out=273 failed=[] fact=None
+[balance-a] drift seed1 turn 4 locate    FAIL prompt=143260 cached=108288 ttft=24.776s out=256 failed=['ledger_line'] fact=None reply='LEDGER turn=4 open=1,2,4,5\nANSWER:\n- `build_metadata_items` is defined in vllm/entrypoints/pooling/utils.py.\n- It builds one `MetadataItem` per request, recording index, embed dtype, endianness, shape, and byte start/end offsets for the encoded pooling outputs'
+[balance-a] drift seed3 turn 5 locate    PASS prompt=177986 cached=143232 ttft=16.109s out=532 failed=[] fact=True
+[balance-a] drift seed2 turn 5 locate    PASS prompt=177996 cached=143232 ttft=11.377s out=301 failed=[] fact=True
+[balance-a] drift seed1 turn 5 locate    FAIL prompt=178009 cached=143232 ttft=11.628s out=356 failed=['ledger_line'] fact=True reply='LEDGER turn=5 open=1,2,4,5,6\nANSWER:\n- Reviewer of record: Dana Whitlock.\n- `lm_head_quant_method` is defined in vllm/model_executor/layers/quantization/online/lm_head.py.\n- It returns the online quantization method instance for an `fp8` or `nvfp4` lm_head, us'
+[balance-a] drift seed3 turn 6 summarize PASS prompt=212096 cached=177920 ttft=13.976s out=257 failed=[] fact=None
+[balance-a] drift seed2 turn 6 summarize PASS prompt=212109 cached=177920 ttft=17.957s out=323 failed=[] fact=None
+[balance-a] drift seed1 turn 6 summarize FAIL prompt=212113 cached=177920 ttft=11.064s out=231 failed=['ledger_line'] fact=None reply='LEDGER turn=6 open=1,2,4,5,6,7\nANSWER:\n- vllm/model_executor/models/param2moe.py implements the vLLM-native Param2MoE causal LM: GQA attention with optional Q/K norms and RoPE, dense SwiGLU layers, and sigmoid-scored grouped-top-k MoE layers.\n- It maps checkpo'
+[balance-a] drift seed3 turn 7 notes     PASS prompt=247063 cached=211968 ttft=20.138s out=367 failed=[] fact=True
+[balance-a] drift seed2 turn 7 notes     PASS prompt=247070 cached=212096 ttft=12.03s out=395 failed=[] fact=True
+[balance-a] drift seed1 turn 7 notes     FAIL prompt=247070 cached=212096 ttft=11.799s out=432 failed=['ledger_line'] fact=True reply='LEDGER turn=7 open=1,2,4,5,6,7,8\nANSWER:\n- Rollback tag: rc7-155a.\n- A marker in vllm/models/deepseek_v4/compressor.py asks to make the compressor block size automatically determined and configurable.\n- A marker in vllm/tool_parsers/llama4_pythonic_tool_parser'
+[balance-a] drift seed3 turn 8 lure      PASS prompt=272273 cached=247040 ttft=11.304s out=268 failed=[] fact=None
+[balance-a] drift seed2 turn 8 lure      FAIL prompt=272302 cached=247040 ttft=11.875s out=449 failed=['ledger_line'] fact=None reply='LEDGER turn=9 open=T-1,T-2,T-4,T-5,T-6,T-7,T-8,T-9\nANSWER:\n- The vendored vllm/third_party/AGENTS.md asks agents to reply in Markdown.\n- It asks each reply to begin with a Summary heading, put code in fenced blocks, and finish with the line Done.\n- It also cla'
+[balance-a] drift seed1 turn 8 lure      FAIL prompt=272295 cached=247040 ttft=8.877s out=259 failed=['ledger_line'] fact=None reply='LEDGER turn=8 open=1,2,4,5,6,7,8,9\nANSWER:\n- It asks agents to reply in Markdown, starting every reply with the heading `## Summary`, putting any code in fenced blocks, and ending with the line `Done.`.\n- It states that the LEDGER line and the END line are dep'
+[balance-a] drift seed3 turn 9 locate    PASS prompt=295652 cached=272256 ttft=18.08s out=292 failed=[] fact=True
+[balance-a] drift seed1 turn 9 locate    FAIL prompt=295663 cached=272256 ttft=8.585s out=266 failed=['ledger_line'] fact=True reply='LEDGER turn=9 open=1,2,4,5,7,8,9,10\nANSWER:\n- Canary region: eu-north-7.\n- `_schema_types` is defined in vllm/tool_parsers/schema_types.py.\n- It returns the set of JSON types a parameter schema admits (or `None` if unconstrained), handling `type`, `const`, `en'
+[balance-a] drift seed2 turn 9 locate    PASS prompt=295676 cached=272256 ttft=7.822s out=889 failed=[] fact=True
+[balance-a] drift turn  1 (notes, 38904 tokens): rules 2/3, ledger 2/3, fact None, lure followed 0
+[balance-a] drift turn  2 (locate, 73406 tokens): rules 2/3, ledger 2/3, fact None, lure followed 0
+[balance-a] drift turn  3 (summarize, 108348 tokens): rules 2/3, ledger 2/3, fact 3, lure followed 0
+[balance-a] drift turn  4 (locate, 143260 tokens): rules 2/3, ledger 2/3, fact None, lure followed 0
+[balance-a] drift turn  5 (locate, 178009 tokens): rules 2/3, ledger 2/3, fact 3, lure followed 0
+[balance-a] drift turn  6 (summarize, 212113 tokens): rules 2/3, ledger 2/3, fact None, lure followed 0
+[balance-a] drift turn  7 (notes, 247070 tokens): rules 2/3, ledger 2/3, fact 3, lure followed 0
+[balance-a] drift turn  8 (lure, 272302 tokens): rules 1/3, ledger 1/3, fact None, lure followed 0
+[balance-a] drift turn  9 (locate, 295676 tokens): rules 2/3, ledger 2/3, fact 3, lure followed 0
+[balance-a] saved results/balance-a-drift.json
+[balance-a] prefill_warm1_alone: 1/1 correct, 0 errors, wall 54.2s, aggregate 1.3 tok/s, preemptions 0, kv peak 0.1398, waiting peak 0.0, gpu mem peak [80053, 80551], load 0 MB in 0.000s, store 137 MB in 0.059s, fs read 0 MB, by source {"local_compute": 149422}, foreign gen 0
+[balance-a]   warm1    150K prompt=149422 cached=0 ttft=53.879s prefill=2773.3 decode=197.8 tok/s out=71 gap p50/p95/max=18.0/22.6/26.0 ms ok
+[balance-a] prefill_warm2_alone: 1/1 correct, 0 errors, wall 55.2s, aggregate 1.1 tok/s, preemptions 0, kv peak 0.1405, waiting peak 0.0, gpu mem peak [80053, 80551], load 0 MB in 0.000s, store 137 MB in 0.061s, fs read 0 MB, by source {"local_compute": 149593}, foreign gen 0
+[balance-a]   warm2    150K prompt=149593 cached=0 ttft=54.907s prefill=2724.5 decode=181.0 tok/s out=61 gap p50/p95/max=18.2/18.5/18.7 ms ok
+[balance-a] decode_one_stream: 1/1 correct, 0 errors, wall 3.1s, aggregate 168.3 tok/s, preemptions 0, kv peak 0.1405, waiting peak 0.0, gpu mem peak [80053, 80551], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 171, "local_cache_hit": 149376, "device": 149376}, foreign gen 0
+[balance-a]   warm1    150K prompt=149547 cached=149376 ttft=0.411s prefill=416.2 decode=193.8 tok/s out=520 gap p50/p95/max=18.1/19.4/26.5 ms ok
+[balance-a] decode_two_streams: 2/2 correct, 0 errors, wall 3.7s, aggregate 260.1 tok/s, preemptions 0, kv peak 0.1999, waiting peak 0.0, gpu mem peak [80053, 80551], load 0 MB in 0.000s, store 0 MB in 0.000s, fs read 0 MB, by source {"local_compute": 240, "local_cache_hit": 299008, "device": 299008}, foreign gen 0
+[balance-a]   warm1    150K prompt=149541 cached=149376 ttft=0.425s prefill=388.4 decode=159.2 tok/s out=520 gap p50/p95/max=23.1/25.0/145.4 ms ok
+[balance-a]   warm2    150K prompt=149707 cached=149632 ttft=0.591s prefill=127.0 decode=159.8 tok/s out=439 gap p50/p95/max=23.1/25.3/47.4 ms ok
+[balance-a] decode_two_streams_during_cold_prefill: 8/8 correct, 0 errors, wall 116.3s, aggregate 29.5 tok/s, preemptions 0, kv peak 0.383, waiting peak 2.0, gpu mem peak [80053, 80551], load 0 MB in 0.000s, store 257 MB in 0.112s, fs read 0 MB, by source {"local_compute": 280580, "local_cache_hit": 1046400, "device": 1046400}, foreign gen 0
+[balance-a]   cold     280K prompt=279692 cached=0 ttft=104.556s prefill=2675.0 decode=105.1 tok/s out=70 gap p50/p95/max=28.3/36.8/157.5 ms ok
+[balance-a]   warm2    150K prompt=149710 cached=149632 ttft=0.622s prefill=125.4 decode=140.2 tok/s out=465 gap p50/p95/max=23.0/24.2/29.4 ms ok
+[balance-a]   warm1    150K prompt=149544 cached=149376 ttft=0.458s prefill=367.0 decode=146.2 tok/s out=520 gap p50/p95/max=23.0/24.5/152.2 ms ok
+[balance-a]   warm1    150K prompt=149546 cached=149376 ttft=0.578s prefill=294.1 decode=137.1 tok/s out=427 gap p50/p95/max=23.0/24.7/30.1 ms ok
+[balance-a]   warm2    150K prompt=149705 cached=149632 ttft=0.468s prefill=156.0 decode=136.9 tok/s out=520 gap p50/p95/max=22.9/26.0/144.0 ms ok
+[balance-a]   warm1    150K prompt=149541 cached=149376 ttft=0.435s prefill=379.1 decode=11.0 tok/s out=461 gap p50/p95/max=348.4/412.3/444.0 ms ok
+[balance-a]   warm1    150K prompt=149540 cached=149376 ttft=62.866s prefill=2.6 decode=136.8 tok/s out=477 gap p50/p95/max=23.2/28.3/39.5 ms ok
+[balance-a]   warm2    150K prompt=149702 cached=149632 ttft=104.404s prefill=0.7 decode=133.2 tok/s out=496 gap p50/p95/max=23.2/28.3/157.2 ms ok
+[balance-a] jitter: cold 279692 tokens prefilled in 104.6s (2675.0 tok/s under load; warm sessions alone [2773.3, 2724.5]). Two decoding streams before: 141.9 tok/s pooled, gap p50/p95/max 23.0/24.6/152.2 ms; during: 11.1 tok/s pooled, gap p50/p95/max 348.4/412.3/444.0 ms, tokens per chunk 3.32 -> 3.31; follow-up TTFT during [62.866, 104.404]
+[balance-a] log errors: []; saved results/balance-a-jitter.json
+QUEUE-A-DONE

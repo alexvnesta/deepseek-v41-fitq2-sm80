@@ -1,0 +1,4 @@
+[balance-a-low] synth 300K low  seed1 FAIL prompt=299362 cached=0 ttft=105.33s prefill=2842.1 decode=24.0 tok/s out=6894 (think 3590, reply 3302) total=392.936s finish=stop structured=18/19 review_ok=True words=1595
+[balance-a-low] synth 300K low  seed3 PASS prompt=299362 cached=299264 ttft=0.685s prefill=143.1 decode=163.4 tok/s out=7574 (think 3750, reply 3822) total=47.04s finish=stop structured=19/19 review_ok=True words=1688
+[balance-a-low] synth 300K low  seed2 PASS prompt=299362 cached=299264 ttft=0.896s prefill=109.4 decode=158.2 tok/s out=7459 (think 3906, reply 3551) total=48.029s finish=stop structured=19/19 review_ok=True words=1820
+[balance-a-low] saved results/balance-a-synth-low.json
