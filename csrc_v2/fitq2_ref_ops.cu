@@ -880,6 +880,10 @@ int* knobs_v2() {
 bool fast2_supported(const CallV2&) { return false; }
 void run_fast2(const CallV2&, cudaStream_t) {}
 int64_t fast2_kernel_info(bool, bool, int, int) { return 0; }
+bool linear_fast2_supported(const LinearCallV2&) { return false; }
+int linear_fast2_split_k(const LinearCallV2&) { return 1; }
+void run_linear_fast2_prep(const LinearCallV2&, cudaStream_t) {}
+void run_linear_fast2_gemm(const LinearCallV2&, cudaStream_t) {}
 #endif
 
 }  // namespace fitq2
@@ -978,7 +982,68 @@ void fitq2_linear_a8(const at::Tensor& x, const at::Tensor& streams, const at::T
   at::Tensor xs = at::empty({M, nb_k}, opts_f32);
   at::Tensor xsum = at::empty({M, nb_k}, opts_i32);
 
-  // 1. Input sign + FWHT + block-b_a8 A8 quantization
+  // Fast SM80 Tensor-Core path (all 15 packed fq0p5..fq6 codes + plain8; bypassable via kKnobForceGeneral).
+  fitq2::LinearCallV2 lc{};
+  lc.x = x.data_ptr();
+  lc.streams = streams.data_ptr();
+  lc.s_row = s_row.data_ptr<float>();
+  lc.sign_in = sign_in_ptr;
+  lc.out_signs = out_signs_ptr;
+  lc.xq = xq.data_ptr<int8_t>();
+  lc.xs = xs.data_ptr<float>();
+  lc.xsum = xsum.data_ptr<int>();
+  lc.partials = nullptr;
+  lc.out = out.data_ptr();
+  lc.code_id = static_cast<int>(code_id);
+  lc.M = static_cast<int>(M);
+  lc.N = static_cast<int>(N);
+  lc.K = static_cast<int>(K);
+  lc.rot_in = static_cast<int>(rot_in);
+  lc.rot_out = static_cast<int>(rot_out);
+  lc.b_a8 = b_a8;
+  lc.split_k = 1;
+  lc.sms = device_sms_v2(x.get_device());
+  lc.unit = static_cast<float>(unit);
+  lc.centre = static_cast<float>(centre);
+  lc.x_bf16 = (x.scalar_type() == at::kBFloat16);
+  lc.out_bf16 = (out.scalar_type() == at::kBFloat16);
+
+  const bool use_fast = (!force_general_v2()) && fitq2::linear_fast2_supported(lc);
+  if (use_fast) {
+    if (rot_in <= 128) {
+      fitq2::run_linear_fast2_prep(lc, st);
+    } else {
+      const int chunk = std::max(static_cast<int>(rot_in), b_a8);
+      const size_t qsmem = static_cast<size_t>(chunk) * sizeof(float);
+      const dim3 qgrid(static_cast<unsigned>(M), static_cast<unsigned>(K / chunk));
+      const int qthr = chunk_threads(chunk);
+      if (lc.x_bf16) {
+        ensure_smem(quant_rot_in_a8_kernel<__nv_bfloat16>, qsmem);
+        quant_rot_in_a8_kernel<__nv_bfloat16><<<qgrid, qthr, qsmem, st>>>(
+            reinterpret_cast<const __nv_bfloat16*>(x.data_ptr()), static_cast<int>(K), sign_in_ptr,
+            static_cast<int>(rot_in), b_a8, chunk, xq.data_ptr<int8_t>(), xs.data_ptr<float>(), xsum.data_ptr<int>());
+      } else {
+        ensure_smem(quant_rot_in_a8_kernel<float>, qsmem);
+        quant_rot_in_a8_kernel<float><<<qgrid, qthr, qsmem, st>>>(
+            x.data_ptr<float>(), static_cast<int>(K), sign_in_ptr, static_cast<int>(rot_in), b_a8, chunk,
+            xq.data_ptr<int8_t>(), xs.data_ptr<float>(), xsum.data_ptr<int>());
+      }
+    }
+    const int split_k = fitq2::linear_fast2_split_k(lc);
+    at::Tensor partials;
+    if (split_k > 1) {
+      partials = at::empty({split_k, M, N}, opts_f32);
+      lc.partials = partials.data_ptr<float>();
+    }
+    lc.split_k = split_k;
+    fitq2::run_linear_fast2_gemm(lc, st);
+    fitq2::knobs_v2()[fitq2::kKnobLastPath] = 1;
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+    return;
+  }
+  fitq2::knobs_v2()[fitq2::kKnobLastPath] = 2;
+
+  // 1. Input sign + FWHT + block-b_a8 A8 quantization (scalar general fallback)
   const int chunk = std::max(static_cast<int>(rot_in), b_a8);
   const size_t qsmem = static_cast<size_t>(chunk) * sizeof(float);
   const dim3 qgrid(static_cast<unsigned>(M), static_cast<unsigned>(K / chunk));

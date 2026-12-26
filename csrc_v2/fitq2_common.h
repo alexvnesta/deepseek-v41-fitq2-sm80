@@ -171,4 +171,31 @@ bool fast2_supported(const CallV2& c);
 void run_fast2(const CallV2& c, cudaStream_t st);
 int64_t fast2_kernel_info(bool gu, bool decode, int ctas, int what);
 
+// Fast linear path (implemented in csrc_v2/fitq2_linear_fast.cu).
+struct LinearCallV2 {
+  const void* x;        // bf16 or fp32 [M, K]
+  const void* streams;  // packed u32 [K/16, N/16, W] or plain8 u8 [N, K]
+  const float* s_row;   // fp32 [N]
+  const uint32_t* sign_in;
+  const uint32_t* out_signs;
+  int8_t* xq;           // [M, K]
+  float* xs;            // [M, K/128]
+  int* xsum;            // [M, K/128]
+  float* partials;      // optional FP32 [split_k, M, N] when split_k > 1
+  void* out;            // bf16 or fp32 [M, N]
+  int code_id;
+  int M, N, K;
+  int rot_in, rot_out;
+  int b_a8;
+  int split_k;
+  int sms;
+  float unit, centre;
+  bool x_bf16, out_bf16;
+};
+
+bool linear_fast2_supported(const LinearCallV2& c);
+int linear_fast2_split_k(const LinearCallV2& c);
+void run_linear_fast2_prep(const LinearCallV2& c, cudaStream_t st);
+void run_linear_fast2_gemm(const LinearCallV2& c, cudaStream_t st);
+
 }  // namespace fitq2

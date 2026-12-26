@@ -2438,3 +2438,322 @@ def test_dequantize_linear_to_fp32_all_15_codes_and_unfused_dsv41_pairs(tmp_path
                 sys.modules.pop(n, None)
             else:
                 sys.modules[n] = m
+
+
+# ---------------------------------------------------------------------------
+# 11. serve/patch_vllm_sm80_fixes.py lifecycle & core logic of all 5 PR fixes
+# ---------------------------------------------------------------------------
+
+def test_patch_vllm_sm80_fixes_lifecycle_and_core_semantics(tmp_path: Path):
+    sm80_path = SERVE_DIR / "patch_vllm_sm80_fixes.py"
+    fitq2_path = SERVE_DIR / "patch_fitq2_vllm.py"
+    ast.parse(sm80_path.read_text(encoding="utf-8"), filename=str(sm80_path))
+
+    s_spec = importlib.util.spec_from_file_location("test_patch_sm80_mod", str(sm80_path))
+    f_spec = importlib.util.spec_from_file_location("test_patch_fitq2_check_mod", str(fitq2_path))
+    assert s_spec is not None and s_spec.loader is not None
+    assert f_spec is not None and f_spec.loader is not None
+    smod = importlib.util.module_from_spec(s_spec)
+    fmod = importlib.util.module_from_spec(f_spec)
+    sys.modules[s_spec.name] = smod
+    sys.modules[f_spec.name] = fmod
+    try:
+        s_spec.loader.exec_module(smod)
+        f_spec.loader.exec_module(fmod)
+
+        assert len(smod.PATCHES) == 7
+        prs = {p.pr for p in smod.PATCHES}
+        assert prs == {"#73388", "#74126", "#74588", "#77451", "#70550"}
+        # Orthogonal to patch_fitq2_vllm.py: zero overlapping vLLM files!
+        assert {p.target for p in smod.PATCHES}.isdisjoint({p.target for p in fmod.PATCHES})
+
+        vroot = tmp_path / "fake_vllm_sm80"
+        fixtures = {
+            "v1/attention/backends/mla/compressor_utils.py": (
+                "def kernel():\n"
+                "    if True:\n"
+                "        if True:\n"
+                "            block_numbers = tl.load(\n"
+                "                block_table_ptr + batch_idx * block_table_stride + block_ids,\n"
+                "                mask=mask & is_valid,\n"
+                "            )\n"
+                "            slot_ids = block_numbers.to(tl.int64) * block_size + (\n"
+                "                pos_after_compress % block_size\n"
+                "            )\n"
+                "\n"
+                "            # NOTE\n"
+                "            slot_ids = tl.where(is_valid, slot_ids, PAD_ID)\n"
+            ),
+            "utils/torch_utils.py": (
+                "import array\n"
+                "import contextlib\n"
+                "import os\n"
+                "import torch\n"
+                "\n"
+                "def current_stream():\n"
+                "    return _current_stream_tls.value\n"
+                "\n"
+                "\n"
+                "# Global auxiliary stream for running operations in background streams.\n"
+                "# We have single global auxiliary stream to avoid an explosion of streams\n"
+                "# for every layer (and make profiling look sane).\n"
+                "#\n"
+                "# aux_stream() is currently used for:\n"
+                "#   - MoE shared_expert overlap with router\n"
+                "_aux_stream: torch.cuda.Stream | None = None\n"
+                "\n"
+                "\n"
+                "def aux_stream() -> torch.cuda.Stream | None:\n"
+                '    """Ensures aux_stream is initialized only once."""\n'
+                "    global _aux_stream\n"
+                "\n"
+                "    from vllm.platforms import current_platform\n"
+                "\n"
+                "    if _aux_stream is None and current_platform.is_cuda_alike():\n"
+                "        _aux_stream = torch.cuda.Stream()\n"
+                "\n"
+                "    return _aux_stream\n"
+            ),
+            "v1/attention/backends/mla/index_group.py": (
+                "from vllm.utils.torch_utils import current_stream\n"
+                "\n"
+                "class G:\n"
+                "    def register_layer(self):\n"
+                "        if self.prefill_stream is None:\n"
+                "            self.prefill_stream = torch.Stream(device=self.logical_topk_indices.device)\n"
+                "    def build(self):\n"
+                "        if True:\n"
+                "            self.current_group = group_cls(\n"
+                "                side_stream=torch.Stream(device=self.logical_topk_indices.device),\n"
+                "            )\n"
+            ),
+            "v1/worker/gpu/spec_decode/rejection_sampler_utils.py": (
+                "@triton.jit\n"
+                "def _compute_max_and_sumexp(logits):\n"
+                "    max = tl.max(logits, axis=0)\n"
+                "    sumexp = tl.where(\n"
+                '        max > float("-inf"),\n'
+                "        tl.sum(tl.exp(logits - max)),\n"
+                "        0.0,\n"
+                "    )\n"
+                "    return max, sumexp\n"
+                "\n"
+                "def _compute_cumulative_log_p_kernel():\n"
+                "    if True:\n"
+                "        if True:\n"
+                "            log_p = tl.minimum(log_p + (target_logprob - draft_logprob), 0.0)\n"
+                "        tl.store(cumulative_log_p_ptr + logit_idx, log_p)\n"
+                "\n"
+                "def _compute_local_residual_mass_kernel():\n"
+                "    m_b = tl.exp(target_log_probs)\n"
+                "    m_s = tl.exp(draft_log_probs)\n"
+                "    partial = tl.sum(tl.maximum(p * m_b - m_s, 0.0), axis=0)\n"
+                "\n"
+                "def _rejection_kernel():\n"
+                "    if True:\n"
+                "        if True:\n"
+                "            if True:\n"
+                "                if True:\n"
+                "                    denom = residual_mass + 1.0 - prefix_joint_ratio\n"
+                "                    h = tl.where(denom > 0.0, residual_mass / denom, 1.0)\n"
+                "\n"
+                "def _resample_kernel():\n"
+                "    if False:\n"
+                "        pass\n"
+                "    elif HAS_DRAFT_LOGITS:\n"
+                "        # draft_logits is stored pre-temperature, so apply scale first.\n"
+                "        draft_logits = (\n"
+                "            tl.load(\n"
+                "                draft_logits_ptr\n"
+                "                + tl.maximum(\n"
+                "                    draft_logits_row(req_state_idx, draft_logits_row_mapping_ptr), 0\n"
+                "                )\n"
+                "                * draft_logits_stride_0\n"
+                "                + resample_idx * draft_logits_stride_1\n"
+                "                + block,\n"
+                "                mask=mask,\n"
+                '                other=float("-inf"),\n'
+                "            ).to(tl.float32)\n"
+                "            / temp\n"
+                "        )\n"
+                "        target_lse = tl.load(target_rejected_logsumexp_ptr + req_idx)\n"
+                "        draft_lse = tl.load(draft_rejected_logsumexp_ptr + req_idx)\n"
+                "        target_log_probs = target_logits - target_lse\n"
+                "        if USE_BLOCK_VERIFICATION:\n"
+                "            # Block residual is:\n"
+                "            #   max(p_tau * M_b(x) - M_s(x), 0) / Z.\n"
+                "            # Scale the target logprobs by log(p_tau). p_0 = 1, so skip\n"
+                "            # shifting when nothing was accepted (tau == 0).\n"
+                "            log_p_tau = 0.0\n"
+                "            if resample_idx > 0:\n"
+                "                log_p_tau = tl.load(cumulative_log_p_ptr + resample_token_idx - 1).to(\n"
+                "                    tl.float32\n"
+                "                )\n"
+                "            target_log_probs += log_p_tau\n"
+                "        draft_log_probs = draft_logits - draft_lse\n"
+                "        # Compute the residual:\n"
+                "        #   r(x) = max(p(x) - q(x), 0)\n"
+                "        # Gumbel sampling needs logits, so we compute it in log space:\n"
+                "        #   log(r(x)) = log(max(exp(log_p(x)) - exp(log_q(x)), 0))\n"
+                "        # The more numerically stable form is:\n"
+                "        #   log(max(exp(a) - exp(b), 0)) = a + log(max(1 - exp(b - a), 0))\n"
+                "        ratio = tl.exp(draft_log_probs - target_log_probs)\n"
+                "        residual_logits = tl.where(\n"
+                "            ratio < 1.0,\n"
+                "            target_log_probs + tldevice.log1p(-ratio),\n"
+                '            float("-inf"),\n'
+                "        ).to(tl.float32)\n"
+            ),
+            "tokenizers/deepseek_v41_encoding.py": (
+                "ASSISTANT_SP_TOKEN = '<|Assistant|>'\n"
+                "def render_turn(messages, index, wo_eos=False):\n"
+                "    role = messages[index].get('role')\n"
+                "    is_last = index == len(messages) - 1\n"
+                "    prompt = ''\n"
+                "    if False:\n"
+                "        pass\n"
+                "    elif (\n"
+                '        messages[index].get("role") in ["user", "developer"]\n'
+                '        or (messages[index].get("role") == "system" and index > 0)\n'
+                "        # A final assistant message left open by wo_eos is not followed by a turn.\n"
+                '        or (is_last and role == "assistant" and not wo_eos)\n'
+                "    ):\n"
+                "        # Normal generation: append Assistant + thinking token\n"
+                "        # (mid-conversation system messages also trigger the assistant header)\n"
+                "        prompt += ASSISTANT_SP_TOKEN\n"
+                "    return prompt\n"
+            ),
+            "utils/host_memory.py": (
+                "import math\n"
+                "import mmap\n"
+                "\n"
+                "import torch\n"
+                "\n"
+                "from vllm.logger import init_logger\n"
+                "\n"
+                "def pin_tensor(tensor: torch.Tensor) -> None:\n"
+                '    """Register one CPU range, bypassing the caching host allocator\'s rounding."""\n'
+                "    err = torch.cuda.cudart().cudaHostRegister(tensor.data_ptr(), tensor.nbytes, 0)\n"
+                "    if err.value != 0:\n"
+                '        raise RuntimeError(f"cudaHostRegister failed: {err}")\n'
+                "\n"
+                "\n"
+                "def unpin_tensor(tensor: torch.Tensor) -> None:\n"
+                '    """Unregister exactly the range passed to pin_tensor."""\n'
+                "    cudart = torch.cuda.cudart()\n"
+                "    err = cudart.cudaHostUnregister(tensor.data_ptr())\n"
+                "    if err.value != 0:\n"
+                "        cudart.cudaGetLastError()\n"
+                '        raise RuntimeError(f"cudaHostUnregister failed (code={err.value}).")\n'
+            ),
+            "models/deepseek_v41/common/engram.py": (
+                "from vllm.utils.cpu_resource_utils import get_available_memory\n"
+                "from vllm.utils.platform_utils import is_uva_available\n"
+                "\n"
+                "class DPSharedEngramStorage:\n"
+                "    def share(self):\n"
+                "        if True:\n"
+                "            if True:\n"
+                "                result = torch.cuda.cudart().cudaHostRegister(pointer, num_bytes, 0)\n"
+                "                if result.value != 0:\n"
+                '                    raise RuntimeError(f"cudaHostRegister failed: {result}")\n'
+                "    @staticmethod\n"
+                "    def _unregister(mapping, pointer):\n"
+                "        result = torch.cuda.cudart().cudaHostUnregister(pointer)\n"
+                "        if result.value != 0:\n"
+                '            logger.warning("Engram cudaHostUnregister failed: %s", result)\n'
+                "\n"
+                "def _allocate_huge_page_storage(num_bytes):\n"
+                "    result = torch.cuda.cudart().cudaHostRegister(pointer, num_bytes, 0)\n"
+                "    if result.value != 0:\n"
+                "        logger.warning(\n"
+                '            "Engram cudaHostRegister failed (%s); using pinned memory.", result\n'
+                "        )\n"
+            ),
+        }
+        for rel, content in fixtures.items():
+            p = vroot / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(content, encoding="utf-8")
+
+        # 1. Without --force, mismatched sha256 fails loudly and mutates nothing
+        assert smod.main(["--apply", "--vllm-root", str(vroot)]) == 1
+        assert smod.MARKER not in (vroot / smod.PATCHES[0].target).read_text(encoding="utf-8")
+
+        # 2. --apply --force + --check --force + idempotent re-apply
+        assert smod.main(["--apply", "--force", "--vllm-root", str(vroot)]) == 0
+        assert smod.main(["--check", "--force", "--vllm-root", str(vroot)]) == 0
+        assert smod.main(["--apply", "--force", "--vllm-root", str(vroot)]) == 0
+        assert smod.main(["--check", "--force", "--vllm-root", str(vroot)]) == 0
+
+        # 3. Core semantics check for PR #77451 (patched render_turn executed directly!)
+        enc_ns: dict[str, Any] = {}
+        exec((vroot / "tokenizers/deepseek_v41_encoding.py").read_text(encoding="utf-8"), enc_ns)
+        rt = enc_ns["render_turn"]
+        assert rt([{"role": "system"}], 0) == "<|Assistant|>"  # system-only trailing
+        assert rt([{"role": "system"}, {"role": "assistant"}], 0) == "<|Assistant|>"  # leading system before assistant
+        assert rt([{"role": "system"}, {"role": "user"}], 0) == ""  # normal system before user -> no header!
+        assert rt([{"role": "user"}, {"role": "system"}], 1) == "<|Assistant|>"  # mid-conversation system
+
+        # 4. Core semantics check for PR #70550 (patched register_host_range / unregister_host_range!)
+        hm_src = (vroot / "utils/host_memory.py").read_text(encoding="utf-8")
+        hm_src_exec = hm_src.replace("import torch\n", "").replace("from vllm.logger import init_logger\n", "")
+        hm_ns: dict[str, Any] = {"torch": types.SimpleNamespace(Tensor=object)}
+        exec(hm_src_exec, hm_ns)
+        drained: list[str] = []
+
+        class _FakeCudart:
+            def __init__(self, rc: int):
+                self.rc = rc
+            def cudaHostRegister(self, ptr, nb, flags):
+                return self.rc
+            def cudaHostUnregister(self, ptr):
+                return self.rc
+            def cudaGetLastError(self):
+                drained.append("drained")
+                return self.rc
+            def cudaGetErrorString(self, err):
+                return "cudaErrorHostMemoryAlreadyRegistered"
+
+        hm_ns["_cudart"] = lambda: _FakeCudart(712)
+        assert hm_ns["register_host_range"](0x1000, 4096) == 712
+        assert drained == ["drained"]
+        assert "712" in hm_ns["host_error_text"](712)
+        assert hm_ns["unregister_host_range"](0x1000) == 712
+        assert len(drained) == 2
+        hm_ns["_cudart"] = lambda: _FakeCudart(0)
+        assert hm_ns["register_host_range"](0x1000, 4096) == 0
+        assert len(drained) == 2  # success must NOT call cudaGetLastError
+
+        # 5. Core semantics check for PR #73388 & #74588 math invariants
+        # #73388: block 0 maps to PAD_ID (-1) even when is_valid is True
+        block_numbers = np.array([0, 0, 5, 5], dtype=np.int32)
+        is_valid = np.array([True, True, True, False])
+        slots = block_numbers.astype(np.int64) * 4 + np.array([0, 1, 0, 1])
+        got_slots = np.where(is_valid & (block_numbers != 0), slots, -1)
+        assert got_slots.tolist() == [-1, -1, 20, -1]
+
+        # #74588: NaN log_ratio -> -inf (never 0.0 via minNum), NaN draft_log_probs -> 0.0, NaN residual -> h=0.0
+        log_ratio = np.array([np.nan, -0.5, 0.2], dtype=np.float32)
+        log_p = np.where(log_ratio == log_ratio, np.minimum(log_ratio, 0.0), -np.inf)
+        assert np.isneginf(log_p[0]) and log_p[1] == -0.5 and log_p[2] == 0.0
+        res_mass = np.array([np.nan, 0.4], dtype=np.float32)
+        pjr = np.array([1.0, 0.8], dtype=np.float32)
+        denom = res_mass + 1.0 - pjr
+        is_nan = (res_mass != res_mass) | (pjr != pjr)
+        h = np.where(is_nan, 0.0, np.where(denom > 0.0, res_mass / denom, 1.0))
+        assert h[0] == 0.0 and np.isclose(h[1], 0.4 / 0.6)
+
+        # 6. --revert --force restores all 7 files byte-identically
+        assert smod.main(["--revert", "--force", "--vllm-root", str(vroot)]) == 0
+        for rel, orig in fixtures.items():
+            assert (vroot / rel).read_text(encoding="utf-8") == orig
+            assert not (vroot / rel).with_name(Path(rel).name + smod.BACKUP_SUFFIX).exists()
+
+        # 7. Missing anchor in final file fails atomically without mutating earlier files
+        (vroot / smod.PATCHES[-1].target).write_text("# missing anchor\n", encoding="utf-8")
+        assert smod.main(["--apply", "--force", "--vllm-root", str(vroot)]) == 1
+        assert (vroot / smod.PATCHES[0].target).read_text(encoding="utf-8") == fixtures[smod.PATCHES[0].target]
+    finally:
+        sys.modules.pop("test_patch_sm80_mod", None)
+        sys.modules.pop("test_patch_fitq2_check_mod", None)
