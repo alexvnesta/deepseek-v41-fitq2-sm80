@@ -1,4 +1,7 @@
 manifest.json
 work/
+build/
+personalize/out/
 __pycache__/
 *.pyc
+

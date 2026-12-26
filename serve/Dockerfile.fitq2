@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Orchestrated Biosciences
+# Lightweight FITQ 2.0 overlay on top of vllm-dsv41-fitq:0.35.0-sm80-vo1-sw4.
+#
+# Coexists cleanly with FITQ 1.0 (Modcall V2 deepseek-hosted): checkpoints without
+# `fitq_manifest.json` (version == 2, tile_order == "input_major") follow the exact
+# unmodified -sw4 FITQ 1.0 / MXFP4 code path.
+#
+# Build (CPU-only, ~3 seconds, from a staging dir containing fitq2_loader.py,
+# dsv41_fitq2_moe.py, patch_fitq2_vllm.py, and _fitq2_C.so):
+#   docker build -f Dockerfile.fitq2 -t vllm-dsv41-fitq2:0.35.0-sm80-dev .
+ARG BASE_IMAGE=vllm-dsv41-fitq:0.35.0-sm80-vo1-sw4
+FROM ${BASE_IMAGE}
+
+USER root
+WORKDIR /opt/fitq2
+
+COPY fitq2_loader.py dsv41_fitq2_moe.py patch_fitq2_vllm.py _fitq2_C.so /opt/fitq2/
+
+RUN set -eux; \
+    python3 /opt/fitq2/patch_fitq2_vllm.py --apply; \
+    python3 /opt/fitq2/patch_fitq2_vllm.py --check; \
+    python3 -m compileall -q \
+        /opt/fitq2 \
+        "$(python3 -c 'import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec("vllm").origin).parent)')"
+
+ENV VLLM_DSV41_FITQ2_EXT=/opt/fitq2/_fitq2_C.so
+
+LABEL org.opencontainers.image.title="vllm-dsv41-fitq2:0.35.0-sm80-dev (FITQ 2.0 + FITQ 1.0 coexistence overlay)" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      bio.orchestrated.fitq2.ext="/opt/fitq2/_fitq2_C.so"

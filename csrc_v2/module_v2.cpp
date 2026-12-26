@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: Apache-2.0
+// _fitq2_C: FITQ 2.0 (15-code fq0p5..fq6 + plain8, input_major tiles, block-128 A8) linear & MoE ops for sm_80.
+#include "fitq2_codec.h"
+
+#include <torch/extension.h>
+#include <torch/library.h>
+
+#include <cstdint>
+#include <string>
+
+int64_t fitq2_code_id(std::string code) {
+  if (code == "fq0p5") return 0;
+  if (code == "fq0p75") return 1;
+  if (code == "fq1") return 2;
+  if (code == "fq1p25") return 3;
+  if (code == "fq1p5") return 4;
+  if (code == "fq1p75") return 5;
+  if (code == "fq2") return 6;
+  if (code == "fq2p5") return 7;
+  if (code == "fq3") return 8;
+  if (code == "fq3p5") return 9;
+  if (code == "fq4") return 10;
+  if (code == "fq4p5") return 11;
+  if (code == "fq5") return 12;
+  if (code == "fq5p5") return 13;
+  if (code == "fq6") return 14;
+  if (code == "plain8") return 15;
+  TORCH_CHECK(false, "_fitq2_C: unknown or illegal FITQ 2.0 code '", code, "'");
+}
+
+int64_t fitq2_code_words(int64_t code_id) {
+  return static_cast<int64_t>(fitq2::code_words(static_cast<int>(code_id)));
+}
+
+at::Tensor fitq2_debug_decode(const at::Tensor& words, int64_t code_id);
+
+void fitq2_linear_a8(const at::Tensor& x, const at::Tensor& streams, const at::Tensor& s_row,
+                     const at::Tensor& sign_in, const at::Tensor& out_signs, int64_t code_id, int64_t rot_in,
+                     int64_t rot_out, int64_t a8_block_size, double unit, double centre, at::Tensor& out);
+
+int64_t fitq2_moe_workspace_size(int64_t max_rows, int64_t hidden, int64_t inter, int64_t topk,
+                                 int64_t local_experts, int64_t a8_block_size);
+
+int64_t fitq2_moe_debug_knob(int64_t idx, int64_t value);
+
+void fitq2_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::Tensor& topk_w,
+                     const at::Tensor& gu_streams, const at::Tensor& dn_streams, const at::Tensor& gu_srow,
+                     const at::Tensor& dn_srow, const at::Tensor& gu_out_signs, const at::Tensor& dn_out_signs,
+                     const at::Tensor& gu_sign_in, const at::Tensor& dn_sign_in, const at::Tensor& expert_meta,
+                     const at::Tensor& expert_map, int64_t gu_rot_in, int64_t gu_rot_out, int64_t dn_rot_in,
+                     int64_t dn_rot_out, int64_t a8_block_size, int64_t inter, double swiglu_limit, at::Tensor& out,
+                     at::Tensor& ws);
+
+TORCH_LIBRARY(_fitq2_C, m) {
+  m.def("fitq2_code_id(str code) -> int", &fitq2_code_id);
+  m.def("fitq2_code_words(int code_id) -> int", &fitq2_code_words);
+  m.def("fitq2_debug_decode(Tensor words, int code_id) -> Tensor", &fitq2_debug_decode);
+  m.def(
+      "fitq2_linear_a8(Tensor x, Tensor streams, Tensor s_row, Tensor sign_in, Tensor out_signs, "
+      "int code_id, int rot_in, int rot_out, int a8_block_size, float unit, float centre, Tensor(a!) out) -> ()");
+  m.def(
+      "fitq2_moe_workspace_size(int max_rows, int hidden, int inter, int topk, int local_experts, "
+      "int a8_block_size) -> int",
+      &fitq2_moe_workspace_size);
+  m.def("fitq2_moe_debug_knob(int idx, int value) -> int", &fitq2_moe_debug_knob);
+  m.def(
+      "fitq2_moe_fused(Tensor x, Tensor topk_ids, Tensor topk_w, Tensor gu_streams, Tensor dn_streams, "
+      "Tensor gu_srow, Tensor dn_srow, Tensor gu_out_signs, Tensor dn_out_signs, Tensor gu_sign_in, "
+      "Tensor dn_sign_in, Tensor expert_meta, Tensor expert_map, int gu_rot_in, int gu_rot_out, "
+      "int dn_rot_in, int dn_rot_out, int a8_block_size, int inter, float swiglu_limit, "
+      "Tensor(a!) out, Tensor(b!) ws) -> ()");
+}
+
+TORCH_LIBRARY_IMPL(_fitq2_C, CUDA, m) {
+  m.impl("fitq2_linear_a8", &fitq2_linear_a8);
+  m.impl("fitq2_moe_fused", &fitq2_moe_fused);
+}
+
+PYBIND11_MODULE(TORCH_EXTENSION_NAME, mod) {
+  mod.doc() = "FITQ 2.0 linear & MoE ops (registered under torch.ops._fitq2_C)";
+}
