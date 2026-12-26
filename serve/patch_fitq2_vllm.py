@@ -22,8 +22,11 @@ Patched vLLM files (each sha256-pinned to ``vllm-dsv41-fitq:0.35.0-sm80-vo1-sw4`
      skip pad/quantized parts, emit zero-row sentinels for ``int8row``/``packedrow``
      Engram tables).
   4. ``models/deepseek_v41/common/disk_engram.py``:
-     Bind and stage FITQ 2.0 ``int8row``/``packedrow`` Engram tables via
-     ``Fitq2TableReader`` while keeping FITQ 1.0 FP8/MXFP4 + FastIO untouched.
+     Bind, advise (``posix_fadvise``), and stage FITQ 2.0 ``int8row``/``packedrow``/``exact``
+     Engram tables via ``Fitq2TableReader`` while keeping FITQ 1.0 FP8/MXFP4 + FastIO untouched.
+  5. ``models/deepseek_v41/common/dsv41_engram_fastio.py``:
+     Guard ``FastStaging._build_layers()`` when any table has ``_fitq2_reader is not None``
+     so ``VLLM_DSV41_ENGRAM_FASTIO=1`` cleanly skips native FP8 FastIO without crashing.
 
 Installed runtime modules inside ``vllm/models/deepseek_v41/nvidia/``:
   - ``fitq2_loader.py`` (from ``fitq2_loader.py``)
@@ -237,18 +240,17 @@ PATCHES: tuple[FilePatch, ...] = (
                 "        )\n",
             ),
             (
-                "skip posix_fadvise on FITQ 2.0 Engram tables in advise_rows",
+                "delegate posix_fadvise on FITQ 2.0 Engram tables to Fitq2TableReader.advise_rows",
                 "    def advise_rows(self, unique_ids_np: np.ndarray) -> None:\n"
                 '        """Issue coalesced `posix_fadvise(WILLNEED)` for weight and scale planes."""\n'
                 "        if unique_ids_np.size == 0 or not self.is_bound:\n"
                 "            return\n",
                 "    def advise_rows(self, unique_ids_np: np.ndarray) -> None:\n"
                 '        """Issue coalesced `posix_fadvise(WILLNEED)` for weight and scale planes."""\n'
-                "        if (\n"
-                "            unique_ids_np.size == 0\n"
-                "            or not self.is_bound\n"
-                "            or self._fitq2_reader is not None\n"
-                "        ):\n"
+                "        if unique_ids_np.size == 0 or not self.is_bound:\n"
+                "            return\n"
+                "        if self._fitq2_reader is not None:\n"
+                "            self._fitq2_reader.advise_rows(unique_ids_np)\n"
                 "            return\n",
             ),
             (
@@ -302,6 +304,33 @@ PATCHES: tuple[FilePatch, ...] = (
                 "            )\n"
                 "            if num_tokens_after_padding > num_tokens:\n"
                 "                engram.staged_rows[num_tokens:num_tokens_after_padding].zero_()\n",
+            ),
+        ),
+    ),
+    FilePatch(
+        target="models/deepseek_v41/common/dsv41_engram_fastio.py",
+        pristine_sha256="0f8a31e16dd21be50bef8b1cfe548330c6871527b7c15a429bdcfabf7ac759a3",
+        edits=(
+            (
+                "guard FastStaging._build_layers() when FITQ 2.0 disk-offloaded tables are bound",
+                "    def _build_layers(self) -> bool:\n"
+                "        st = self.stager\n"
+                "        tables = [e.embed_tokens._disk_table for e in st.engrams]\n"
+                "        if any(t is None or not t.is_bound for t in tables):\n"
+                "            return False\n",
+                "    def _build_layers(self) -> bool:\n"
+                "        st = self.stager\n"
+                "        tables = [e.embed_tokens._disk_table for e in st.engrams]\n"
+                "        if any(t is None or not t.is_bound for t in tables):\n"
+                "            return False\n"
+                f"        if any(getattr(t, \"_fitq2_reader\", None) is not None for t in tables):  {MARKER}\n"
+                "            self.active = False\n"
+                "            self.reader.close()\n"
+                "            logger.info(\n"
+                '                "Engram fast staging skipped for FITQ 2.0 disk-offloaded tables; "\n'
+                '                "using Fitq2TableReader"\n'
+                "            )\n"
+                "            return False\n",
             ),
         ),
     ),

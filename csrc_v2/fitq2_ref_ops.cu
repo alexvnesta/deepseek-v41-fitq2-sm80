@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -462,7 +463,7 @@ __global__ void __launch_bounds__(256) moe_gemm_a8_kernel(
   const int e = active[blockIdx.y];
   const int cnt = counts[e];
   const int base = offsets[e];
-  if (GU && (base >= slot_hi || base + cnt <= slot_lo)) return;
+  if (base >= slot_hi || base + cnt <= slot_lo) return;
 
   const int64_t* em = expert_meta + int64_t(e) * 6;
   const int code = static_cast<int>(em[GU ? 0 : 1]);
@@ -505,7 +506,7 @@ __global__ void __launch_bounds__(256) moe_gemm_a8_kernel(
 
   for (int c0 = 0; c0 < cnt; c0 += kTokP) {
     const int nt = min(kTokP, cnt - c0);
-    if (GU && (base + c0 >= slot_hi || base + c0 + nt <= slot_lo)) continue;
+    if (base + c0 >= slot_hi || base + c0 + nt <= slot_lo) continue;
     if (tid < kTokP) {
       srcrow[tid] = (tid < nt) ? (GU ? slot_token[base + c0 + tid] : (base + c0 + tid)) : 0;
     }
@@ -611,12 +612,12 @@ __global__ void __launch_bounds__(256) moe_gemm_a8_kernel(
         if (t < nt) {
           const int slot = base + c0 + t;
           const float v = Ys[t][tid] * sg;
-          if (GU) {
-            if (slot >= slot_lo && slot < slot_hi) {
+          if (slot >= slot_lo && slot < slot_hi) {
+            if (GU) {
               out_buf[int64_t(slot - slot_lo) * out_stride + grow] = v;
+            } else {
+              out_buf[int64_t(slot - slot_lo) * out_stride + (grow - row0)] = v;
             }
-          } else {
-            out_buf[int64_t(slot) * out_stride + (grow - row0)] = v;
           }
         }
       }
@@ -683,8 +684,9 @@ __global__ void __launch_bounds__(1024) act_rot_q_v2_kernel(
     float g = hrow[col0 + i];
     float u = hrow[I + col0 + i];
     if (limit > 0.0f) {
-      g = fminf(g, limit);
-      u = fminf(fmaxf(u, -limit), limit);
+      if (g > limit) g = limit;
+      if (u < -limit) u = -limit;
+      if (u > limit) u = limit;
     }
     float v = (g / (1.0f + expf(-g))) * u;
     if (dn_rot_in > 1 && sign_bit(sin_ptr, col0 + i)) v = -v;
@@ -720,8 +722,43 @@ __global__ void __launch_bounds__(256) combine_v2_f32_kernel(const float* __rest
   out[int64_t(m) * D + row0 + r] = __float2bfloat16(acc);
 }
 
+// Slot-chunked MoE combine for dn_rot_out > 128 when MT * prow * 4 > r2_bytes (P0-5, ABI-preserving).
+// Uses exact FP32 accumulation in acc_buf when non-null; falls back to bf16 out accumulation if extreme M.
+__global__ void __launch_bounds__(256) combine_v2_chunk_kernel(
+    const float* __restrict__ y, const int* __restrict__ slot_of, const float* __restrict__ topk_w, int T, int D,
+    int row0, int rows, int64_t ystride, int slot_lo, int slot_hi, bool first_chunk, bool last_chunk,
+    float* __restrict__ acc_buf, int64_t acc_stride, __nv_bfloat16* __restrict__ out) {
+  const int m = blockIdx.x;
+  const int r = blockIdx.y * blockDim.x + threadIdx.x;
+  if (r >= rows) return;
+  float acc = 0.0f;
+  if (!first_chunk) {
+    acc = (acc_buf != nullptr) ? acc_buf[int64_t(m) * acc_stride + r]
+                               : __bfloat162float(out[int64_t(m) * D + row0 + r]);
+  }
+  const int base = m * T;
+  for (int k = 0; k < T; ++k) {
+    const int s = slot_of[base + k];
+    if (s >= slot_lo && s < slot_hi) {
+      acc = fmaf(topk_w[base + k], y[int64_t(s - slot_lo) * ystride + r], acc);
+    }
+  }
+  if (last_chunk) {
+    out[int64_t(m) * D + row0 + r] = __float2bfloat16(acc);
+  } else if (acc_buf != nullptr) {
+    acc_buf[int64_t(m) * acc_stride + r] = acc;
+  } else {
+    out[int64_t(m) * D + row0 + r] = __float2bfloat16(acc);
+  }
+}
+
 // ---------------------------------------------------------------- host utilities
 bool is_pow2(int64_t v) { return v > 0 && (v & (v - 1)) == 0; }
+
+void check_same_device(const at::Tensor& ref, const at::Tensor& t, const char* name) {
+  TORCH_CHECK(t.device() == ref.device(), "_fitq2_C: ", name, " must be on the same CUDA device as x (got ",
+              t.device(), " vs ", ref.device(), ")");
+}
 
 bool is_u32_or_i32(at::ScalarType dt) { return dt == at::kInt || dt == at::kUInt32; }
 
@@ -732,11 +769,30 @@ int chunk_threads(int chunk) {
   return 512;
 }
 
-template <typename KernelT>
-void ensure_smem(KernelT kernel, size_t smem) {
-  if (smem > 48 * 1024) {
-    C10_CUDA_CHECK(cudaFuncSetAttribute(kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, static_cast<int>(smem)));
+int device_max_optin_smem(int dev) {
+  static int cache[64] = {0};
+  if (dev < 0 || dev >= 64) dev = 0;
+  if (cache[dev] == 0) {
+    int n = 0;
+    C10_CUDA_CHECK(cudaDeviceGetAttribute(&n, cudaDevAttrMaxSharedMemoryPerBlockOptin, dev));
+    cache[dev] = n > 0 ? n : (48 * 1024);
   }
+  return cache[dev];
+}
+
+template <auto KernelFn>
+void ensure_smem_once(size_t smem) {
+  if (smem <= 48 * 1024) return;
+  int dev = 0;
+  C10_CUDA_CHECK(cudaGetDevice(&dev));
+  const int idx = (dev >= 0 && dev < 64) ? dev : 0;
+  static int cached[64] = {0};
+  if (cached[idx] >= static_cast<int>(smem)) return;
+  const int limit = device_max_optin_smem(idx);
+  TORCH_CHECK(static_cast<int64_t>(smem) <= limit, "_fitq2_C: requested dynamic shared memory (", smem,
+              " B) exceeds device opt-in limit (", limit, " B); reduce rot_in/rot_out or set a8_block_size=128");
+  C10_CUDA_CHECK(cudaFuncSetAttribute(KernelFn, cudaFuncAttributeMaxDynamicSharedMemorySize, static_cast<int>(smem)));
+  cached[idx] = static_cast<int>(smem);
 }
 
 bool force_general_v2() {
@@ -798,19 +854,20 @@ void run_general_v2(const fitq2::CallV2& c, cudaStream_t st) {
   // 2. Gate-up input rotation + block-b_d A8 quantization
   const int gu_chunk = std::max(c.gu_rot_in, b_d);
   const size_t gu_qsmem = static_cast<size_t>(gu_chunk) * sizeof(float);
-  ensure_smem(quant_rot_in_a8_kernel<__nv_bfloat16>, gu_qsmem);
+  ensure_smem_once<quant_rot_in_a8_kernel<__nv_bfloat16>>(gu_qsmem);
   quant_rot_in_a8_kernel<__nv_bfloat16>
       <<<dim3(static_cast<unsigned>(M), static_cast<unsigned>(D / gu_chunk)), chunk_threads(gu_chunk), gu_qsmem, st>>>(
           c.x, static_cast<int>(D), c.gu_sign_in, c.gu_rot_in, b_d, gu_chunk, xq, xs, xsum);
 
   // 3. Gate-up GEMM + SwiGLU + down input rotation + block-b_i A8 (chunked over slots)
+  TORCH_CHECK(std::min<int64_t>(Kl, MT) <= 65535, "_fitq2_C: general path requires min(Kl, M*T) <= 65535");
   const unsigned ny = static_cast<unsigned>(std::min<int64_t>(Kl, MT));
   const int hslots = static_cast<int>(fitq2::general_h_slots_v2(M, MT, D, I));
   const bool gu_rot_inline = (c.gu_rot_out <= kRows);
   const int dn_chunk = std::max(c.dn_rot_in, b_i);
   const size_t dn_qsmem = static_cast<size_t>(dn_chunk) * sizeof(float);
-  ensure_smem(act_rot_q_v2_kernel, dn_qsmem);
-  if (!gu_rot_inline) ensure_smem(moe_inv_rot_inplace_kernel, static_cast<size_t>(c.gu_rot_out) * sizeof(float));
+  ensure_smem_once<act_rot_q_v2_kernel>(dn_qsmem);
+  if (!gu_rot_inline) ensure_smem_once<moe_inv_rot_inplace_kernel>(static_cast<size_t>(c.gu_rot_out) * sizeof(float));
 
   for (int lo = 0; lo < MT; lo += hslots) {
     const int hi = std::min(MT, lo + hslots);
@@ -831,27 +888,62 @@ void run_general_v2(const fitq2::CallV2& c, cudaStream_t st) {
         dn_chunk, c.limit, aq, as, asum, lo);
   }
 
-  // 4. Down GEMM + combine in output-row passes (exact FP32 intermediate ybuf)
+  // 4. Down GEMM + combine in output-row passes (exact FP32 intermediate ybuf; slot-chunked when dn_rot_out > 128)
   const bool dn_rot_inline = (c.dn_rot_out <= kRows);
-  if (!dn_rot_inline) ensure_smem(moe_inv_rot_inplace_kernel, static_cast<size_t>(c.dn_rot_out) * sizeof(float));
+  if (!dn_rot_inline) ensure_smem_once<moe_inv_rot_inplace_kernel>(static_cast<size_t>(c.dn_rot_out) * sizeof(float));
   const int64_t prow = fitq2::down_rows_per_pass_f32(MT, D, dn_rot_inline ? kRows : c.dn_rot_out);
   const int64_t r2_bytes = (L.words - L.r2) * 4;
-  TORCH_CHECK(int64_t(MT) * prow * 4 <= r2_bytes, "_fitq2_C: down pass buffer exceeds workspace r2");
 
-  for (int64_t row0 = 0; row0 < D; row0 += prow) {
-    const int rows = static_cast<int>(std::min(prow, D - row0));
-    moe_gemm_a8_kernel<false><<<dim3(static_cast<unsigned>((rows + kRows - 1) / kRows), ny), 256, 0, st>>>(
-        active, total, counts, offsets, slot_token, c.dn_streams, c.dn_srow, c.dn_out_signs, c.expert_meta,
-        static_cast<int>(D), static_cast<int>(I), c.dn_rot_out, b_i, aq, as, asum, ybuf, prow, 0, INT32_MAX,
-        static_cast<int>(row0), rows, dn_rot_inline);
-    if (!dn_rot_inline) {
-      const size_t rsmem = static_cast<size_t>(c.dn_rot_out) * sizeof(float);
-      moe_inv_rot_inplace_kernel<<<dim3(static_cast<unsigned>(MT), static_cast<unsigned>(rows / c.dn_rot_out)),
-                                   chunk_threads(c.dn_rot_out), rsmem, st>>>(
-          ybuf, prow, static_cast<int>(D), static_cast<int>(row0), c.dn_rot_out, total, slot_expert, c.dn_out_signs, 0);
+  if (int64_t(MT) * prow * 4 <= r2_bytes) {
+    for (int64_t row0 = 0; row0 < D; row0 += prow) {
+      const int rows = static_cast<int>(std::min(prow, D - row0));
+      moe_gemm_a8_kernel<false><<<dim3(static_cast<unsigned>((rows + kRows - 1) / kRows), ny), 256, 0, st>>>(
+          active, total, counts, offsets, slot_token, c.dn_streams, c.dn_srow, c.dn_out_signs, c.expert_meta,
+          static_cast<int>(D), static_cast<int>(I), c.dn_rot_out, b_i, aq, as, asum, ybuf, prow, 0, MT,
+          static_cast<int>(row0), rows, dn_rot_inline);
+      if (!dn_rot_inline) {
+        const size_t rsmem = static_cast<size_t>(c.dn_rot_out) * sizeof(float);
+        moe_inv_rot_inplace_kernel<<<dim3(static_cast<unsigned>(MT), static_cast<unsigned>(rows / c.dn_rot_out)),
+                                     chunk_threads(c.dn_rot_out), rsmem, st>>>(
+            ybuf, prow, static_cast<int>(D), static_cast<int>(row0), c.dn_rot_out, total, slot_expert, c.dn_out_signs,
+            0);
+      }
+      combine_v2_f32_kernel<<<dim3(static_cast<unsigned>(M), static_cast<unsigned>((rows + 255) / 256)), 256, 0, st>>>(
+          ybuf, slot_of, c.topk_w, static_cast<int>(T), static_cast<int>(D), static_cast<int>(row0), rows, prow, c.out);
     }
-    combine_v2_f32_kernel<<<dim3(static_cast<unsigned>(M), static_cast<unsigned>((rows + 255) / 256)), 256, 0, st>>>(
-        ybuf, slot_of, c.topk_w, static_cast<int>(T), static_cast<int>(D), static_cast<int>(row0), rows, prow, c.out);
+  } else {
+    // ABI-preserving slot-chunked Stage 4 (P0-5): avoids r2 under-allocation for large dn_rot_out > 128.
+    const int64_t acc_words = fitq2::al4(M * prow);
+    const int64_t acc_bytes = acc_words * 4;
+    const bool use_fp32_acc = (T > 1) && (acc_bytes + prow * 4 <= r2_bytes) && (acc_bytes <= r2_bytes / 2);
+    float* acc_buf = use_fp32_acc ? ybuf : nullptr;
+    float* ychunk = use_fp32_acc ? (ybuf + acc_words) : ybuf;
+    const int64_t y_avail = use_fp32_acc ? (r2_bytes - acc_bytes) : r2_bytes;
+    TORCH_CHECK(prow * 4 <= y_avail, "_fitq2_C: single-slot down pass exceeds workspace r2");
+    const int yslots = static_cast<int>(std::max<int64_t>(1, std::min<int64_t>(MT, y_avail / (prow * 4))));
+
+    for (int64_t row0 = 0; row0 < D; row0 += prow) {
+      const int rows = static_cast<int>(std::min(prow, D - row0));
+      for (int slo = 0; slo < MT; slo += yslots) {
+        const int shi = std::min(MT, slo + yslots);
+        const int nslot = shi - slo;
+        moe_gemm_a8_kernel<false><<<dim3(static_cast<unsigned>((rows + kRows - 1) / kRows), ny), 256, 0, st>>>(
+            active, total, counts, offsets, slot_token, c.dn_streams, c.dn_srow, c.dn_out_signs, c.expert_meta,
+            static_cast<int>(D), static_cast<int>(I), c.dn_rot_out, b_i, aq, as, asum, ychunk, prow, slo, shi,
+            static_cast<int>(row0), rows, dn_rot_inline);
+        if (!dn_rot_inline) {
+          const size_t rsmem = static_cast<size_t>(c.dn_rot_out) * sizeof(float);
+          moe_inv_rot_inplace_kernel<<<dim3(static_cast<unsigned>(nslot), static_cast<unsigned>(rows / c.dn_rot_out)),
+                                       chunk_threads(c.dn_rot_out), rsmem, st>>>(
+              ychunk, prow, static_cast<int>(D), static_cast<int>(row0), c.dn_rot_out, total, slot_expert,
+              c.dn_out_signs, slo);
+        }
+        combine_v2_chunk_kernel<<<dim3(static_cast<unsigned>(M), static_cast<unsigned>((rows + 255) / 256)), 256, 0,
+                                  st>>>(ychunk, slot_of, c.topk_w, static_cast<int>(T), static_cast<int>(D),
+                                        static_cast<int>(row0), rows, prow, slo, shi, slo == 0, shi >= MT, acc_buf,
+                                        prow, c.out);
+      }
+    }
   }
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
@@ -915,16 +1007,19 @@ void fitq2_linear_a8(const at::Tensor& x, const at::Tensor& streams, const at::T
   TORCH_CHECK(out.is_cuda() && out.is_contiguous() && out.dim() == x.dim() &&
                   (out.scalar_type() == at::kBFloat16 || out.scalar_type() == at::kFloat),
               "_fitq2_C: out must be contiguous CUDA bf16/fp32 [..., N]");
+  check_same_device(x, out, "out");
   for (int64_t d = 0; d < x.dim() - 1; ++d) {
     TORCH_CHECK(out.size(d) == x.size(d), "_fitq2_C: x and out batch dims must match");
   }
   const int64_t K = x.size(x.dim() - 1);
   const int64_t N = out.size(out.dim() - 1);
+  TORCH_CHECK(N >= 16 && K >= 16 && N % 16 == 0 && K % 16 == 0 && N <= INT_MAX && K <= INT_MAX,
+              "_fitq2_C: N and K must be positive multiples of 16 (<= INT_MAX), got N=", N, " K=", K);
   const int64_t M = x.numel() / K;
-  TORCH_CHECK(N >= 16 && K >= 16 && N % 16 == 0 && K % 16 == 0,
-              "_fitq2_C: N and K must be positive multiples of 16, got N=", N, " K=", K);
+  TORCH_CHECK(M <= INT_MAX, "_fitq2_C: M exceeds INT_MAX");
   TORCH_CHECK(s_row.is_cuda() && s_row.is_contiguous() && s_row.scalar_type() == at::kFloat && s_row.numel() == N,
               "_fitq2_C: s_row must be contiguous CUDA fp32 [N]");
+  check_same_device(x, s_row, "s_row");
   TORCH_CHECK(is_pow2(rot_in) && K % rot_in == 0, "_fitq2_C: rot_in=", rot_in, " must be power of 2 dividing K=", K);
   TORCH_CHECK(is_pow2(rot_out) && N % rot_out == 0, "_fitq2_C: rot_out=", rot_out,
               " must be power of 2 dividing N=", N);
@@ -936,6 +1031,7 @@ void fitq2_linear_a8(const at::Tensor& x, const at::Tensor& streams, const at::T
     const int W = fitq2::code_words(static_cast<int>(code_id));
     TORCH_CHECK(streams.is_cuda() && streams.is_contiguous() && is_u32_or_i32(streams.scalar_type()),
                 "_fitq2_C: packed streams must be contiguous CUDA int32/uint32");
+    check_same_device(x, streams, "streams");
     if (streams.dim() == 3) {
       TORCH_CHECK(streams.size(0) == K / 16 && streams.size(1) == N / 16 && streams.size(2) == W,
                   "_fitq2_C: packed streams shape mismatch (expected [", K / 16, ", ", N / 16, ", ", W, "])");
@@ -945,6 +1041,9 @@ void fitq2_linear_a8(const at::Tensor& x, const at::Tensor& streams, const at::T
   } else {
     TORCH_CHECK(streams.is_cuda() && streams.is_contiguous() && streams.scalar_type() == at::kByte,
                 "_fitq2_C: plain8 streams must be contiguous CUDA uint8 [N, K]");
+    check_same_device(x, streams, "streams");
+    TORCH_CHECK((reinterpret_cast<uintptr_t>(streams.data_ptr()) & 3u) == 0u,
+                "_fitq2_C: plain8 streams data pointer must be 4-byte aligned");
     if (streams.dim() == 2) {
       TORCH_CHECK(streams.size(0) == N && streams.size(1) == K, "_fitq2_C: plain8 shape mismatch");
     } else {
@@ -957,6 +1056,7 @@ void fitq2_linear_a8(const at::Tensor& x, const at::Tensor& streams, const at::T
     TORCH_CHECK(sign_in.is_cuda() && sign_in.is_contiguous() && is_u32_or_i32(sign_in.scalar_type()) &&
                     static_cast<int64_t>(sign_in.nbytes()) * 8 >= K,
                 "_fitq2_C: sign_in must hold at least K sign bits");
+    check_same_device(x, sign_in, "sign_in");
     sign_in_ptr = reinterpret_cast<const uint32_t*>(sign_in.data_ptr());
   }
   const uint32_t* out_signs_ptr = nullptr;
@@ -964,6 +1064,7 @@ void fitq2_linear_a8(const at::Tensor& x, const at::Tensor& streams, const at::T
     TORCH_CHECK(out_signs.is_cuda() && out_signs.is_contiguous() && is_u32_or_i32(out_signs.scalar_type()) &&
                     static_cast<int64_t>(out_signs.nbytes()) * 8 >= N,
                 "_fitq2_C: out_signs must hold at least N sign bits");
+    check_same_device(x, out_signs, "out_signs");
     out_signs_ptr = reinterpret_cast<const uint32_t*>(out_signs.data_ptr());
   }
 
@@ -1018,12 +1119,12 @@ void fitq2_linear_a8(const at::Tensor& x, const at::Tensor& streams, const at::T
       const dim3 qgrid(static_cast<unsigned>(M), static_cast<unsigned>(K / chunk));
       const int qthr = chunk_threads(chunk);
       if (lc.x_bf16) {
-        ensure_smem(quant_rot_in_a8_kernel<__nv_bfloat16>, qsmem);
+        ensure_smem_once<quant_rot_in_a8_kernel<__nv_bfloat16>>(qsmem);
         quant_rot_in_a8_kernel<__nv_bfloat16><<<qgrid, qthr, qsmem, st>>>(
             reinterpret_cast<const __nv_bfloat16*>(x.data_ptr()), static_cast<int>(K), sign_in_ptr,
             static_cast<int>(rot_in), b_a8, chunk, xq.data_ptr<int8_t>(), xs.data_ptr<float>(), xsum.data_ptr<int>());
       } else {
-        ensure_smem(quant_rot_in_a8_kernel<float>, qsmem);
+        ensure_smem_once<quant_rot_in_a8_kernel<float>>(qsmem);
         quant_rot_in_a8_kernel<float><<<qgrid, qthr, qsmem, st>>>(
             x.data_ptr<float>(), static_cast<int>(K), sign_in_ptr, static_cast<int>(rot_in), b_a8, chunk,
             xq.data_ptr<int8_t>(), xs.data_ptr<float>(), xsum.data_ptr<int>());
@@ -1049,12 +1150,12 @@ void fitq2_linear_a8(const at::Tensor& x, const at::Tensor& streams, const at::T
   const dim3 qgrid(static_cast<unsigned>(M), static_cast<unsigned>(K / chunk));
   const int qthr = chunk_threads(chunk);
   if (x.scalar_type() == at::kBFloat16) {
-    ensure_smem(quant_rot_in_a8_kernel<__nv_bfloat16>, qsmem);
+    ensure_smem_once<quant_rot_in_a8_kernel<__nv_bfloat16>>(qsmem);
     quant_rot_in_a8_kernel<__nv_bfloat16><<<qgrid, qthr, qsmem, st>>>(
         reinterpret_cast<const __nv_bfloat16*>(x.data_ptr()), static_cast<int>(K), sign_in_ptr,
         static_cast<int>(rot_in), b_a8, chunk, xq.data_ptr<int8_t>(), xs.data_ptr<float>(), xsum.data_ptr<int>());
   } else {
-    ensure_smem(quant_rot_in_a8_kernel<float>, qsmem);
+    ensure_smem_once<quant_rot_in_a8_kernel<float>>(qsmem);
     quant_rot_in_a8_kernel<float><<<qgrid, qthr, qsmem, st>>>(
         x.data_ptr<float>(), static_cast<int>(K), sign_in_ptr, static_cast<int>(rot_in), b_a8, chunk,
         xq.data_ptr<int8_t>(), xs.data_ptr<float>(), xsum.data_ptr<int>());
@@ -1088,12 +1189,12 @@ void fitq2_linear_a8(const at::Tensor& x, const at::Tensor& streams, const at::T
     const dim3 rgrid(static_cast<unsigned>(M), static_cast<unsigned>(N / rot_out));
     const int rthr = chunk_threads(static_cast<int>(rot_out));
     if (out.scalar_type() == at::kBFloat16) {
-      ensure_smem(inv_rot_out_kernel<__nv_bfloat16>, rsmem);
+      ensure_smem_once<inv_rot_out_kernel<__nv_bfloat16>>(rsmem);
       inv_rot_out_kernel<__nv_bfloat16><<<rgrid, rthr, rsmem, st>>>(
           y_rot.data_ptr<float>(), static_cast<int>(N), out_signs_ptr, static_cast<int>(rot_out),
           reinterpret_cast<__nv_bfloat16*>(out.data_ptr()));
     } else {
-      ensure_smem(inv_rot_out_kernel<float>, rsmem);
+      ensure_smem_once<inv_rot_out_kernel<float>>(rsmem);
       inv_rot_out_kernel<float><<<rgrid, rthr, rsmem, st>>>(
           y_rot.data_ptr<float>(), static_cast<int>(N), out_signs_ptr, static_cast<int>(rot_out),
           out.data_ptr<float>());
@@ -1133,22 +1234,28 @@ void fitq2_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::
   TORCH_CHECK(out.is_cuda() && out.scalar_type() == at::kBFloat16 && out.is_contiguous() && out.dim() == 2 &&
                   out.size(0) == M && out.size(1) == D,
               "_fitq2_C: out must be contiguous CUDA bf16 [M, D]");
+  check_same_device(x, out, "out");
+  TORCH_CHECK(std::isfinite(swiglu_limit), "_fitq2_C: swiglu_limit must be finite");
   if (M == 0) return;
 
   TORCH_CHECK(topk_ids.is_cuda() && topk_ids.scalar_type() == at::kInt && topk_ids.is_contiguous() &&
                   topk_ids.dim() == 2 && topk_ids.size(0) == M,
               "_fitq2_C: topk_ids must be contiguous CUDA int32 [M, T]");
+  check_same_device(x, topk_ids, "topk_ids");
   const int64_t T = topk_ids.size(1);
   TORCH_CHECK(topk_w.is_cuda() && topk_w.scalar_type() == at::kFloat && topk_w.is_contiguous() &&
                   topk_w.dim() == 2 && topk_w.size(0) == M && topk_w.size(1) == T,
               "_fitq2_C: topk_w must be contiguous CUDA fp32 [M, T]");
+  check_same_device(x, topk_w, "topk_w");
   TORCH_CHECK(expert_meta.is_cuda() && expert_meta.scalar_type() == at::kLong && expert_meta.is_contiguous() &&
                   expert_meta.dim() == 2 && expert_meta.size(1) == 6,
               "_fitq2_C: expert_meta must be contiguous CUDA int64 [Kl, 6]");
+  check_same_device(x, expert_meta, "expert_meta");
   const int64_t Kl = expert_meta.size(0);
   TORCH_CHECK(expert_map.is_cuda() && expert_map.scalar_type() == at::kInt && expert_map.is_contiguous() &&
                   expert_map.dim() == 1,
               "_fitq2_C: expert_map must be contiguous CUDA int32 [E]");
+  check_same_device(x, expert_map, "expert_map");
   const int64_t E = expert_map.size(0);
 
   if (Kl == 0 || T == 0) {
@@ -1158,17 +1265,23 @@ void fitq2_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::
 
   TORCH_CHECK(gu_streams.is_cuda() && gu_streams.is_contiguous() && is_u32_or_i32(gu_streams.scalar_type()),
               "_fitq2_C: gu_streams must be contiguous CUDA int32/uint32");
+  check_same_device(x, gu_streams, "gu_streams");
   TORCH_CHECK(dn_streams.is_cuda() && dn_streams.is_contiguous() && is_u32_or_i32(dn_streams.scalar_type()),
               "_fitq2_C: dn_streams must be contiguous CUDA int32/uint32");
+  check_same_device(x, dn_streams, "dn_streams");
   TORCH_CHECK(gu_srow.is_cuda() && gu_srow.is_contiguous() && gu_srow.scalar_type() == at::kFloat,
               "_fitq2_C: gu_srow must be contiguous CUDA fp32");
+  check_same_device(x, gu_srow, "gu_srow");
   TORCH_CHECK(dn_srow.is_cuda() && dn_srow.is_contiguous() && dn_srow.scalar_type() == at::kFloat,
               "_fitq2_C: dn_srow must be contiguous CUDA fp32");
+  check_same_device(x, dn_srow, "dn_srow");
   TORCH_CHECK(ws.is_cuda() && ws.is_contiguous() && ws.scalar_type() == at::kInt,
               "_fitq2_C: ws must be contiguous CUDA int32");
+  check_same_device(x, ws, "ws");
 
-  TORCH_CHECK(D >= 16 && I >= 16 && D % 16 == 0 && I % 16 == 0,
-              "_fitq2_C: D and I must be positive multiples of 16, got D=", D, " I=", I);
+  TORCH_CHECK(D >= 16 && I >= 16 && D % 16 == 0 && I % 16 == 0 && D <= INT_MAX && I <= INT_MAX && E <= INT_MAX &&
+                  Kl <= INT_MAX,
+              "_fitq2_C: D and I must be positive multiples of 16 (<= INT_MAX), got D=", D, " I=", I);
   TORCH_CHECK(is_pow2(gu_rot_in) && D % gu_rot_in == 0, "_fitq2_C: bad gu_rot_in=", gu_rot_in);
   TORCH_CHECK(is_pow2(gu_rot_out) && I % gu_rot_out == 0, "_fitq2_C: bad gu_rot_out=", gu_rot_out);
   TORCH_CHECK(is_pow2(dn_rot_in) && I % dn_rot_in == 0, "_fitq2_C: bad dn_rot_in=", dn_rot_in);
@@ -1182,6 +1295,7 @@ void fitq2_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::
     TORCH_CHECK(gu_sign_in.is_cuda() && gu_sign_in.is_contiguous() && is_u32_or_i32(gu_sign_in.scalar_type()) &&
                     static_cast<int64_t>(gu_sign_in.nbytes()) * 8 >= D,
                 "_fitq2_C: gu_sign_in must hold at least D sign bits");
+    check_same_device(x, gu_sign_in, "gu_sign_in");
     gu_sign_in_ptr = reinterpret_cast<const uint32_t*>(gu_sign_in.data_ptr());
   }
 
@@ -1190,6 +1304,7 @@ void fitq2_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::
   if (dn_rot_in > 1) {
     TORCH_CHECK(dn_sign_in.is_cuda() && dn_sign_in.is_contiguous() && is_u32_or_i32(dn_sign_in.scalar_type()),
                 "_fitq2_C: dn_sign_in must be contiguous CUDA int32/uint32");
+    check_same_device(x, dn_sign_in, "dn_sign_in");
     const int64_t i_words = (I + 31) / 32;
     if (dn_sign_in.dim() == 2 && dn_sign_in.size(0) == Kl) {
       TORCH_CHECK(dn_sign_in.size(1) == i_words, "_fitq2_C: per-expert dn_sign_in must be [Kl, ", i_words, "]");
@@ -1207,6 +1322,7 @@ void fitq2_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::
     TORCH_CHECK(gu_out_signs.is_cuda() && gu_out_signs.is_contiguous() && is_u32_or_i32(gu_out_signs.scalar_type()) &&
                     gu_out_signs.numel() >= Kl * gu_owords,
                 "_fitq2_C: gu_out_signs must hold [Kl, ", gu_owords, "] uint32 words");
+    check_same_device(x, gu_out_signs, "gu_out_signs");
     gu_out_signs_ptr = reinterpret_cast<const uint32_t*>(gu_out_signs.data_ptr());
   }
 
@@ -1216,6 +1332,7 @@ void fitq2_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::
     TORCH_CHECK(dn_out_signs.is_cuda() && dn_out_signs.is_contiguous() && is_u32_or_i32(dn_out_signs.scalar_type()) &&
                     dn_out_signs.numel() >= Kl * dn_owords,
                 "_fitq2_C: dn_out_signs must hold [Kl, ", dn_owords, "] uint32 words");
+    check_same_device(x, dn_out_signs, "dn_out_signs");
     dn_out_signs_ptr = reinterpret_cast<const uint32_t*>(dn_out_signs.data_ptr());
   }
 

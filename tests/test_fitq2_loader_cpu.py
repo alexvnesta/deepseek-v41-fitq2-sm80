@@ -1687,10 +1687,10 @@ def test_patch_fitq2_vllm_apply_check_revert_and_guards(tmp_path: Path):
     sys.modules[spec.name] = pmod
     try:
         spec.loader.exec_module(pmod)
-        assert len(pmod.PATCHES) == 4
+        assert len(pmod.PATCHES) == 5
         assert len(pmod.RUNTIME_FILES) == 2
 
-        # Construct a synthetic minimal vLLM package tree containing all 4 exact anchors
+        # Construct a synthetic minimal vLLM package tree containing all 5 exact anchors
         vroot = tmp_path / "fake_vllm"
         fixtures = {
             "model_executor/layers/quantization/__init__.py": (
@@ -1781,6 +1781,20 @@ def test_patch_fitq2_vllm_apply_check_revert_and_guards(tmp_path: Path):
                 "            if num_tokens_after_padding > num_tokens:\n"
                 "                engram.staged_rows[num_tokens:num_tokens_after_padding].zero_()\n"
             ),
+            "models/deepseek_v41/common/dsv41_engram_fastio.py": (
+                "class FastStaging:\n"
+                "    def __init__(self, stager, reader):\n"
+                "        self.stager = stager\n"
+                "        self.reader = reader\n"
+                "        self.active = True\n"
+                "\n"
+                "    def _build_layers(self) -> bool:\n"
+                "        st = self.stager\n"
+                "        tables = [e.embed_tokens._disk_table for e in st.engrams]\n"
+                "        if any(t is None or not t.is_bound for t in tables):\n"
+                "            return False\n"
+                "        raise AssertionError('should not reach _Layer unpack for FITQ 2.0 tables')\n"
+            ),
         }
         for rel, content in fixtures.items():
             p = vroot / rel
@@ -1791,11 +1805,44 @@ def test_patch_fitq2_vllm_apply_check_revert_and_guards(tmp_path: Path):
         assert pmod.main(["--apply", "--vllm-root", str(vroot), "--src-dir", str(SERVE_DIR)]) == 1
         assert pmod.MARKER not in (vroot / pmod.PATCHES[0].target).read_text(encoding="utf-8")
 
-        # 2. --apply --force succeeds, patches all 4 files + installs 2 runtime modules
+        # 2. --apply --force succeeds, patches all 5 files + installs 2 runtime modules
         assert pmod.main(["--apply", "--force", "--vllm-root", str(vroot), "--src-dir", str(SERVE_DIR)]) == 0
         assert pmod.main(["--check", "--force", "--vllm-root", str(vroot), "--src-dir", str(SERVE_DIR)]) == 0
         assert (vroot / "models/deepseek_v41/nvidia/fitq2_loader.py").is_file()
         assert (vroot / "models/deepseek_v41/nvidia/fitq2_moe.py").is_file()
+
+        # 2b. Directly verify patched FastStaging._build_layers() P0-5 crash guard
+        #     AND patched disk_engram.py advise_rows delegation!
+        fio_ns: dict[str, Any] = {
+            "logger": types.SimpleNamespace(info=lambda *a, **k: None),
+        }
+        exec((vroot / "models/deepseek_v41/common/dsv41_engram_fastio.py").read_text(encoding="utf-8"), fio_ns)
+        closed = []
+        fake_reader = types.SimpleNamespace(close=lambda: closed.append(True))
+        fake_table = types.SimpleNamespace(is_bound=True, _fitq2_reader=object(), _weight_file=None)
+        fake_stager = types.SimpleNamespace(
+            engrams=[types.SimpleNamespace(embed_tokens=types.SimpleNamespace(_disk_table=fake_table))]
+        )
+        fs = fio_ns["FastStaging"](fake_stager, fake_reader)
+        assert fs._build_layers() is False
+        assert fs.active is False
+        assert closed == [True]
+
+        de_ns: dict[str, Any] = {"np": np, "Any": Any, "DiskEngramSource": object}
+        exec((vroot / "models/deepseek_v41/common/disk_engram.py").read_text(encoding="utf-8"), de_ns)
+        advised: list[list[int]] = []
+        dt_inst = de_ns["DiskOffloadEngramTable"]()
+        dt_inst._fitq2_reader = types.SimpleNamespace(
+            advise_rows=lambda ids: advised.append(ids.tolist())
+        )
+        assert dt_inst.is_bound is True
+        dt_inst.advise_rows(np.array([1, 5, 9], dtype=np.int64))
+        assert advised == [[1, 5, 9]]
+
+        # 2c. Real serve/dsv41_engram_fastio.py matches pristine sha256 and patches cleanly!
+        real_fastio_src = (SERVE_DIR / "dsv41_engram_fastio.py").read_text(encoding="utf-8")
+        assert pmod.sha256_bytes(real_fastio_src.encode("utf-8")) == pmod.PATCHES[4].pristine_sha256
+        pmod.verify_patched(pmod.PATCHES[4], pmod.patched_source(pmod.PATCHES[4], real_fastio_src))
 
         # 3. Second --apply is cleanly idempotent
         assert pmod.main(["--apply", "--force", "--vllm-root", str(vroot), "--src-dir", str(SERVE_DIR)]) == 0
@@ -1810,8 +1857,8 @@ def test_patch_fitq2_vllm_apply_check_revert_and_guards(tmp_path: Path):
         assert not (vroot / "models/deepseek_v41/nvidia/fitq2_moe.py").exists()
 
         # 5. Missing anchor in last file fails atomically without mutating earlier files
-        de_path = vroot / "models/deepseek_v41/common/disk_engram.py"
-        de_path.write_text("# anchor deleted\n", encoding="utf-8")
+        fio_path = vroot / "models/deepseek_v41/common/dsv41_engram_fastio.py"
+        fio_path.write_text("# anchor deleted\n", encoding="utf-8")
         assert pmod.main(["--apply", "--force", "--vllm-root", str(vroot), "--src-dir", str(SERVE_DIR)]) == 1
         assert (vroot / pmod.PATCHES[0].target).read_text(encoding="utf-8") == fixtures[pmod.PATCHES[0].target]
     finally:
@@ -2757,3 +2804,1018 @@ def test_patch_vllm_sm80_fixes_lifecycle_and_core_semantics(tmp_path: Path):
     finally:
         sys.modules.pop("test_patch_sm80_mod", None)
         sys.modules.pop("test_patch_fitq2_check_mod", None)
+
+
+# ---------------------------------------------------------------------------
+# 12. P0-3, P0-4, P0-5, P1-2, P1-7, P1-8 serving integration tests
+# ---------------------------------------------------------------------------
+
+def _load_dsv41_fitq2_moe_with_fake_vllm(
+    model_dir: Path,
+    *,
+    load_format: str = "auto",
+    extra_load_cfg: dict[str, Any] | None = None,
+    tp_rank: int = 0,
+    tp_size: int = 2,
+    num_hidden_layers: int | None = None,
+    mod_name: str = "test_dsv41_fitq2_p0_mod",
+):
+    """Helper mounting lightweight CPU-only torch/vllm stubs around ``serve/dsv41_fitq2_moe.py``."""
+    stub_names = [
+        "torch",
+        "torch.nn",
+        "vllm",
+        "vllm.config",
+        "vllm.distributed",
+        "vllm.logger",
+        "vllm.model_executor",
+        "vllm.model_executor.layers",
+        "vllm.model_executor.layers.fused_moe",
+        "vllm.model_executor.layers.fused_moe.config",
+        "vllm.model_executor.layers.fused_moe.fused_moe_method_base",
+        "vllm.model_executor.layers.linear",
+        "vllm.model_executor.layers.quantization",
+        "vllm.model_executor.layers.quantization.base_config",
+        mod_name,
+    ]
+    saved = {n: sys.modules.get(n) for n in stub_names}
+    for n in stub_names:
+        if n != mod_name:
+            sys.modules[n] = types.ModuleType(n)
+
+    class _FakeTensor:
+        def __init__(self, arr: np.ndarray, dtype: str = "float32", device: str = "cpu", pinned: bool = False):
+            self._arr = np.asarray(arr)
+            self.dtype = dtype
+            self.device = types.SimpleNamespace(type=device.split(":")[0], index=0)
+            self._pinned = bool(pinned)
+
+        @property
+        def shape(self):
+            return self._arr.shape
+
+        @property
+        def nbytes(self):
+            return self._arr.nbytes
+
+        def numel(self):
+            return self._arr.size
+
+        def is_contiguous(self):
+            return self._arr.flags["C_CONTIGUOUS"]
+
+        def is_pinned(self):
+            return self._pinned
+
+        def contiguous(self):
+            return _FakeTensor(np.ascontiguousarray(self._arr), dtype=self.dtype, device=self.device.type, pinned=self._pinned)
+
+        def to(self, arg: Any, non_blocking: bool = False):
+            if isinstance(arg, types.SimpleNamespace) or arg in ("cpu", "cuda"):
+                dev = arg.type if isinstance(arg, types.SimpleNamespace) else arg
+                return _FakeTensor(self._arr.copy(), dtype=self.dtype, device=dev, pinned=self._pinned)
+            np_dt = {"float32": np.float32, "bfloat16": np.float32, "int32": np.int32, "int64": np.int64, "uint8": np.uint8}.get(arg, np.float32)
+            return _FakeTensor(self._arr.astype(np_dt), dtype=str(arg), device=self.device.type, pinned=self._pinned)
+
+        def view(self, *shape):
+            if len(shape) == 1 and isinstance(shape[0], str):
+                dt_map = {"uint8": np.uint8, "uint16": np.uint16, "int16": np.int16, "float32": np.float32, "bfloat16": np.uint16, "float16": np.float16}
+                return _FakeTensor(self._arr.view(dt_map[shape[0]]), dtype=shape[0], device=self.device.type, pinned=self._pinned)
+            return _FakeTensor(self._arr.reshape(shape), dtype=self.dtype, device=self.device.type, pinned=self._pinned)
+
+        def reshape(self, *shape):
+            if len(shape) == 1 and isinstance(shape[0], tuple):
+                shape = shape[0]
+            return _FakeTensor(self._arr.reshape(shape), dtype=self.dtype, device=self.device.type, pinned=self._pinned)
+
+        def zero_(self):
+            self._arr.fill(0)
+            return self
+
+        def copy_(self, other: "_FakeTensor", non_blocking: bool = False):
+            self._arr[...] = other._arr
+            return self
+
+        def add_(self, other: "_FakeTensor"):
+            self._arr[...] += other._arr
+            return self
+
+        def any(self):
+            return bool(np.any(self._arr))
+
+        def __ge__(self, v):
+            return _FakeTensor(self._arr >= v, dtype="bool", device=self.device.type)
+
+        def __getitem__(self, idx):
+            return _FakeTensor(self._arr[idx], dtype=self.dtype, device=self.device.type, pinned=self._pinned)
+
+        def numpy(self):
+            return self._arr
+
+    np_dt_map = {
+        "bfloat16": np.float32,
+        "float32": np.float32,
+        "float16": np.float16,
+        "float64": np.float64,
+        "int32": np.int32,
+        "int64": np.int64,
+        "uint8": np.uint8,
+        "uint16": np.uint16,
+        "int16": np.int16,
+        "int8": np.int8,
+        "bool": np.bool_,
+    }
+
+    fake_torch = sys.modules["torch"]
+    fake_torch.Tensor = _FakeTensor
+    fake_torch.nn = sys.modules["torch.nn"]
+    fake_torch.nn.Module = object
+    fake_torch.ops = types.SimpleNamespace()
+    fake_torch.cuda = types.SimpleNamespace(current_device=lambda: 0)
+    fake_torch.device = lambda dev, idx=0: types.SimpleNamespace(
+        type=(dev.type if isinstance(dev, types.SimpleNamespace) else str(dev).split(":")[0]),
+        index=idx,
+    )
+    for dt_name in ("bfloat16", "float32", "float16", "float64", "int32", "int64", "uint8", "uint16", "int16", "int8", "bool"):
+        setattr(fake_torch, dt_name, dt_name)
+    fake_torch.empty = lambda *shape, dtype="float32", device="cpu", pin_memory=False: _FakeTensor(
+        np.zeros(shape[0] if len(shape) == 1 and isinstance(shape[0], tuple) else shape, dtype=np_dt_map[dtype]),
+        dtype=dtype,
+        device=(device.type if isinstance(device, types.SimpleNamespace) else str(device)),
+        pinned=bool(pin_memory),
+    )
+    fake_torch.empty_like = lambda t: _FakeTensor(np.zeros_like(t._arr), dtype=t.dtype, device=t.device.type)
+    fake_torch.zeros = fake_torch.empty
+    fake_torch.ones = lambda *shape, dtype="float32", device="cpu": _FakeTensor(
+        np.ones(shape[0] if len(shape) == 1 and isinstance(shape[0], tuple) else shape, dtype=np_dt_map[dtype]),
+        dtype=dtype,
+        device=(device.type if isinstance(device, types.SimpleNamespace) else str(device)),
+    )
+    fake_torch.full = lambda shape, fill_value, dtype="uint8", device="cpu": _FakeTensor(
+        np.full(shape, fill_value, dtype=np_dt_map[dtype]),
+        dtype=dtype,
+        device=(device.type if isinstance(device, types.SimpleNamespace) else str(device)),
+    )
+    fake_torch.arange = lambda n, dtype="int32", device="cpu": _FakeTensor(
+        np.arange(n, dtype=np_dt_map[dtype]),
+        dtype=dtype,
+        device=(device.type if isinstance(device, types.SimpleNamespace) else str(device)),
+    )
+    fake_torch.from_numpy = lambda arr: _FakeTensor(arr, dtype=str(arr.dtype))
+    fake_torch.cat = lambda ts, dim=-1: _FakeTensor(
+        np.concatenate([t._arr for t in ts], axis=dim), dtype=ts[0].dtype, device=ts[0].device.type
+    )
+
+    hf_cfg = types.SimpleNamespace(num_hidden_layers=num_hidden_layers) if num_hidden_layers is not None else None
+    vllm_cfg = types.SimpleNamespace(
+        model_config=types.SimpleNamespace(model=str(model_dir), hf_config=hf_cfg),
+        scheduler_config=types.SimpleNamespace(max_num_batched_tokens=64),
+        load_config=types.SimpleNamespace(
+            load_format=load_format,
+            model_loader_extra_config=dict(extra_load_cfg or {}),
+        ),
+    )
+    sys.modules["vllm.config"].get_current_vllm_config = lambda: vllm_cfg
+    sys.modules["vllm.config"].get_current_vllm_config_or_none = lambda: vllm_cfg
+    sys.modules["vllm.distributed"].get_tensor_model_parallel_rank = lambda: tp_rank
+    sys.modules["vllm.distributed"].get_tensor_model_parallel_world_size = lambda: tp_size
+    sys.modules["vllm.logger"].init_logger = lambda _n: types.SimpleNamespace(
+        info=lambda *a, **k: None,
+        info_once=lambda *a, **k: None,
+        warning=lambda *a, **k: None,
+        warning_once=lambda *a, **k: None,
+        debug=lambda *a, **k: None,
+    )
+    sys.modules["vllm.model_executor.layers.fused_moe.config"].FusedMoEConfig = object
+    sys.modules["vllm.model_executor.layers.fused_moe.config"].FusedMoEQuantConfig = object
+
+    class _BaseMoE:
+        def __init__(self, moe):
+            self.moe = moe
+
+    sys.modules["vllm.model_executor.layers.fused_moe.fused_moe_method_base"].FusedMoEMethodBase = _BaseMoE
+    sys.modules["vllm.model_executor.layers.linear"].LinearMethodBase = object
+
+    class _QuantBase:
+        def __init__(self):
+            self.packed_modules_mapping = {}
+
+    sys.modules["vllm.model_executor.layers.quantization.base_config"].QuantizationConfig = _QuantBase
+    sys.modules["vllm.model_executor.layers.fused_moe"].RoutedExperts = type("RoutedExperts", (), {})
+    sys.modules["vllm.model_executor.layers.fused_moe"].UnquantizedFusedMoEMethod = type("UnquantizedFusedMoEMethod", (), {})
+    sys.modules["vllm.model_executor.layers.linear"].LinearBase = type("LinearBase", (), {})
+    sys.modules["vllm.model_executor.layers.linear"].UnquantizedLinearMethod = type("UnquantizedLinearMethod", (), {})
+
+    spec = importlib.util.spec_from_file_location(mod_name, str(SERVE_DIR / "dsv41_fitq2_moe.py"))
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    spec.loader.exec_module(mod)
+    return mod, fake_torch, vllm_cfg, saved
+
+
+def _restore_sys_modules(saved: dict[str, Any]) -> None:
+    for n, m in saved.items():
+        if m is None:
+            sys.modules.pop(n, None)
+        else:
+            sys.modules[n] = m
+
+
+def test_vision_dequant_fq6_plain8_int8row_and_exact_passthrough(tmp_path: Path):
+    """P0-3: verify --vision fq6 / plain8 / int8row dequantize cleanly and exact passes through."""
+    ckpt_dir = tmp_path / "vision_ckpt"
+    ckpt_dir.mkdir()
+    rng = np.random.default_rng(303)
+
+    entries: list[tuple[str, str, list[int], bytes]] = []
+    tensors: dict[str, dict[str, Any]] = {}
+    tensor_sha: dict[str, str] = {}
+    weight_map: dict[str, str] = {}
+    shard_file = "model.safetensors"
+
+    def _add(name: str, rec: dict[str, Any], parts_data: dict[str, tuple[str, list[int], bytes]]):
+        r = dict(rec, shard=0, parts={})
+        h = hashlib.sha256()
+        for pn in sorted(parts_data):
+            st_k, dt, sh, raw = parts_data[pn]
+            r["parts"][pn] = st_k
+            entries.append((st_k, dt, sh, raw))
+            weight_map[st_k] = shard_file
+            h.update(raw)
+        tensors[name] = r
+        tensor_sha[name] = h.hexdigest()
+
+    # Shared vision sign_in for K=256 (rot_in=128)
+    si_u32 = rng.integers(0, 1 << 32, size=8, dtype=np.uint64).astype("<u4")
+    _add(
+        "VISION.in.aligner.w1",
+        {"kind": "signs", "shape": [256], "layer": -1, "role": "signs", "n": 256, "block": 128},
+        {"bits": ("VISION.in.aligner.w1.signs", "U32", [8], si_u32.tobytes())},
+    )
+
+    # 1. packed fq6 vision linear (matches dsv41_2p60 --vision fq6)
+    ct6 = fl.fitq2_code_spec("fq6")
+    st_fq6 = rng.integers(0, 1 << 32, size=(16, 8, ct6.W), dtype=np.uint64).astype("<u4")  # N=128, K=256
+    sr_fq6 = rng.uniform(0.05, 0.3, size=128).astype("<f4")
+    _add(
+        "aligner.w1.weight",
+        {
+            "kind": "packed",
+            "shape": [128, 256],
+            "layer": -1,
+            "role": "vision",
+            "code": "fq6",
+            "unit": ct6.default_unit,
+            "effort": "standard",
+            "tile_order": "input_major",
+            "rot_in": 128,
+            "rot_out": 1,
+            "sign_in": "VISION.in.aligner.w1",
+        },
+        {
+            "streams": ("aligner.w1.weight.streams", "U32", [16, 8, ct6.W], st_fq6.tobytes()),
+            "s_row": ("aligner.w1.weight.s_row", "F32", [128], sr_fq6.tobytes()),
+        },
+    )
+
+    # 2. plain8 vision linear
+    q_p8 = rng.integers(10, 245, size=(64, 256), dtype=np.uint8)
+    sr_p8 = rng.uniform(0.05, 0.3, size=64).astype("<f4")
+    _add(
+        "vision.blocks.0.attn.wo.weight",
+        {
+            "kind": "plain8",
+            "shape": [64, 256],
+            "layer": -1,
+            "role": "vision",
+            "rot_in": 128,
+            "rot_out": 1,
+            "sign_in": "VISION.in.aligner.w1",
+        },
+        {
+            "u8": ("vision.blocks.0.attn.wo.weight.q", "U8", [64, 256], q_p8.tobytes()),
+            "s_row": ("vision.blocks.0.attn.wo.weight.s_row", "F32", [64], sr_p8.tobytes()),
+        },
+    )
+
+    # 3. int8row vision table (e.g. positional embedding)
+    q_i8 = rng.integers(10, 245, size=(16, 32), dtype=np.uint8)
+    sc_i8 = rng.uniform(0.05, 0.25, size=16).astype("<f2")
+    _add(
+        "vision.pos_embed.weight",
+        {"kind": "int8row", "shape": [16, 32], "layer": -1, "role": "vision"},
+        {
+            "u8": ("vision.pos_embed.weight.q", "U8", [16, 32], q_i8.tobytes()),
+            "scale": ("vision.pos_embed.weight.scales", "F16", [16], sc_i8.tobytes()),
+        },
+    )
+
+    # 4. exact BF16 vision tensor (passes straight through under VISION_MODE="exact")
+    ex_u16 = rng.integers(0x3C00, 0x4200, size=(32, 32), dtype=np.uint16).astype("<u2")
+    _add(
+        "vision.patch_embed.proj.weight",
+        {"kind": "exact", "shape": [32, 32], "layer": -1, "role": "vision", "dtype": "BF16"},
+        {"data": ("vision.patch_embed.proj.weight", "BF16", [32, 32], ex_u16.tobytes())},
+    )
+
+    st_path = ckpt_dir / shard_file
+    sh_meta = _write_fitq2_shard(st_path, entries)
+    doc = {
+        "format": "FITQ",
+        "version": 2,
+        "tile_order": "input_major",
+        "meta": {
+            "snapshot": "2.0",
+            "partial": None,
+            "a8_block_size": 128,
+            "names": {"layers": "layers.", "experts": "ffn.experts", "embedding": "embed.weight", "head": "head.weight"},
+            "shards": [sh_meta],
+            "tensor_sha256": tensor_sha,
+            "weights_sha256": fl.logical_weights_sha256_v2(tensor_sha, tensors),
+            "signature": "0" * 64,
+        },
+        "tensors": tensors,
+    }
+    (ckpt_dir / "fitq_manifest.json").write_bytes(_sign_manifest_bytes(doc))
+    (ckpt_dir / "model.safetensors.index.json").write_text(json.dumps({"weight_map": weight_map}))
+
+    ref_f = ref_read.FitqFile(ckpt_dir)
+    mod, _ft, _cfg, saved = _load_dsv41_fitq2_moe_with_fake_vllm(ckpt_dir, mod_name="test_vision_dequant_mod")
+    try:
+        yielded = dict(mod.iter_fitq2_safetensors_shard(st_path))
+        assert set(yielded.keys()) == {
+            "aligner.w1.weight",
+            "vision.blocks.0.attn.wo.weight",
+            "vision.pos_embed.weight",
+            "vision.patch_embed.proj.weight",
+        }
+        _, _, ref_aligner = ref_f.decode("aligner.w1.weight")
+        _, _, ref_wo = ref_f.decode("vision.blocks.0.attn.wo.weight")
+        _, ref_pos, _ = ref_f.decode("vision.pos_embed.weight")
+        np.testing.assert_allclose(yielded["aligner.w1.weight"].numpy(), ref_aligner, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(yielded["vision.blocks.0.attn.wo.weight"].numpy(), ref_wo, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(yielded["vision.pos_embed.weight"].numpy(), ref_pos, rtol=1e-6, atol=1e-6)
+        np.testing.assert_array_equal(yielded["vision.patch_embed.proj.weight"].numpy(), ex_u16)
+
+        # With dequant_vision=False, only exact vision passes through!
+        yielded_exact_only = dict(mod.iter_fitq2_safetensors_shard(st_path, dequant_vision=False))
+        assert set(yielded_exact_only.keys()) == {"vision.patch_embed.proj.weight"}
+        mod.reset_fitq2_runtime_caches()
+    finally:
+        _restore_sys_modules(saved)
+
+
+def test_dspark_mtp_layer_mapping_and_fused_unfused_expert_packing(tmp_path: Path):
+    """P0-4: model.layers.{40+s}.* -> mtp.{s}.*, main_proj, context_wkv_proj, fused & unfused MTP MoE."""
+    ckpt_dir = tmp_path / "mtp_ckpt"
+    ckpt_dir.mkdir()
+    rng = np.random.default_rng(404)
+    D, I_full = 256, 256
+
+    entries: list[tuple[str, str, list[int], bytes]] = []
+    tensors: dict[str, dict[str, Any]] = {}
+    tensor_sha: dict[str, str] = {}
+    weight_map: dict[str, str] = {}
+    shard_file = "model.safetensors"
+
+    def _add(name: str, rec: dict[str, Any], parts_data: dict[str, tuple[str, list[int], bytes]]):
+        r = dict(rec, shard=0, parts={})
+        h = hashlib.sha256()
+        for pn in sorted(parts_data):
+            st_k, dt, sh, raw = parts_data[pn]
+            r["parts"][pn] = st_k
+            entries.append((st_k, dt, sh, raw))
+            weight_map[st_k] = shard_file
+            h.update(raw)
+        tensors[name] = r
+        tensor_sha[name] = h.hexdigest()
+
+    def _add_signs(name: str, n: int, block: int, layer: int = -1):
+        nw = (n + 31) // 32
+        w = rng.integers(0, 1 << 32, size=nw, dtype=np.uint64).astype("<u4")
+        _add(
+            name,
+            {"kind": "signs", "shape": [n], "layer": layer, "role": "signs", "n": n, "block": block},
+            {"bits": (f"{name}.signs", "U32", [nw], w.tobytes())},
+        )
+
+    def _add_packed(name: str, N: int, K: int, code: str, role: str, layer: int, sign_in: str, rot_in: int = 128, rot_out: int = 128):
+        ct = fl.fitq2_code_spec(code)
+        st = rng.integers(0, 1 << 32, size=(K // 16, N // 16, ct.W), dtype=np.uint64).astype("<u4")
+        sr = rng.uniform(0.05, 0.3, size=N).astype("<f4")
+        parts: dict[str, tuple[str, list[int], bytes]] = {
+            "streams": (f"{name}.streams", "U32", [K // 16, N // 16, ct.W], st.tobytes()),
+            "s_row": (f"{name}.s_row", "F32", [N], sr.tobytes()),
+        }
+        if rot_out > 1:
+            osw = rng.integers(0, 1 << 32, size=(N + 31) // 32, dtype=np.uint64).astype("<u4")
+            parts["out_signs"] = (f"{name}.out_signs", "U32", [(N + 31) // 32], osw.tobytes())
+        _add(
+            name,
+            {
+                "kind": "packed",
+                "shape": [N, K],
+                "layer": layer,
+                "role": role,
+                "code": code,
+                "unit": ct.default_unit,
+                "effort": "standard",
+                "tile_order": "input_major",
+                "rot_in": rot_in,
+                "rot_out": rot_out,
+                "sign_in": sign_in,
+            },
+            parts,
+        )
+
+    # Backbone layers 0..1 (num_main_layers == 2; so vLLM MTP layers are layers.2 and layers.3!)
+    _add_signs("L0.in.ffn", D, 128, layer=0)
+    _add_signs("L1.in.ffn", D, 128, layer=1)
+    _add_packed("layers.0.ffn.experts.0.gate_up", 2 * I_full, D, "fq3", "experts", 0, "L0.in.ffn")
+    _add_packed("layers.0.ffn.experts.0.down", D, I_full, "fq3", "experts", 0, "L0.in.ffn")
+    _add_packed("layers.1.ffn.experts.0.gate_up", 2 * I_full, D, "fq3", "experts", 1, "L1.in.ffn")
+    _add_packed("layers.1.ffn.experts.0.down", D, I_full, "fq3", "experts", 1, "L1.in.ffn")
+
+    # MTP stage 0 (fused gate_up/down) + MTP stage 1 (unfused w1/w3/w2) + main_proj + wkv + shared_experts + heads
+    _add_signs("MTP.in.D", D, 128)
+    _add_signs("MTP.in.main", 3 * D, 128)
+    _add_packed("mtp.0.main_proj.weight", D, 3 * D, "fq6", "mtp", -1, "MTP.in.main", rot_in=128, rot_out=1)
+    for st in (0, 1):
+        _add_packed(f"mtp.{st}.attn.wq_a.weight", 128, D, "fq6", "mtp", -1, "MTP.in.D", rot_in=128, rot_out=128)
+        _add_packed(f"mtp.{st}.attn.wkv.weight", 128, D, "fq6", "mtp", -1, "MTP.in.D", rot_in=128, rot_out=128)
+        _add_packed(f"mtp.{st}.ffn.shared_experts.w1.weight", I_full, D, "fq4", "mtp", -1, "MTP.in.D", rot_in=128, rot_out=128)
+        _add_packed(f"mtp.{st}.ffn.shared_experts.w3.weight", I_full, D, "fq4", "mtp", -1, "MTP.in.D", rot_in=128, rot_out=128)
+        _add_packed(f"mtp.{st}.ffn.shared_experts.w2.weight", D, I_full, "fq4", "mtp", -1, "MTP.in.D", rot_in=128, rot_out=128)
+    _add_signs("MTP.in.woa", 256, 128)
+    _add_packed("mtp.0.attn.wo_a.weight", 256, 256, "fq6", "mtp", -1, "MTP.in.woa", rot_in=128, rot_out=128)
+    _add_packed("mtp.1.attn.wo_a.weight", 256, 256, "fq6", "mtp", -1, "MTP.in.woa", rot_in=128, rot_out=128)
+    _add_packed("mtp.0.engram.wkv.weight", 256, D, "fq6", "mtp", -1, "MTP.in.D", rot_in=128, rot_out=128)
+
+    # MTP stage 0: 2 fused experts (gate_up + down)
+    for eid, code in ((0, "fq6"), (1, "fq4")):
+        _add_packed(f"mtp.0.ffn.experts.{eid}.gate_up", 2 * I_full, D, code, "mtp", -1, "MTP.in.D")
+        _add_packed(f"mtp.0.ffn.experts.{eid}.down", D, I_full, code, "mtp", -1, "MTP.in.D")
+
+    # MTP stage 1: 2 unfused experts (w1 + w3 + w2, matching DeepSeek-V4.1 checkpoint layout)
+    for eid, code in ((0, "fq6"), (1, "fq5")):
+        _add_packed(f"mtp.1.ffn.experts.{eid}.w1.weight", I_full, D, code, "mtp", -1, "MTP.in.D")
+        _add_packed(f"mtp.1.ffn.experts.{eid}.w3.weight", I_full, D, code, "mtp", -1, "MTP.in.D")
+        _add_packed(f"mtp.1.ffn.experts.{eid}.w2.weight", D, I_full, code, "mtp", -1, "MTP.in.D")
+
+    # Unquantized-module MTP heads (markov_head & confidence_head) stored as packed fq6
+    _add_packed("mtp.1.markov_head.embed.weight", 64, 256, "fq6", "mtp", -1, "MTP.in.D", rot_in=128, rot_out=1)
+    _add_packed("mtp.1.confidence_head.proj.weight", 16, 256, "fq6", "mtp", -1, "MTP.in.D", rot_in=128, rot_out=1)
+
+    st_path = ckpt_dir / shard_file
+    sh_meta = _write_fitq2_shard(st_path, entries)
+    doc = {
+        "format": "FITQ",
+        "version": 2,
+        "tile_order": "input_major",
+        "meta": {
+            "snapshot": "2.0",
+            "partial": None,
+            "a8_block_size": 128,
+            "names": {"layers": "layers.", "experts": "ffn.experts", "embedding": "embed.weight", "head": "head.weight"},
+            "shards": [sh_meta],
+            "tensor_sha256": tensor_sha,
+            "weights_sha256": fl.logical_weights_sha256_v2(tensor_sha, tensors),
+            "signature": "0" * 64,
+        },
+        "tensors": tensors,
+    }
+    (ckpt_dir / "fitq_manifest.json").write_bytes(_sign_manifest_bytes(doc))
+    (ckpt_dir / "model.safetensors.index.json").write_text(json.dumps({"weight_map": weight_map}))
+
+    ref_f = ref_read.FitqFile(ckpt_dir)
+    with fl.Fitq2Checkpoint(ckpt_dir) as ckpt:
+        assert ckpt.num_main_layers() == 2
+        assert ckpt.list_mtp_stages() == [0, 1]
+        assert ckpt.discover_mtp_experts(0) == {
+            0: ("mtp.0.ffn.experts.0.gate_up", "mtp.0.ffn.experts.0.down"),
+            1: ("mtp.0.ffn.experts.1.gate_up", "mtp.0.ffn.experts.1.down"),
+        }
+        assert ckpt.discover_mtp_experts(1) == {
+            0: ("mtp.1.ffn.experts.0.w1.weight", "mtp.1.ffn.experts.0.w3.weight", "mtp.1.ffn.experts.0.w2.weight"),
+            1: ("mtp.1.ffn.experts.1.w1.weight", "mtp.1.ffn.experts.1.w3.weight", "mtp.1.ffn.experts.1.w2.weight"),
+        }
+
+        # Verify TP=2 packing of BOTH fused stage-0 and unfused stage-1 matches reader2 oracle!
+        for st_idx, is_unfused in ((0, False), (1, True)):
+            p0 = ckpt.pack_mtp_moe_layer(st_idx, tp_rank=0, tp_size=2, virtual_layer_idx=2 + st_idx)
+            p1 = ckpt.pack_mtp_moe_layer(st_idx, tp_rank=1, tp_size=2, virtual_layer_idx=2 + st_idx)
+            assert p0.layer_idx == 2 + st_idx and p0.inter_local == I_full // 2
+            I_loc = I_full // 2
+            for e_local, eid in enumerate(p0.expert_ids):
+                gu_cid = int(p0.expert_meta_i64[e_local, 0])
+                dn_cid = int(p0.expert_meta_i64[e_local, 1])
+                gu_code = fl.fitq2_code_spec(gu_cid).name
+                dn_code = fl.fitq2_code_spec(dn_cid).name
+                gu_w = fl.fitq2_code_words(gu_cid)
+                dn_w = fl.fitq2_code_words(dn_cid)
+                gu_words = (D // 16) * ((2 * I_loc) // 16) * gu_w
+                dn_words = (I_loc // 16) * (D // 16) * dn_w
+
+                def _dec_gu(pk):
+                    off = int(pk.expert_meta_i64[e_local, 2])
+                    soff = int(pk.expert_meta_i64[e_local, 4])
+                    _, orig = _decode_input_major_packed(
+                        pk.gu_streams_i32[off : off + gu_words],
+                        pk.gu_srow_f32[soff : soff + 2 * I_loc],
+                        pk.gu_sign_in_i32,
+                        pk.gu_out_signs_i32[e_local],
+                        code=gu_code,
+                        n_rows=2 * I_loc,
+                        k_cols=D,
+                        rot_in=128,
+                        rot_out=128,
+                        unit=float(pk.gu_units_f32[e_local]),
+                    )
+                    return orig
+
+                def _dec_dn(pk):
+                    off = int(pk.expert_meta_i64[e_local, 3])
+                    soff = int(pk.expert_meta_i64[e_local, 5])
+                    si = pk.dn_sign_in_i32 if pk.dn_sign_in_i32.ndim == 1 else pk.dn_sign_in_i32[e_local]
+                    _, orig = _decode_input_major_packed(
+                        pk.dn_streams_i32[off : off + dn_words],
+                        pk.dn_srow_f32[soff : soff + D],
+                        si,
+                        pk.dn_out_signs_i32[e_local],
+                        code=dn_code,
+                        n_rows=D,
+                        k_cols=I_loc,
+                        rot_in=128,
+                        rot_out=128,
+                        unit=float(pk.dn_units_f32[e_local]),
+                    )
+                    return orig
+
+                g0 = _dec_gu(p0)
+                g1 = _dec_gu(p1)
+                d0 = _dec_dn(p0)
+                d1 = _dec_dn(p1)
+                if not is_unfused:
+                    _, _, ref_gu = ref_f.decode(f"mtp.{st_idx}.ffn.experts.{eid}.gate_up")
+                    _, _, ref_dn = ref_f.decode(f"mtp.{st_idx}.ffn.experts.{eid}.down")
+                else:
+                    _, _, ref_w1 = ref_f.decode(f"mtp.{st_idx}.ffn.experts.{eid}.w1.weight")
+                    _, _, ref_w3 = ref_f.decode(f"mtp.{st_idx}.ffn.experts.{eid}.w3.weight")
+                    ref_gu = np.concatenate([ref_w1, ref_w3], axis=0)
+                    _, _, ref_dn = ref_f.decode(f"mtp.{st_idx}.ffn.experts.{eid}.w2.weight")
+                recon_gu = np.concatenate([g0[:I_loc], g1[:I_loc], g0[I_loc:], g1[I_loc:]], axis=0)
+                recon_dn = np.concatenate([d0, d1], axis=1)
+                np.testing.assert_allclose(recon_gu, ref_gu, rtol=1e-6, atol=1e-6)
+                np.testing.assert_allclose(recon_dn, ref_dn, rtol=1e-6, atol=1e-6)
+
+    # Verify vLLM prefix resolution & Fitq2TP2MoEMethod(mtp_stage=...) dispatch!
+    mod, _ft, _cfg, saved = _load_dsv41_fitq2_moe_with_fake_vllm(
+        ckpt_dir, num_hidden_layers=2, mod_name="test_mtp_dispatch_mod"
+    )
+    try:
+        with fl.Fitq2Checkpoint(ckpt_dir) as ckpt:
+            assert mod.resolve_manifest_tensor_names(ckpt, "model.main_proj") == ("mtp.0.main_proj.weight",)
+            assert mod.resolve_manifest_tensor_names(ckpt, "model.context_wkv_proj") == (
+                "mtp.0.attn.wkv.weight",
+                "mtp.1.attn.wkv.weight",
+            )
+            assert mod.resolve_manifest_tensor_names(ckpt, "model.layers.2.attn.fused_wqa_wkv") == (
+                "mtp.0.attn.wq_a.weight",
+                "mtp.0.attn.wkv.weight",
+            )
+            assert mod.resolve_manifest_tensor_names(ckpt, "model.layers.2.attn.wo_a") == (
+                "mtp.0.attn.wo_a.weight",
+            )
+            assert mod.resolve_manifest_tensor_names(ckpt, "model.layers.2.engram.wkv") == (
+                "mtp.0.engram.wkv.weight",
+            )
+            assert mod.resolve_manifest_tensor_names(ckpt, "model.layers.3.ffn.shared_experts.gate_up_proj") == (
+                "mtp.1.ffn.shared_experts.w1.weight",
+                "mtp.1.ffn.shared_experts.w3.weight",
+            )
+            assert mod.resolve_manifest_tensor_names(ckpt, "model.layers.3.ffn.shared_experts.down_proj") == (
+                "mtp.1.ffn.shared_experts.w2.weight",
+            )
+
+        moe_cfg = types.SimpleNamespace(num_experts=2)
+        m_mtp0 = mod.maybe_fitq2_moe_method(moe_cfg, "model.layers.2.ffn.experts", model_dir=ckpt_dir)
+        m_mtp1 = mod.maybe_fitq2_moe_method(moe_cfg, "model.layers.3.ffn.experts", model_dir=ckpt_dir)
+        assert m_mtp0 is not None and m_mtp0.mtp_stage == 0 and m_mtp0.layer_idx == 2
+        assert m_mtp1 is not None and m_mtp1.mtp_stage == 1 and m_mtp1.layer_idx == 3
+
+        l_woa = mod.maybe_fitq2_linear_method("model.layers.2.attn.wo_a", linear_mode="a8", model_dir=ckpt_dir)
+        assert l_woa is not None and l_woa.linear_mode == "bf16"
+        l_cwkv = mod.maybe_fitq2_linear_method("model.context_wkv_proj", model_dir=ckpt_dir)
+        assert l_cwkv is not None and l_cwkv.tensor_names == ("mtp.0.attn.wkv.weight", "mtp.1.attn.wkv.weight")
+
+        # Shard iterator decodes unquantized-module MTP heads cleanly and skips MoE/attn packed parts
+        yielded = dict(mod.iter_fitq2_safetensors_shard(st_path))
+        assert set(yielded.keys()) == {"mtp.1.markov_head.embed.weight", "mtp.1.confidence_head.proj.weight"}
+        _, _, ref_mk = ref_f.decode("mtp.1.markov_head.embed.weight")
+        np.testing.assert_allclose(yielded["mtp.1.markov_head.embed.weight"].numpy(), ref_mk, rtol=1e-6, atol=1e-6)
+
+        mod.reset_fitq2_runtime_caches()
+    finally:
+        _restore_sys_modules(saved)
+
+
+def test_engram_table_reader_cached_scales_advise_threaded_read_and_stage_reuse(tmp_path: Path, monkeypatch):
+    """P0-5: cached RAM scales, coalesced posix_fadvise, multi-threaded read_rows into out, stage buffer reuse."""
+    ckpt_dir = tmp_path / "engram_perf_ckpt"
+    ckpt_dir.mkdir()
+    rng = np.random.default_rng(505)
+    num_rows, dim = 128, 256
+    ct6 = fl.fitq2_code_spec("fq6")
+    rw = fl.packedrow_words(dim, ct6)
+
+    pr_streams = rng.integers(0, 1 << 32, size=(num_rows, rw), dtype=np.uint64).astype("<u4")
+    pr_scales = rng.uniform(0.05, 0.4, size=num_rows).astype("<f2")
+    i8_q = rng.integers(0, 256, size=(num_rows, dim), dtype=np.uint8)
+    i8_sc = rng.uniform(0.05, 0.4, size=num_rows).astype("<f2")
+
+    entries = [
+        ("layers.1.engram.embed.weight.streams", "U32", [num_rows, rw], pr_streams.tobytes()),
+        ("layers.1.engram.embed.weight.scales", "F16", [num_rows], pr_scales.tobytes()),
+        ("layers.14.engram.embed.weight.q", "U8", [num_rows, dim], i8_q.tobytes()),
+        ("layers.14.engram.embed.weight.scales", "F16", [num_rows], i8_sc.tobytes()),
+    ]
+    st_path = ckpt_dir / "model.safetensors"
+    sh_meta = _write_fitq2_shard(st_path, entries)
+    tensors = {
+        "layers.1.engram.embed.weight": {
+            "kind": "packedrow",
+            "shape": [num_rows, dim],
+            "layer": 1,
+            "role": "table",
+            "code": "fq6",
+            "unit": ct6.default_unit,
+            "effort": "standard",
+            "shard": 0,
+            "parts": {
+                "streams": "layers.1.engram.embed.weight.streams",
+                "scale": "layers.1.engram.embed.weight.scales",
+            },
+        },
+        "layers.14.engram.embed.weight": {
+            "kind": "int8row",
+            "shape": [num_rows, dim],
+            "layer": 14,
+            "role": "table",
+            "shard": 0,
+            "parts": {
+                "u8": "layers.14.engram.embed.weight.q",
+                "scale": "layers.14.engram.embed.weight.scales",
+            },
+        },
+    }
+    tensor_sha = {}
+    for tname, rec in tensors.items():
+        h = hashlib.sha256()
+        for pn in sorted(rec["parts"]):
+            st_k = rec["parts"][pn]
+            raw = next(r for k, _, _, r in entries if k == st_k)
+            h.update(raw)
+        tensor_sha[tname] = h.hexdigest()
+    doc = {
+        "format": "FITQ",
+        "version": 2,
+        "tile_order": "input_major",
+        "meta": {
+            "snapshot": "2.0",
+            "partial": None,
+            "a8_block_size": 128,
+            "names": {"layers": "layers.", "experts": "ffn.experts", "embedding": "embed.weight", "head": "head.weight"},
+            "shards": [sh_meta],
+            "tensor_sha256": tensor_sha,
+            "weights_sha256": fl.logical_weights_sha256_v2(tensor_sha, tensors),
+            "signature": "0" * 64,
+        },
+        "tensors": tensors,
+    }
+    (ckpt_dir / "fitq_manifest.json").write_bytes(_sign_manifest_bytes(doc))
+    (ckpt_dir / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": {k: "model.safetensors" for k, _, _, _ in entries}})
+    )
+
+    with fl.Fitq2Checkpoint(ckpt_dir) as ckpt:
+        # 1. Verify RAM scale caching ON vs OFF produces bit-exact results for packedrow & int8row
+        query_ids = np.array([63, 2, -1, 17, 2, 127, 0, 90, 45, 11, 12, 13, 14, 15, 64, 65, 66, 67], dtype=np.int64)
+        for tname in ("layers.1.engram.embed.weight", "layers.14.engram.embed.weight"):
+            rec = ckpt.tensors[tname]
+            data_key = "streams" if rec["kind"] == "packedrow" else "u8"
+            sp, d_off, d_nb = ckpt.part_location(tname, data_key)
+            _, s_off, s_nb = ckpt.part_location(tname, "scale")
+
+            r_cached = fl.Fitq2TableReader(
+                tname, rec, sp, (s_off, s_nb), (d_off, d_nb),
+                cache_scales_in_ram=True, io_threads=4, parallel_min_rows=4,
+            )
+            r_uncached = fl.Fitq2TableReader(
+                tname, rec, sp, (s_off, s_nb), (d_off, d_nb),
+                cache_scales_in_ram=False, io_threads=1,
+            )
+            try:
+                assert r_cached.scales_cached_in_ram is True and r_cached.scale_ram_bytes == 2 * num_rows
+                assert r_uncached.scales_cached_in_ram is False and r_uncached.scale_ram_bytes == 0
+
+                ref_out = r_uncached.lookup_rows(query_ids, out_dtype=np.float32)
+                prealloc = np.empty((query_ids.size, dim), dtype=np.float32)
+                got_out = r_cached.read_rows(query_ids, out=prealloc, out_dtype=np.float32)
+                assert got_out is prealloc
+                np.testing.assert_array_equal(got_out, ref_out)
+                np.testing.assert_array_equal(got_out[2], np.zeros(dim, dtype=np.float32))
+
+                # 2. Verify coalesced advise_rows() via monkeypatched os.posix_fadvise
+                calls: list[tuple[int, int, int, int]] = []
+                monkeypatch.setattr(fl.os, "posix_fadvise", lambda fd, off, ln, adv: calls.append((fd, off, ln, adv)), raising=False)
+                monkeypatch.setattr(fl.os, "POSIX_FADV_WILLNEED", 3, raising=False)
+                # Adjacent rows [0, 1, 2] coalesce into 1 span; distant row [120] is a 2nd span
+                n_cached = r_cached.advise_rows([2, 0, 1, 120, -1, 9999], coalesce_gap=0)
+                assert n_cached == 2  # only data plane (scales are already in RAM!)
+                assert calls[0][2] == 3 * r_cached._row_bytes
+                assert calls[1][2] == r_cached._row_bytes
+                calls.clear()
+                n_uncached = r_uncached.advise_rows([0, 1, 120], coalesce_gap=0)
+                assert n_uncached == 4  # 2 data spans + 2 scale spans
+            finally:
+                r_cached.close()
+                r_uncached.close()
+
+        # 3. Verify stage_fitq2_engram_layer reuses preallocated host staging buffer across steps
+        mod, fake_torch, _cfg, saved = _load_dsv41_fitq2_moe_with_fake_vllm(
+            ckpt_dir, mod_name="test_engram_stage_reuse_mod"
+        )
+        try:
+            with ckpt.open_table("layers.14.engram.embed.weight") as reader:
+                fake_table = types.SimpleNamespace(_fitq2_reader=reader)
+                fake_engram = types.SimpleNamespace(
+                    staged_rows=fake_torch.zeros((4, 2, dim), dtype="float32", device="cpu")
+                )
+                u_ids = np.array([3, 7], dtype=np.int64)
+                rmap = fake_torch.from_numpy(np.array([0, -1, 1, 0], dtype=np.int32))
+                mod.stage_fitq2_engram_layer(fake_table, fake_engram, u_ids, rmap, 2, 4, 2)
+                buf1 = fake_table._fitq2_pinned_stage
+                uniq1 = fake_table._fitq2_uniq_f32
+                mod.stage_fitq2_engram_layer(fake_table, fake_engram, u_ids, rmap, 2, 4, 2)
+                assert fake_table._fitq2_pinned_stage is buf1
+                assert fake_table._fitq2_uniq_f32 is uniq1
+                exp = reader.lookup_rows(u_ids)
+                np.testing.assert_array_equal(fake_engram.staged_rows.numpy()[0, 0], exp[0])
+                np.testing.assert_array_equal(fake_engram.staged_rows.numpy()[0, 1], np.zeros(dim, dtype=np.float32))
+                np.testing.assert_array_equal(fake_engram.staged_rows.numpy()[1, 0], exp[1])
+                np.testing.assert_array_equal(fake_engram.staged_rows.numpy()[2], np.zeros((2, dim), dtype=np.float32))
+            mod.reset_fitq2_runtime_caches()
+        finally:
+            _restore_sys_modules(saved)
+
+
+def test_streaming_packed_head_chunk_decode_and_tp2_slicing(tmp_path: Path):
+    """P1-2: streaming packed fq6 head.weight chunk decode (0-ULP parity) + TP=2 row slicing."""
+    ckpt_dir = tmp_path / "head_stream_ckpt"
+    ckpt_dir.mkdir()
+    rng = np.random.default_rng(606)
+    N, K = 256, 256  # N % (64 * 2) == 0 -> eligible for TP=2 head slicing
+    ct6 = fl.fitq2_code_spec("fq6")
+
+    entries: list[tuple[str, str, list[int], bytes]] = []
+    tensors: dict[str, dict[str, Any]] = {}
+    tensor_sha: dict[str, str] = {}
+    weight_map: dict[str, str] = {}
+    shard_file = "model.safetensors"
+
+    def _add(name: str, rec: dict[str, Any], parts_data: dict[str, tuple[str, list[int], bytes]]):
+        r = dict(rec, shard=0, parts={})
+        h = hashlib.sha256()
+        for pn in sorted(parts_data):
+            st_k, dt, sh, raw = parts_data[pn]
+            r["parts"][pn] = st_k
+            entries.append((st_k, dt, sh, raw))
+            weight_map[st_k] = shard_file
+            h.update(raw)
+        tensors[name] = r
+        tensor_sha[name] = h.hexdigest()
+
+    si = rng.integers(0, 1 << 32, size=K // 32, dtype=np.uint64).astype("<u4")
+    _add(
+        "HEAD.in.lm_head",
+        {"kind": "signs", "shape": [K], "layer": -1, "role": "signs", "n": K, "block": 128},
+        {"bits": ("HEAD.in.lm_head.signs", "U32", [K // 32], si.tobytes())},
+    )
+    st_h = rng.integers(0, 1 << 32, size=(K // 16, N // 16, ct6.W), dtype=np.uint64).astype("<u4")
+    sr_h = rng.uniform(0.05, 0.35, size=N).astype("<f4")
+    _add(
+        "head.weight",
+        {
+            "kind": "packed",
+            "shape": [N, K],
+            "layer": -1,
+            "role": "head",
+            "code": "fq6",
+            "unit": ct6.default_unit,
+            "effort": "standard",
+            "tile_order": "input_major",
+            "rot_in": 128,
+            "rot_out": 1,
+            "sign_in": "HEAD.in.lm_head",
+        },
+        {
+            "streams": ("head.weight.streams", "U32", [K // 16, N // 16, ct6.W], st_h.tobytes()),
+            "s_row": ("head.weight.s_row", "F32", [N], sr_h.tobytes()),
+        },
+    )
+    # Also verify rot_out=128 packed chunk decoding
+    os_u32 = rng.integers(0, 1 << 32, size=N // 32, dtype=np.uint64).astype("<u4")
+    _add(
+        "layers.0.attn.wo_a.weight",
+        {
+            "kind": "packed",
+            "shape": [N, K],
+            "layer": 0,
+            "role": "attn",
+            "code": "fq6",
+            "unit": ct6.default_unit,
+            "effort": "standard",
+            "tile_order": "input_major",
+            "rot_in": 128,
+            "rot_out": 128,
+            "sign_in": "HEAD.in.lm_head",
+        },
+        {
+            "streams": ("layers.0.attn.wo_a.weight.streams", "U32", [K // 16, N // 16, ct6.W], st_h.tobytes()),
+            "s_row": ("layers.0.attn.wo_a.weight.s_row", "F32", [N], sr_h.tobytes()),
+            "out_signs": ("layers.0.attn.wo_a.weight.out_signs", "U32", [N // 32], os_u32.tobytes()),
+        },
+    )
+
+    st_path = ckpt_dir / shard_file
+    sh_meta = _write_fitq2_shard(st_path, entries)
+    doc = {
+        "format": "FITQ",
+        "version": 2,
+        "tile_order": "input_major",
+        "meta": {
+            "snapshot": "2.0",
+            "partial": None,
+            "a8_block_size": 128,
+            "names": {"layers": "layers.", "experts": "ffn.experts", "embedding": "embed.weight", "head": "head.weight"},
+            "shards": [sh_meta],
+            "tensor_sha256": tensor_sha,
+            "weights_sha256": fl.logical_weights_sha256_v2(tensor_sha, tensors),
+            "signature": "0" * 64,
+        },
+        "tensors": tensors,
+    }
+    (ckpt_dir / "fitq_manifest.json").write_bytes(_sign_manifest_bytes(doc))
+    (ckpt_dir / "model.safetensors.index.json").write_text(json.dumps({"weight_map": weight_map}))
+
+    with fl.Fitq2Checkpoint(ckpt_dir) as ckpt:
+        for tname, csz in (("head.weight", 64), ("layers.0.attn.wo_a.weight", 128)):
+            full = fl.dequantize_linear_to_fp32(ckpt.load_linear(tname, tp_rank=0, tp_size=1, sharding="none"))
+            chunks = list(ckpt.iter_dequantized_linear_chunks(tname, chunk_rows=csz))
+            assert len(chunks) == N // csz
+            recon = np.concatenate([arr for _, _, arr in chunks], axis=0)
+            np.testing.assert_array_equal(recon, full)  # 0-ULP bit-exact!
+
+        mod, _ft, _cfg, saved = _load_dsv41_fitq2_moe_with_fake_vllm(
+            ckpt_dir, tp_rank=0, tp_size=2, mod_name="test_head_chunk_mod"
+        )
+        try:
+            full_ref = mod._dequantize_head_to_bf16_tensor(ckpt, "head.weight", tp_rank=0, tp_size=1, chunk_rows=64).numpy()
+            s0 = mod._dequantize_head_to_bf16_tensor(ckpt, "head.weight", tp_rank=0, tp_size=2, chunk_rows=64, return_local_slice=True).numpy()
+            s1 = mod._dequantize_head_to_bf16_tensor(ckpt, "head.weight", tp_rank=1, tp_size=2, chunk_rows=64, return_local_slice=True).numpy()
+            assert s0.shape == (128, K) and s1.shape == (128, K)
+            np.testing.assert_array_equal(np.concatenate([s0, s1], axis=0), full_ref)
+
+            # Full-shape with TP=2 rank-1 slice populated and unowned rank-0 half zeroed
+            r1_full = mod._dequantize_head_to_bf16_tensor(ckpt, "head.weight", tp_rank=1, tp_size=2, chunk_rows=64, return_local_slice=False).numpy()
+            assert r1_full.shape == (N, K)
+            np.testing.assert_array_equal(r1_full[:128], np.zeros((128, K), dtype=np.float32))
+            np.testing.assert_array_equal(r1_full[128:], full_ref[128:])
+            mod.reset_fitq2_runtime_caches()
+        finally:
+            _restore_sys_modules(saved)
+
+
+def test_manifest_cache_release_load_format_guard_and_plain8_moe_safety(tmp_path: Path):
+    """P1-7 & P1-8: checkpoint cache cleanup, --load-format guard, and plain8 MoE safety."""
+    ckpt_dir = _build_synthetic_moe_checkpoint(
+        tmp_path / "plain8_moe_ckpt",
+        hidden=256,
+        inter_full=256,
+        expert_specs=[(0, "plain8", "plain8"), (1, "fq3", "fq3")],
+        layer_idx=0,
+        num_shards=1,
+        include_plain8_linear=True,
+    )
+
+    # 1. Fail-fast --load-format and enable_multithread_load guards (P1-8)
+    for bad_fmt in ("fastsafetensors", "runai_streamer", "instanttensor", "pt", "npcache"):
+        mod, _ft, _cfg, saved = _load_dsv41_fitq2_moe_with_fake_vllm(
+            ckpt_dir, load_format=bad_fmt, mod_name=f"test_bad_fmt_{bad_fmt}"
+        )
+        try:
+            with pytest.raises(ValueError, match="require --load-format"):
+                mod.Fitq2Config()
+            with pytest.raises(ValueError, match="require --load-format"):
+                mod.maybe_fitq2_moe_method(types.SimpleNamespace(num_experts=2), "model.layers.0.ffn.experts", model_dir=ckpt_dir)
+        finally:
+            _restore_sys_modules(saved)
+
+    mod, _ft, _cfg, saved = _load_dsv41_fitq2_moe_with_fake_vllm(
+        ckpt_dir, load_format="safetensors", extra_load_cfg={"enable_multithread_load": True}, mod_name="test_bad_mt"
+    )
+    try:
+        with pytest.raises(ValueError, match="enable_multithread_load"):
+            mod.Fitq2Config()
+    finally:
+        _restore_sys_modules(saved)
+
+    # 2. Manifest cache release (detaching open table readers) + auto-release + plain8 MoE safety
+    mod, fake_torch, _cfg, saved = _load_dsv41_fitq2_moe_with_fake_vllm(
+        ckpt_dir, load_format="safetensors", tp_rank=0, tp_size=2, mod_name="test_p17_p18_mod"
+    )
+    try:
+        # Allowed load formats succeed
+        cfg = mod.Fitq2Config()
+        assert cfg.version == "2.0"
+
+        # Open checkpoint in cache and verify release_fitq2_checkpoint_cache clears heavy dicts
+        # while keeping detached open table readers alive!
+        ckpt = mod._get_checkpoint(ckpt_dir)
+        assert len(ckpt.tensors) > 0
+        detached_closed: list[bool] = []
+        fake_tbl = types.SimpleNamespace(close=lambda: detached_closed.append(True))
+        ckpt._open_tables.append(fake_tbl)
+        assert mod.release_fitq2_checkpoint_cache(ckpt_dir, detach_open_tables=True) == 1
+        assert len(mod._FITQ2_CKPT_CACHE) == 0
+        assert len(ckpt.tensors) == 0
+        assert detached_closed == []  # detached table reader was NOT closed!
+
+        # plain8 MoE safety: without fitq2_moe_debug_knob, refuses silent zeroing on fast2!
+        class _FakeMoELayer:
+            def __init__(self):
+                self.top_k = 2
+                self.swiglu_limit = 10.0
+                self.w13_weight = None
+            def register_buffer(self, k: str, v: Any, persistent: bool = False):
+                setattr(self, k, v)
+
+        moe_cfg = types.SimpleNamespace(num_experts=2)
+        m_no_knob = mod.maybe_fitq2_moe_method(moe_cfg, "model.layers.0.ffn.experts", model_dir=ckpt_dir)
+        assert m_no_knob is not None
+        mod.set_fitq2_ops_for_testing(
+            types.SimpleNamespace(
+                fitq2_moe_workspace_size=lambda *a: 1024,
+                fitq2_moe_fused=lambda *a: None,
+            )
+        )
+        lay_bad = _FakeMoELayer()
+        m_no_knob.create_weights(lay_bad, 2, 256, 128, "bfloat16")
+        with pytest.raises(RuntimeError, match="plain8.*code_id=15"):
+            m_no_knob.process_weights_after_loading(lay_bad)
+
+        # With fitq2_moe_debug_knob present, loads cleanly, auto-releases checkpoint cache,
+        # and toggles kKnobForceGeneral(0) -> 1 around fitq2_moe_fused then restores 0!
+        knob_state = [0]
+        knob_log: list[tuple[int, int]] = []
+        fused_knob_seen: list[int] = []
+
+        def _knob(idx: int, val: int) -> int:
+            old = knob_state[0]
+            knob_log.append((idx, val))
+            if val >= 0:
+                knob_state[0] = val
+            return old
+
+        def _fused(*args):
+            fused_knob_seen.append(knob_state[0])
+
+        mod.set_fitq2_ops_for_testing(
+            types.SimpleNamespace(
+                fitq2_moe_workspace_size=lambda *a: 1024,
+                fitq2_moe_debug_knob=_knob,
+                fitq2_moe_fused=_fused,
+            )
+        )
+        m_ok = mod.maybe_fitq2_moe_method(moe_cfg, "model.layers.0.ffn.experts", model_dir=ckpt_dir)
+        assert m_ok is not None
+        assert len(mod._FITQ2_CKPT_CACHE) == 1
+        lay_ok = _FakeMoELayer()
+        m_ok.create_weights(lay_ok, 2, 256, 128, "bfloat16")
+        m_ok.process_weights_after_loading(lay_ok)
+        assert m_ok._has_plain8_experts is True
+        # Auto-release fired once the last pending method finished process_weights_after_loading!
+        assert len(mod._FITQ2_CKPT_CACHE) == 0
+
+        x = fake_torch.zeros((2, 256), dtype="bfloat16")
+        ids = fake_torch.zeros((2, 2), dtype="int32")
+        ws = fake_torch.ones((2, 2), dtype="float32")
+        m_ok.apply(lay_ok, x, ws, ids, None, None)
+        assert fused_knob_seen == [1]
+        assert knob_log == [(0, 1), (0, 0)]
+        assert knob_state[0] == 0
+
+        mod.reset_fitq2_runtime_caches()
+    finally:
+        _restore_sys_modules(saved)

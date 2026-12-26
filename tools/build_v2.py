@@ -153,7 +153,7 @@ def build_remote(args: argparse.Namespace) -> None:
         inner_flags.append("--force-glibc-compat")
 
     docker_cmd = (
-        f"timeout 600 docker run --rm --entrypoint bash "
+        f"timeout 1200 docker run --rm --entrypoint bash "
         f"-e CUDA_VISIBLE_DEVICES= "
         f"-v {shlex.quote(rsrc)}:/src:ro "
         f"-v {shlex.quote(rout_dir)}:/out "

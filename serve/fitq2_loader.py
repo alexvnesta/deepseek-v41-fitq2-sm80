@@ -877,17 +877,86 @@ def dequantize_plain8_rows_to_fp32(
     sign_in_i32: np.ndarray | None,
     *,
     rot_in: int = 1,
+    out_signs_i32: np.ndarray | None = None,
+    rot_out: int = 1,
+    out_signs_f64: np.ndarray | None = None,
+    sign_in_f64: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Dequantize and input-unrotate a slice of ``plain8`` rows (``rot_out == 1``)."""
-    rot = s_row_f32.astype(np.float32)[:, None] * (
+    """Dequantize and unrotate a row chunk of ``plain8`` rows -> FP32 ``[rc, K]``."""
+    rc, K = q_u8.shape
+    w_tilde = s_row_f32.astype(np.float32)[:, None] * (
         q_u8.astype(np.float32) - np.float32(128.0)
     )
+    if rot_in <= 1 and rot_out <= 1:
+        return np.ascontiguousarray(w_tilde, dtype=np.float32)
+    out64 = w_tilde.astype(np.float64)
     if rot_in > 1:
-        out64 = _fwht_last_axis_f64(rot, rot_in)
-        assert sign_in_i32 is not None and sign_in_i32.size > 0
-        out64 *= _unpack_sign_bits(sign_in_i32, q_u8.shape[1]).astype(np.float64)[None, :]
-        return out64.astype(np.float32)
-    return rot
+        out64 = _fwht_last_axis_f64(out64, rot_in)
+        if sign_in_f64 is None:
+            assert sign_in_i32 is not None and sign_in_i32.size > 0
+            sign_in_f64 = _unpack_sign_bits(sign_in_i32, K).astype(np.float64)
+        out64 *= sign_in_f64[None, :]
+    if rot_out > 1:
+        if (rc % rot_out) != 0:
+            raise Fitq2FormatError(f"plain8 chunk rows {rc} not divisible by rot_out={rot_out}")
+        out64 = _fwht_last_axis_f64(out64.T, rot_out).T
+        if out_signs_f64 is None:
+            assert out_signs_i32 is not None and out_signs_i32.size > 0
+            out_signs_f64 = _unpack_sign_bits(out_signs_i32, rc).astype(np.float64)
+        out64 *= out_signs_f64[:, None]
+    return np.ascontiguousarray(out64.astype(np.float32))
+
+
+def dequantize_packed_rows_to_fp32(
+    streams_chunk_u32: np.ndarray,
+    s_row_chunk_f32: np.ndarray,
+    code: str,
+    unit: float,
+    *,
+    rot_in: int = 1,
+    rot_out: int = 1,
+    sign_in_i32: np.ndarray | None = None,
+    out_signs_i32: np.ndarray | None = None,
+    sign_in_f64: np.ndarray | None = None,
+    out_signs_f64: np.ndarray | None = None,
+) -> np.ndarray:
+    """Dequantize and unrotate an ``input_major`` chunk ``[K/16, rc/16, W]`` -> FP32 ``[rc, K]``.
+
+    Bit-exact (0 ULP) against ``dequantize_linear_to_fp32()`` whenever ``rc`` and the
+    chunk's starting row offset are multiples of ``max(16, rot_out)``.
+    """
+    ct = fitq2_code_spec(code)
+    k_tiles, n_tiles, w = streams_chunk_u32.shape
+    if w != ct.W:
+        raise Fitq2FormatError(f"packed chunk W={w} != expected {ct.W} for {code!r}")
+    rc = n_tiles * 16
+    K = k_tiles * 16
+    w_out_major = np.ascontiguousarray(streams_chunk_u32.transpose(1, 0, 2)).reshape(-1, ct.W)
+    q_tiles = decode_rings_v2(w_out_major, 256, ct).reshape(n_tiles, k_tiles, 16, 16)
+    q = q_tiles.transpose(0, 2, 1, 3).reshape(rc, K)
+    w_tilde = (
+        (q.astype(np.float32) - np.float32(ct.centre))
+        * np.float32(unit)
+        * s_row_chunk_f32.astype(np.float32)[:, None]
+    )
+    if rot_in <= 1 and rot_out <= 1:
+        return np.ascontiguousarray(w_tilde, dtype=np.float32)
+    out64 = w_tilde.astype(np.float64)
+    if rot_in > 1:
+        out64 = _fwht_last_axis_f64(out64, rot_in)
+        if sign_in_f64 is None:
+            assert sign_in_i32 is not None and sign_in_i32.size > 0
+            sign_in_f64 = _unpack_sign_bits(sign_in_i32, K).astype(np.float64)
+        out64 *= sign_in_f64[None, :]
+    if rot_out > 1:
+        if (rc % rot_out) != 0:
+            raise Fitq2FormatError(f"packed chunk rows {rc} not divisible by rot_out={rot_out}")
+        out64 = _fwht_last_axis_f64(out64.T, rot_out).T
+        if out_signs_f64 is None:
+            assert out_signs_i32 is not None and out_signs_i32.size > 0
+            out_signs_f64 = _unpack_sign_bits(out_signs_i32, rc).astype(np.float64)
+        out64 *= out_signs_f64[:, None]
+    return np.ascontiguousarray(out64.astype(np.float32))
 
 
 def dequantize_linear_to_fp32(loaded: LoadedLinear) -> np.ndarray:
@@ -941,9 +1010,15 @@ def dequantize_linear_to_fp32(loaded: LoadedLinear) -> np.ndarray:
 class Fitq2TableReader:
     """On-demand CPU row lookup for FITQ 2.0 ``int8row``, ``packedrow``, and ``exact`` tables.
 
-    Reads only requested rows from the backing ``.safetensors`` shard(s) via ``os.pread``
-    so multi-hundred-gigabyte Engram tables (e.g. 196.6 GB FP8 or 126.7 GB BF16) never
-    need to be loaded into host RAM or GPU VRAM.
+    Performance & memory features:
+      * Reads only requested rows from backing ``.safetensors`` shard(s) via ``os.preadv``
+        so multi-hundred-gigabyte Engram tables never load into host RAM or GPU VRAM.
+      * Optionally caches the per-row FP16 scale vector in RAM on open for ``int8row`` /
+        ``packedrow`` tables (~1.43 GiB total across both DeepSeek-V4.1 tables), cutting
+        random SSD/NVMe IOPS in half (toggle: ``VLLM_FITQ2_ENGRAM_SCALE_RAM=1|0``).
+      * Provides coalesced ``advise_rows()`` issuing ``posix_fadvise(POSIX_FADV_WILLNEED)``.
+      * Uses a bounded persistent ``ThreadPoolExecutor`` (``VLLM_FITQ2_ENGRAM_THREADS``,
+        default 16) for offset-sorted parallel ``os.preadv`` into preallocated output buffers.
     """
 
     def __init__(
@@ -957,6 +1032,10 @@ class Fitq2TableReader:
         scale_shard_path: Path | None = None,
         scale_dtype: str | None = None,
         scale_shape: tuple[int, ...] | None = None,
+        cache_scales_in_ram: bool | None = None,
+        io_threads: int | None = None,
+        parallel_min_rows: int = 32,
+        max_scale_ram_bytes: int = 4 << 30,
     ) -> None:
         self.name = name
         self.kind = str(rec["kind"])
@@ -1040,9 +1119,64 @@ class Fitq2TableReader:
                 self._scale_dtype = sdt
                 self._scale_shape = ssh
 
+        if cache_scales_in_ram is None:
+            cache_scales_in_ram = (
+                os.environ.get("VLLM_FITQ2_ENGRAM_SCALE_RAM", "1").strip() != "0"
+            )
+        self._cache_scales_requested = bool(cache_scales_in_ram)
+        self._max_scale_ram_bytes = int(max_scale_ram_bytes)
+        if io_threads is None:
+            raw_thr = os.environ.get("VLLM_FITQ2_ENGRAM_THREADS", "16").strip()
+            io_threads = int(raw_thr) if raw_thr else 16
+        self._io_threads = max(1, int(io_threads))
+        self._parallel_min_rows = max(1, int(parallel_min_rows))
+
         self._fd: int | None = None
         self._scale_fd: int | None = None
+        self._pool: ThreadPoolExecutor | None = None
+        self._scale_ram_f16: np.ndarray | None = None
+        self._exact_scale_ram: np.ndarray | None = None
         self._lock = threading.Lock()
+
+        if self._cache_scales_requested:
+            self._maybe_load_scale_ram()
+
+    @property
+    def scales_cached_in_ram(self) -> bool:
+        return self._scale_ram_f16 is not None or self._exact_scale_ram is not None
+
+    @property
+    def scale_ram_bytes(self) -> int:
+        if self._scale_ram_f16 is not None:
+            return int(self._scale_ram_f16.nbytes)
+        if self._exact_scale_ram is not None:
+            return int(self._exact_scale_ram.nbytes)
+        return 0
+
+    def _maybe_load_scale_ram(self) -> None:
+        if (
+            self._scale_off is None
+            or self._scale_is_scalar
+            or self._scale_bytes <= 0
+            or self._scale_bytes > self._max_scale_ram_bytes
+        ):
+            return
+        if self.kind in ("int8row", "packedrow"):
+            expected_bytes = 2 * self.num_rows
+            if self._scale_bytes != expected_bytes:
+                return
+            sfd = self._ensure_scale_fd()
+            arr = np.empty((self.num_rows,), dtype="<f2")
+            _pread_full(sfd, memoryview(arr.view(np.uint8)), self._scale_off)
+            self._scale_ram_f16 = arr
+        else:  # exact with row-wise companion scale
+            expected_bytes = self.num_rows * self._scale_row_bytes
+            if self._scale_bytes != expected_bytes:
+                return
+            sfd = self._ensure_scale_fd()
+            arr = np.empty((self.num_rows, self._scale_row_bytes), dtype=np.uint8)
+            _pread_full(sfd, memoryview(arr.reshape(-1)), self._scale_off)
+            self._exact_scale_ram = arr
 
     def _ensure_fd(self) -> int:
         if self._fd is None:
@@ -1060,14 +1194,29 @@ class Fitq2TableReader:
                     self._scale_fd = os.open(self.scale_shard_path, os.O_RDONLY)
         return self._scale_fd
 
+    def _ensure_pool(self) -> ThreadPoolExecutor:
+        if self._pool is None:
+            with self._lock:
+                if self._pool is None:
+                    self._pool = ThreadPoolExecutor(
+                        max_workers=self._io_threads,
+                        thread_name_prefix="fitq2-engram-io",
+                    )
+        return self._pool
+
     def close(self) -> None:
         with self._lock:
+            if self._pool is not None:
+                self._pool.shutdown(wait=True)
+                self._pool = None
             if self._scale_fd is not None:
                 os.close(self._scale_fd)
                 self._scale_fd = None
             if self._fd is not None:
                 os.close(self._fd)
                 self._fd = None
+            self._scale_ram_f16 = None
+            self._exact_scale_ram = None
 
     def __enter__(self) -> "Fitq2TableReader":
         self._ensure_fd()
@@ -1082,6 +1231,109 @@ class Fitq2TableReader:
         except Exception:
             pass
 
+    @staticmethod
+    def _coalesce_and_fadvise(
+        fd: int,
+        sorted_ids: np.ndarray,
+        base_off: int,
+        row_bytes: int,
+        coalesce_gap: int,
+    ) -> int:
+        fadvise_fn = getattr(os, "posix_fadvise", None)
+        willneed = getattr(os, "POSIX_FADV_WILLNEED", None)
+        if fadvise_fn is None or willneed is None or sorted_ids.size == 0 or row_bytes <= 0:
+            return 0
+        offs = (base_off + sorted_ids * row_bytes).tolist()
+        issued = 0
+        span_start = offs[0]
+        span_end = span_start + row_bytes
+        for off in offs[1:]:
+            if off - span_end <= coalesce_gap:
+                if off + row_bytes > span_end:
+                    span_end = off + row_bytes
+            else:
+                try:
+                    fadvise_fn(fd, span_start, span_end - span_start, willneed)
+                    issued += 1
+                except OSError:
+                    pass
+                span_start = off
+                span_end = off + row_bytes
+        try:
+            fadvise_fn(fd, span_start, span_end - span_start, willneed)
+            issued += 1
+        except OSError:
+            pass
+        return issued
+
+    def advise_rows(
+        self,
+        row_ids: np.ndarray | Sequence[int],
+        *,
+        coalesce_gap: int = 4096,
+    ) -> int:
+        """Issue coalesced ``posix_fadvise(POSIX_FADV_WILLNEED)`` across shard fd(s).
+
+        Returns the number of ``posix_fadvise`` calls issued (0 on platforms lacking
+        ``os.posix_fadvise`` such as macOS, or when no valid IDs are provided).
+        """
+        ids = np.asarray(row_ids, dtype=np.int64).reshape(-1)
+        if ids.size == 0:
+            return 0
+        valid = ids[(ids >= 0) & (ids < self.num_rows)]
+        if valid.size == 0:
+            return 0
+        uniq = np.unique(valid)
+        fd = self._ensure_fd()
+        issued = self._coalesce_and_fadvise(
+            fd, uniq, self._data_off, self._row_bytes, coalesce_gap
+        )
+        if (
+            self._scale_off is not None
+            and not self._scale_is_scalar
+            and not self.scales_cached_in_ram
+        ):
+            sfd = self._ensure_scale_fd()
+            issued += self._coalesce_and_fadvise(
+                sfd, uniq, self._scale_off, self._scale_row_bytes, coalesce_gap
+            )
+        return issued
+
+    def _pread_unique_plane(
+        self,
+        fd: int,
+        uniq_ids: np.ndarray,
+        base_off: int,
+        row_bytes: int,
+        dst_u8: np.ndarray,
+    ) -> None:
+        u = int(uniq_ids.size)
+        if u == 0 or row_bytes == 0:
+            return
+        mv = memoryview(dst_u8.reshape(-1))
+        offs = (base_off + uniq_ids * row_bytes).tolist()
+
+        def _worker(i0: int, i1: int) -> None:
+            for idx in range(i0, i1):
+                _pread_full(fd, mv[idx * row_bytes : (idx + 1) * row_bytes], offs[idx])
+
+        if self._io_threads <= 1 or u < self._parallel_min_rows:
+            _worker(0, u)
+            return
+
+        n_workers = min(self._io_threads, max(1, (u + 7) // 8))
+        if n_workers <= 1:
+            _worker(0, u)
+            return
+        pool = self._ensure_pool()
+        step = (u + n_workers - 1) // n_workers
+        futs = [
+            pool.submit(_worker, s0, min(u, s0 + step))
+            for s0 in range(0, u, step)
+        ]
+        for f in futs:
+            f.result()
+
     def lookup_raw_rows(
         self,
         row_ids: np.ndarray | Sequence[int],
@@ -1090,106 +1342,150 @@ class Fitq2TableReader:
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Read raw quantized/exact row bytes/words and scales for ``row_ids``.
 
-        Returns ``(raw_rows, scales, valid_mask)`` where:
-          * for ``int8row``: ``raw_rows`` is ``[K, dim]`` uint8, ``scales`` is ``[K]`` float16
-          * for ``packedrow``: ``raw_rows`` is ``[K, row_words]`` uint32, ``scales`` is ``[K]`` float16
-          * for ``exact``: ``raw_rows`` is ``[K, row_bytes]`` uint8, ``scales`` is ``[K, scale_row_bytes]`` uint8 (or empty ``[K, 0]`` when unscaled)
-          * ``valid_mask`` is ``[K]`` bool (False for negative IDs when ``allow_negative_zero``)
+        Deduplicates and sorts valid IDs by file offset, uses cached RAM scales when
+        enabled (avoiding 2x random preads), and issues bounded multi-threaded
+        ``os.preadv`` when ``n_unique >= parallel_min_rows``.
         """
         ids = np.asarray(row_ids, dtype=np.int64).reshape(-1)
-        n = ids.shape[0]
+        n = int(ids.shape[0])
         fd = self._ensure_fd()
-        valid = np.ones((n,), dtype=bool)
         rb = self._row_bytes
 
+        neg_mask = ids < 0
+        if bool(neg_mask.any()):
+            if not allow_negative_zero:
+                bad = int(ids[neg_mask][0])
+                raise IndexError(f"{self.name}: negative row_id {bad}")
+            valid = ~neg_mask
+        else:
+            valid = np.ones((n,), dtype=bool)
+
+        valid_ids = ids[valid] if bool(neg_mask.any()) else ids
+        if valid_ids.size > 0:
+            max_id = int(valid_ids.max())
+            if max_id >= self.num_rows:
+                raise IndexError(f"{self.name}: row_id {max_id} >= num_rows {self.num_rows}")
+
         if self.kind in ("int8row", "packedrow"):
-            scales_u16 = np.zeros((n,), dtype="<u2")
+            if n == 0:
+                raw_empty = (
+                    np.full((0, self.dim), 128, dtype=np.uint8)
+                    if self.kind == "int8row"
+                    else np.zeros((0, self._row_words), dtype="<u4")
+                )
+                return raw_empty, np.zeros((0,), dtype="<f2"), valid
+
+            uniq_ids, inv = np.unique(valid_ids, return_inverse=True)
+            u = int(uniq_ids.size)
+            is_identity = (not bool(neg_mask.any())) and u == n and bool(
+                np.array_equal(uniq_ids, ids)
+            )
+
+            if self.kind == "int8row":
+                uniq_raw = np.empty((u, self.dim), dtype=np.uint8)
+            else:
+                uniq_raw = np.empty((u, self._row_words), dtype="<u4")
+            self._pread_unique_plane(fd, uniq_ids, self._data_off, rb, uniq_raw.view(np.uint8))
+
+            if self._scale_ram_f16 is not None:
+                uniq_scales = np.ascontiguousarray(self._scale_ram_f16[uniq_ids])
+            else:
+                assert self._scale_off is not None
+                uniq_scales = np.empty((u,), dtype="<f2")
+                self._pread_unique_plane(
+                    self._ensure_scale_fd(),
+                    uniq_ids,
+                    self._scale_off,
+                    2,
+                    uniq_scales.view(np.uint8),
+                )
+
+            if is_identity:
+                return uniq_raw, uniq_scales, valid
+
             if self.kind == "int8row":
                 raw = np.full((n, self.dim), 128, dtype=np.uint8)
             else:
                 raw = np.zeros((n, self._row_words), dtype="<u4")
-            if n == 0:
-                return raw, scales_u16.view("<f2"), valid
-
-            assert self._scale_off is not None
-            seen: dict[int, int] = {}
-            raw_mv = memoryview(raw.view(np.uint8).reshape(-1))
-            sc_mv = memoryview(scales_u16.view(np.uint8).reshape(-1))
-            for idx, rid_val in enumerate(ids.tolist()):
-                if rid_val < 0:
-                    if not allow_negative_zero:
-                        raise IndexError(f"{self.name}: negative row_id {rid_val}")
-                    valid[idx] = False
-                    continue
-                if rid_val >= self.num_rows:
-                    raise IndexError(f"{self.name}: row_id {rid_val} >= num_rows {self.num_rows}")
-                prev = seen.get(rid_val)
-                if prev is not None:
-                    raw[idx] = raw[prev]
-                    scales_u16[idx] = scales_u16[prev]
-                    continue
-                _pread_full(fd, sc_mv[2 * idx : 2 * idx + 2], self._scale_off + 2 * rid_val)
-                _pread_full(fd, raw_mv[idx * rb : (idx + 1) * rb], self._data_off + rb * rid_val)
-                seen[rid_val] = idx
-
-            return raw, scales_u16.view("<f2"), valid
+            scales = np.zeros((n,), dtype="<f2")
+            if u > 0:
+                if not bool(neg_mask.any()):
+                    raw[:] = uniq_raw[inv]
+                    scales[:] = uniq_scales[inv]
+                else:
+                    raw[valid] = uniq_raw[inv]
+                    scales[valid] = uniq_scales[inv]
+            return raw, scales, valid
 
         # kind == "exact"
-        raw_exact = np.zeros((n, rb), dtype=np.uint8)
         has_row_scale = self._scale_off is not None and not self._scale_is_scalar
         srb = self._scale_row_bytes if has_row_scale else 0
-        raw_scales = np.zeros((n, srb), dtype=np.uint8)
         if n == 0:
-            return raw_exact, raw_scales, valid
+            return np.zeros((0, rb), dtype=np.uint8), np.zeros((0, srb), dtype=np.uint8), valid
 
-        sfd = self._ensure_scale_fd() if has_row_scale else -1
-        seen_e: dict[int, int] = {}
-        raw_mv = memoryview(raw_exact.reshape(-1))
-        sc_mv = memoryview(raw_scales.reshape(-1)) if has_row_scale else None
-        for idx, rid_val in enumerate(ids.tolist()):
-            if rid_val < 0:
-                if not allow_negative_zero:
-                    raise IndexError(f"{self.name}: negative row_id {rid_val}")
-                valid[idx] = False
-                continue
-            if rid_val >= self.num_rows:
-                raise IndexError(f"{self.name}: row_id {rid_val} >= num_rows {self.num_rows}")
-            prev = seen_e.get(rid_val)
-            if prev is not None:
-                raw_exact[idx] = raw_exact[prev]
-                if has_row_scale:
-                    raw_scales[idx] = raw_scales[prev]
-                continue
-            _pread_full(fd, raw_mv[idx * rb : (idx + 1) * rb], self._data_off + rb * rid_val)
-            if has_row_scale:
-                assert self._scale_off is not None and sc_mv is not None
-                _pread_full(
-                    sfd,
-                    sc_mv[idx * srb : (idx + 1) * srb],
-                    self._scale_off + srb * rid_val,
+        uniq_ids, inv = np.unique(valid_ids, return_inverse=True)
+        u = int(uniq_ids.size)
+        is_identity = (not bool(neg_mask.any())) and u == n and bool(
+            np.array_equal(uniq_ids, ids)
+        )
+
+        uniq_raw = np.empty((u, rb), dtype=np.uint8)
+        self._pread_unique_plane(fd, uniq_ids, self._data_off, rb, uniq_raw)
+
+        if has_row_scale:
+            if self._exact_scale_ram is not None:
+                uniq_scales = np.ascontiguousarray(self._exact_scale_ram[uniq_ids])
+            else:
+                assert self._scale_off is not None
+                uniq_scales = np.empty((u, srb), dtype=np.uint8)
+                self._pread_unique_plane(
+                    self._ensure_scale_fd(), uniq_ids, self._scale_off, srb, uniq_scales
                 )
-            seen_e[rid_val] = idx
+        else:
+            uniq_scales = np.zeros((u, 0), dtype=np.uint8)
 
+        if is_identity:
+            return uniq_raw, uniq_scales, valid
+
+        raw_exact = np.zeros((n, rb), dtype=np.uint8)
+        raw_scales = np.zeros((n, srb), dtype=np.uint8)
+        if u > 0:
+            if not bool(neg_mask.any()):
+                raw_exact[:] = uniq_raw[inv]
+                if has_row_scale:
+                    raw_scales[:] = uniq_scales[inv]
+            else:
+                raw_exact[valid] = uniq_raw[inv]
+                if has_row_scale:
+                    raw_scales[valid] = uniq_scales[inv]
         return raw_exact, raw_scales, valid
 
-    def lookup_rows(
+    def read_rows(
         self,
         row_ids: np.ndarray | Sequence[int],
         *,
+        out: np.ndarray | None = None,
         out_dtype: Any = np.float32,
         allow_negative_zero: bool = True,
     ) -> np.ndarray:
-        """Read and dequantize/decode requested rows -> ``[len(row_ids), dim]``."""
+        """Read and dequantize/decode requested rows, optionally into preallocated ``out``."""
         raw, scales, valid = self.lookup_raw_rows(
             row_ids, allow_negative_zero=allow_negative_zero
         )
-        n = raw.shape[0]
-        if n == 0:
+        n = int(raw.shape[0])
+        if out is not None:
+            if tuple(out.shape) != (n, self.dim):
+                raise ValueError(
+                    f"{self.name}: preallocated out shape {tuple(out.shape)} != ({n}, {self.dim})"
+                )
+            if n == 0:
+                return out
+        elif n == 0:
             return np.empty((0, self.dim), dtype=out_dtype)
 
         if self.kind == "int8row":
             scales_f32 = scales.astype(np.float32)
-            out = scales_f32[:, None] * (raw.astype(np.float32) - np.float32(128.0))
+            decoded = scales_f32[:, None] * (raw.astype(np.float32) - np.float32(128.0))
         elif self.kind == "packedrow":
             scales_f32 = scales.astype(np.float32)
             assert self._code_spec is not None
@@ -1205,14 +1501,14 @@ class Fitq2TableReader:
             if r:
                 pieces.append(decode_rings_v2(raw[:, ct.W * nfull :], r, ct))
             q = np.concatenate(pieces, axis=1) if len(pieces) > 1 else pieces[0]
-            out = (
+            decoded = (
                 (q.astype(np.float32) - np.float32(ct.centre))
                 * np.float32(self._unit)
                 * scales_f32[:, None]
             )
         else:  # kind == "exact"
             assert self._exact_dtype is not None
-            out = _decode_exact_raw_to_f32(raw, self._exact_dtype, (n, self.dim))
+            decoded = _decode_exact_raw_to_f32(raw, self._exact_dtype, (n, self.dim))
             if self._scale_off is not None:
                 assert self._scale_dtype is not None
                 if self._scale_is_scalar:
@@ -1222,24 +1518,40 @@ class Fitq2TableReader:
                         self._scalar_scale_f32 = float(
                             _decode_exact_raw_to_f32(sbuf, self._scale_dtype, (1,))[0]
                         )
-                    out = out * np.float32(self._scalar_scale_f32)
+                    decoded = decoded * np.float32(self._scalar_scale_f32)
                 else:
                     sc_f32 = _decode_exact_raw_to_f32(
                         scales, self._scale_dtype, (n, self._scale_cols)
                     )
-                    if self._scale_cols == 1:
-                        out = out * sc_f32
-                    elif self._scale_cols == self.dim:
-                        out = out * sc_f32
+                    if self._scale_cols == 1 or self._scale_cols == self.dim:
+                        decoded = decoded * sc_f32
                     else:
                         block_cols = self.dim // self._scale_cols
-                        out = (
-                            out.reshape(n, self._scale_cols, block_cols) * sc_f32[:, :, None]
+                        decoded = (
+                            decoded.reshape(n, self._scale_cols, block_cols) * sc_f32[:, :, None]
                         ).reshape(n, self.dim)
 
-        if not np.all(valid):
-            out[~valid] = 0.0
-        return out.astype(out_dtype, copy=False)
+        if not bool(np.all(valid)):
+            decoded[~valid] = 0.0
+        if out is not None:
+            np.copyto(out, decoded, casting="unsafe")
+            return out
+        return decoded.astype(out_dtype, copy=False)
+
+    def lookup_rows(
+        self,
+        row_ids: np.ndarray | Sequence[int],
+        *,
+        out_dtype: Any = np.float32,
+        allow_negative_zero: bool = True,
+    ) -> np.ndarray:
+        """Read and dequantize/decode requested rows -> ``[len(row_ids), dim]``."""
+        return self.read_rows(
+            row_ids,
+            out=None,
+            out_dtype=out_dtype,
+            allow_negative_zero=allow_negative_zero,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1351,6 +1663,7 @@ class Fitq2Checkpoint:
         self._part_locs: dict[str, dict[str, tuple[int, int]]] = {}
         self._open_tables: list[Fitq2TableReader] = []
         self._shards_parsed: bool = bool(check_shards)
+        self._num_main_layers_cache: int | None = None
 
         if check_shards:
             self._parse_shards()
@@ -1358,6 +1671,8 @@ class Fitq2Checkpoint:
         else:
             self._validate_records_manifest_only(check_index=check_index)
         self.weights_sha256: str = self._validate_integrity()
+        # Raw manifest JSON bytes are only needed for signature verification above.
+        self._manifest_bytes = b""
 
     # ------------------------------------------------------------------
     # Normative validation
@@ -2086,9 +2401,147 @@ class Fitq2Checkpoint:
             q_u8=q_loc,
         )
 
+    def iter_dequantized_linear_chunks(
+        self,
+        name: str,
+        *,
+        row_start: int = 0,
+        row_end: int | None = None,
+        chunk_rows: int = 4096,
+    ) -> Iterable[tuple[int, int, np.ndarray]]:
+        """Stream-dequantize a ``packed`` or ``plain8`` linear tensor in row chunks -> FP32.
+
+        Avoids allocating full-tensor FP64 FWHT arrays (e.g., for ``[129280, 5120]`` ``fq6``
+        ``head.weight``, cuts peak scratch RAM from ~20 GiB/rank to < 0.35 GiB/rank) while
+        remaining bit-identical (0 ULP) to ``dequantize_linear_to_fp32()``.
+        """
+        if name not in self.tensors:
+            raise KeyError(f"tensor {name!r} not in fitq_manifest.json")
+        rec = self.tensors[name]
+        kind = rec["kind"]
+        if kind not in ("packed", "plain8"):
+            raise Fitq2FormatError(f"{name!r}: expected packed or plain8 linear, got kind={kind!r}")
+        N_full, K_full = int(rec["shape"][0]), int(rec["shape"][1])
+        rot_in = int(rec["rot_in"])
+        rot_out = int(rec["rot_out"])
+        align = max(16 if kind == "packed" else 1, rot_out)
+
+        r_lo = int(row_start)
+        r_hi = N_full if row_end is None else int(row_end)
+        if not (0 <= r_lo <= r_hi <= N_full):
+            raise ValueError(f"{name!r}: invalid row range [{r_lo}, {r_hi}) for N={N_full}")
+        if (r_lo % align) != 0 or (r_hi % align) != 0:
+            raise ValueError(
+                f"{name!r}: row range [{r_lo}, {r_hi}) must be aligned to {align} "
+                f"(kind={kind!r}, rot_out={rot_out})"
+            )
+        if r_lo == r_hi:
+            return
+
+        step = max(align, (int(chunk_rows) // align) * align)
+        if step <= 0:
+            step = align
+
+        self._maybe_lazy_verify(name)
+        s_row_full = self.read_part_array(name, "s_row", "<f4")
+        sign_in_f64: np.ndarray | None = None
+        if rot_in > 1:
+            sign_in_i32 = self.load_signs(rec["sign_in"])
+            sign_in_f64 = _unpack_sign_bits(sign_in_i32, K_full).astype(np.float64)
+        out_signs_f64: np.ndarray | None = None
+        if rot_out > 1:
+            out_signs_u32 = self.read_part_array(name, "out_signs", "<u4")
+            out_signs_f64 = _unpack_sign_bits(out_signs_u32, N_full).astype(np.float64)
+
+        if kind == "plain8":
+            sp, data_off, _ = self.part_location(name, "u8")
+            buf = np.empty((min(step, r_hi - r_lo), K_full), dtype=np.uint8)
+            fd = os.open(sp, os.O_RDONLY)
+            try:
+                for r0 in range(r_lo, r_hi, step):
+                    r1 = min(r_hi, r0 + step)
+                    rc = r1 - r0
+                    view = buf[:rc]
+                    _pread_full(fd, memoryview(view.reshape(-1)), data_off + r0 * K_full)
+                    chunk_f32 = dequantize_plain8_rows_to_fp32(
+                        view,
+                        s_row_full[r0:r1],
+                        None,
+                        rot_in=rot_in,
+                        rot_out=rot_out,
+                        sign_in_f64=sign_in_f64,
+                        out_signs_f64=(out_signs_f64[r0:r1] if out_signs_f64 is not None else None),
+                    )
+                    yield r0, r1, chunk_f32
+            finally:
+                os.close(fd)
+            return
+
+        # kind == "packed": input_major [K/16, N/16, W] uint32
+        code = str(rec["code"])
+        ct = fitq2_code_spec(code)
+        unit = float(rec["unit"])
+        W = ct.W
+        k_tiles = K_full // 16
+        n_tiles_full = N_full // 16
+        slab_stride_bytes = n_tiles_full * W * 4
+        max_nt = min(step, r_hi - r_lo) // 16
+        sp, streams_off, _ = self.part_location(name, "streams")
+        buf_u32 = np.empty((k_tiles, max_nt, W), dtype="<u4")
+        fd = os.open(sp, os.O_RDONLY)
+        try:
+            for r0 in range(r_lo, r_hi, step):
+                r1 = min(r_hi, r0 + step)
+                t0, t1 = r0 // 16, r1 // 16
+                nt = t1 - t0
+                slice_bytes = nt * W * 4
+                sub = buf_u32[:, :nt, :]
+                t0_bytes = t0 * W * 4
+                for kt in range(k_tiles):
+                    _pread_full(
+                        fd,
+                        memoryview(sub[kt].view(np.uint8).reshape(-1)),
+                        streams_off + kt * slab_stride_bytes + t0_bytes,
+                    )
+                chunk_f32 = dequantize_packed_rows_to_fp32(
+                    sub,
+                    s_row_full[r0:r1],
+                    code,
+                    unit,
+                    rot_in=rot_in,
+                    rot_out=rot_out,
+                    sign_in_f64=sign_in_f64,
+                    out_signs_f64=(out_signs_f64[r0:r1] if out_signs_f64 is not None else None),
+                )
+                yield r0, r1, chunk_f32
+        finally:
+            os.close(fd)
+
     # ------------------------------------------------------------------
-    # Routed MoE expert discovery & fast threaded TP-sharded packing
+    # Routed MoE expert discovery (main decoder + MTP) & fast TP packing
     # ------------------------------------------------------------------
+
+    def num_main_layers(self) -> int:
+        """Return count of main decoder layers (``max(layer >= 0) + 1``, e.g. 40 for DSv4.1)."""
+        if self._num_main_layers_cache is not None:
+            return self._num_main_layers_cache
+        max_layer = -1
+        for rec in self.tensors.values():
+            lay = int(rec.get("layer", -1))
+            if lay > max_layer:
+                max_layer = lay
+        self._num_main_layers_cache = max_layer + 1
+        return self._num_main_layers_cache
+
+    def list_mtp_stages(self) -> list[int]:
+        """Return sorted MTP stage indices present in manifest (``mtp.{s}.*`` / ``mtp.layers.{s}.*``)."""
+        pat = re.compile(r"^mtp\.(?:layers\.)?(\d+)\.")
+        stages: set[int] = set()
+        for name in self.tensors:
+            m = pat.match(name)
+            if m is not None:
+                stages.add(int(m.group(1)))
+        return sorted(stages)
 
     def discover_layer_experts(self, layer_idx: int) -> dict[int, tuple[str, str]]:
         """Return sorted ``{expert_id: (gate_up_tensor_name, down_tensor_name)}`` for a layer."""
@@ -2130,6 +2583,67 @@ class Fitq2Checkpoint:
             pairs[eid] = (found_gu[eid], found_dn[eid])
         return pairs
 
+    def discover_mtp_experts(self, stage: int) -> dict[int, tuple[str, ...]]:
+        """Return sorted ``{expert_id: (gate_up, down) | (w1, w3, down)}`` for MTP ``stage``.
+
+        Matches both ``mtp.{stage}.{experts}.{e}.*`` and ``mtp.layers.{stage}.{experts}.{e}.*``
+        for quantized (``packed`` / ``plain8``) MTP routed experts (``role in ("mtp", "mtp_experts")``
+        or ``layer == -1``). Supports both fused ``gate_up``/``down`` and unfused ``w1``/``w3``/``w2``.
+        """
+        st = int(stage)
+        experts_sub = self.names["experts"].strip(".")
+        sub_alts = sorted({experts_sub, "ffn.experts", "mlp.experts"}, key=len, reverse=True)
+        sub_pat = "|".join(re.escape(s) for s in sub_alts)
+        pat = re.compile(
+            rf"^mtp\.(?:layers\.)?{st}\.(?:{sub_pat})\.(\d+)\.([A-Za-z0-9_]+)(?:\.weight)?$"
+        )
+        found_gu: dict[int, str] = {}
+        found_w1: dict[int, str] = {}
+        found_w3: dict[int, str] = {}
+        found_dn: dict[int, str] = {}
+        gu_tags = {"gate_up", "gate_up_proj", "w13", "w1_w3"}
+        w1_tags = {"w1", "gate", "gate_proj"}
+        w3_tags = {"w3", "up", "up_proj"}
+        dn_tags = {"down", "down_proj", "w2"}
+
+        for name, rec in self.tensors.items():
+            if rec["kind"] not in ("packed", "plain8"):
+                continue
+            if rec.get("role") not in ("mtp", "mtp_experts") and int(rec.get("layer", -1)) != -1:
+                continue
+            m = pat.match(name)
+            if m is None:
+                continue
+            eid = int(m.group(1))
+            tag = m.group(2)
+            if tag in gu_tags:
+                found_gu[eid] = name
+            elif tag in w1_tags:
+                found_w1[eid] = name
+            elif tag in w3_tags:
+                found_w3[eid] = name
+            elif tag in dn_tags:
+                found_dn[eid] = name
+
+        eids = sorted(set(found_gu) | set(found_w1) | set(found_w3) | set(found_dn))
+        pairs: dict[int, tuple[str, ...]] = {}
+        for eid in eids:
+            if eid in found_gu:
+                if eid not in found_dn:
+                    raise Fitq2FormatError(
+                        f"mtp stage {st} expert {eid} incomplete: "
+                        f"gate_up={found_gu.get(eid)!r}, down=None"
+                    )
+                pairs[eid] = (found_gu[eid], found_dn[eid])
+            else:
+                if eid not in found_w1 or eid not in found_w3 or eid not in found_dn:
+                    raise Fitq2FormatError(
+                        f"mtp stage {st} expert {eid} incomplete: "
+                        f"w1={found_w1.get(eid)!r}, w3={found_w3.get(eid)!r}, down={found_dn.get(eid)!r}"
+                    )
+                pairs[eid] = (found_w1[eid], found_w3[eid], found_dn[eid])
+        return pairs
+
     def list_moe_layers(self) -> list[int]:
         """Return sorted layer indices that contain FITQ 2.0 routed experts."""
         layers_prefix = self.names["layers"].rstrip(".") + "."
@@ -2145,6 +2659,40 @@ class Fitq2Checkpoint:
             if m is not None:
                 found.add(int(m.group(1)))
         return sorted(found)
+
+    def pack_mtp_moe_layer(
+        self,
+        stage: int,
+        *,
+        tp_rank: int = 0,
+        tp_size: int = 1,
+        num_global_experts: int | None = None,
+        threads: int = 8,
+        prepack_cache_dir: str | Path | None = None,
+        verify_tensor_hashes: bool = False,
+        virtual_layer_idx: int | None = None,
+    ) -> PackedMoELayer:
+        """Pack all routed FITQ 2.0 experts of MTP ``stage`` for ``(tp_rank, tp_size)``."""
+        st = int(stage)
+        v_layer = (
+            int(virtual_layer_idx)
+            if virtual_layer_idx is not None
+            else self.num_main_layers() + st
+        )
+        pairs = self.discover_mtp_experts(st)
+        if not pairs:
+            raise Fitq2FormatError(f"mtp stage {st} has no FITQ 2.0 routed experts")
+        return self._pack_expert_pairs(
+            layer_idx=v_layer,
+            pairs=pairs,
+            label=f"mtp stage {st}",
+            tp_rank=tp_rank,
+            tp_size=tp_size,
+            num_global_experts=num_global_experts,
+            threads=threads,
+            prepack_cache_dir=prepack_cache_dir,
+            verify_tensor_hashes=verify_tensor_hashes,
+        )
 
     def pack_moe_layer(
         self,
@@ -2163,6 +2711,34 @@ class Fitq2Checkpoint:
         within one layer). Uses parallel ``os.preadv`` directly into pre-allocated flat
         contiguous buffers and optionally reads/writes a fast TP prepack cache.
         """
+        pairs = self.discover_layer_experts(layer_idx)
+        if not pairs:
+            raise Fitq2FormatError(f"layer {layer_idx} has no FITQ 2.0 routed experts")
+        return self._pack_expert_pairs(
+            layer_idx=int(layer_idx),
+            pairs=pairs,
+            label=f"layer {layer_idx}",
+            tp_rank=tp_rank,
+            tp_size=tp_size,
+            num_global_experts=num_global_experts,
+            threads=threads,
+            prepack_cache_dir=prepack_cache_dir,
+            verify_tensor_hashes=verify_tensor_hashes,
+        )
+
+    def _pack_expert_pairs(
+        self,
+        *,
+        layer_idx: int,
+        pairs: dict[int, tuple[str, ...]],
+        label: str,
+        tp_rank: int = 0,
+        tp_size: int = 1,
+        num_global_experts: int | None = None,
+        threads: int = 8,
+        prepack_cache_dir: str | Path | None = None,
+        verify_tensor_hashes: bool = False,
+    ) -> PackedMoELayer:
         if not (0 <= tp_rank < tp_size):
             raise Fitq2TPCompatibilityError(f"invalid tp_rank={tp_rank} for tp_size={tp_size}")
 
@@ -2174,25 +2750,32 @@ class Fitq2Checkpoint:
                 if num_global_experts is None or cached.num_global_experts == num_global_experts:
                     return cached
 
-        pairs = self.discover_layer_experts(layer_idx)
-        if not pairs:
-            raise Fitq2FormatError(f"layer {layer_idx} has no FITQ 2.0 routed experts")
-
         expert_ids = tuple(sorted(pairs.keys()))
         Kl = len(expert_ids)
         Kg = max(expert_ids) + 1 if num_global_experts is None else int(num_global_experts)
         if Kg <= max(expert_ids):
             raise Fitq2FormatError(
-                f"layer {layer_idx}: num_global_experts={Kg} <= max expert_id={max(expert_ids)}"
+                f"{label}: num_global_experts={Kg} <= max expert_id={max(expert_ids)}"
             )
 
         # Inspect first expert for layer-uniform geometry & rotation contract
-        gu0_name, dn0_name = pairs[expert_ids[0]]
-        gu0, dn0 = self.tensors[gu0_name], self.tensors[dn0_name]
-        two_I_full, D = int(gu0["shape"][0]), int(gu0["shape"][1])
-        if two_I_full % 2 != 0:
-            raise Fitq2FormatError(f"{gu0_name}: gate_up N={two_I_full} must be even")
-        I_full = two_I_full // 2
+        first_spec = pairs[expert_ids[0]]
+        if len(first_spec) == 2:
+            gu0_name, dn0_name = first_spec
+            gu0, dn0 = self.tensors[gu0_name], self.tensors[dn0_name]
+            two_I_full, D = int(gu0["shape"][0]), int(gu0["shape"][1])
+            if two_I_full % 2 != 0:
+                raise Fitq2FormatError(f"{gu0_name}: gate_up N={two_I_full} must be even")
+            I_full = two_I_full // 2
+        else:
+            w1_0_name, w3_0_name, dn0_name = first_spec
+            gu0_name = w1_0_name
+            gu0, dn0 = self.tensors[w1_0_name], self.tensors[dn0_name]
+            I_full, D = int(gu0["shape"][0]), int(gu0["shape"][1])
+            if tuple(self.tensors[w3_0_name]["shape"]) != (I_full, D):
+                raise Fitq2FormatError(
+                    f"{w3_0_name}: up shape {self.tensors[w3_0_name]['shape']} != [{I_full}, {D}]"
+                )
         if tuple(dn0["shape"]) != (D, I_full):
             raise Fitq2FormatError(
                 f"{dn0_name}: down shape {dn0['shape']} != expected [{D}, {I_full}]"
@@ -2234,29 +2817,71 @@ class Fitq2Checkpoint:
         plan_entries: list[dict[str, Any]] = []
 
         for local_idx, eid in enumerate(expert_ids):
-            gu_name, dn_name = pairs[eid]
-            gu_rec, dn_rec = self.tensors[gu_name], self.tensors[dn_name]
-            if verify_tensor_hashes or self.verify_hashes == "lazy":
-                self.verify_tensor_hash(gu_name)
-                self.verify_tensor_hash(dn_name)
-            if tuple(gu_rec["shape"]) != (2 * I_full, D):
-                raise Fitq2FormatError(f"{gu_name}: shape {gu_rec['shape']} != [{2 * I_full}, {D}]")
+            espec = pairs[eid]
+            unfused_gu = len(espec) == 3
+            if unfused_gu:
+                w1_name, w3_name, dn_name = espec
+                w1_rec, w3_rec, dn_rec = (
+                    self.tensors[w1_name],
+                    self.tensors[w3_name],
+                    self.tensors[dn_name],
+                )
+                if verify_tensor_hashes or self.verify_hashes == "lazy":
+                    self.verify_tensor_hash(w1_name)
+                    self.verify_tensor_hash(w3_name)
+                    self.verify_tensor_hash(dn_name)
+                if tuple(w1_rec["shape"]) != (I_full, D) or tuple(w3_rec["shape"]) != (I_full, D):
+                    raise Fitq2FormatError(
+                        f"{w1_name}/{w3_name}: expected [{I_full}, {D}] each"
+                    )
+                if (int(w1_rec["rot_in"]), int(w1_rec["rot_out"])) != (gu_rot_in, gu_rot_out) or (
+                    int(w3_rec["rot_in"]), int(w3_rec["rot_out"])
+                ) != (gu_rot_in, gu_rot_out):
+                    raise Fitq2FormatError(
+                        f"{w1_name}/{w3_name}: rot differs from layer ({gu_rot_in}, {gu_rot_out})"
+                    )
+                if w1_rec["sign_in"] != shared_gu_sign_name or w3_rec["sign_in"] != shared_gu_sign_name:
+                    raise Fitq2FormatError(
+                        f"{w1_name}/{w3_name}: sign_in differs from layer shared {shared_gu_sign_name!r}"
+                    )
+                w1_code = "plain8" if w1_rec["kind"] == "plain8" else str(w1_rec["code"])
+                w3_code = "plain8" if w3_rec["kind"] == "plain8" else str(w3_rec["code"])
+                if w1_rec["kind"] != w3_rec["kind"] or w1_code != w3_code:
+                    raise Fitq2FormatError(
+                        f"{w1_name} ({w1_code}) and {w3_name} ({w3_code}) must share identical codec"
+                    )
+                gu_rec = w1_rec
+                gu_name = w1_name
+                gu_code = w1_code
+                w3_unit = 1.0 if w3_rec["kind"] == "plain8" else float(w3_rec["unit"])
+            else:
+                gu_name, dn_name = espec
+                w3_name = None
+                w3_rec = None
+                gu_rec, dn_rec = self.tensors[gu_name], self.tensors[dn_name]
+                if verify_tensor_hashes or self.verify_hashes == "lazy":
+                    self.verify_tensor_hash(gu_name)
+                    self.verify_tensor_hash(dn_name)
+                if tuple(gu_rec["shape"]) != (2 * I_full, D):
+                    raise Fitq2FormatError(f"{gu_name}: shape {gu_rec['shape']} != [{2 * I_full}, {D}]")
+                if (int(gu_rec["rot_in"]), int(gu_rec["rot_out"])) != (gu_rot_in, gu_rot_out):
+                    raise Fitq2FormatError(
+                        f"{gu_name}: rot ({gu_rec['rot_in']}, {gu_rec['rot_out']}) != layer ({gu_rot_in}, {gu_rot_out})"
+                    )
+                if gu_rec["sign_in"] != shared_gu_sign_name:
+                    raise Fitq2FormatError(
+                        f"{gu_name}: sign_in={gu_rec['sign_in']!r} differs from layer shared {shared_gu_sign_name!r}"
+                    )
+                gu_code = "plain8" if gu_rec["kind"] == "plain8" else str(gu_rec["code"])
+                w3_unit = 1.0
+
             if tuple(dn_rec["shape"]) != (D, I_full):
                 raise Fitq2FormatError(f"{dn_name}: shape {dn_rec['shape']} != [{D}, {I_full}]")
-            if (int(gu_rec["rot_in"]), int(gu_rec["rot_out"])) != (gu_rot_in, gu_rot_out):
-                raise Fitq2FormatError(
-                    f"{gu_name}: rot ({gu_rec['rot_in']}, {gu_rec['rot_out']}) != layer ({gu_rot_in}, {gu_rot_out})"
-                )
             if (int(dn_rec["rot_in"]), int(dn_rec["rot_out"])) != (dn_rot_in, dn_rot_out):
                 raise Fitq2FormatError(
                     f"{dn_name}: rot ({dn_rec['rot_in']}, {dn_rec['rot_out']}) != layer ({dn_rot_in}, {dn_rot_out})"
                 )
-            if gu_rec["sign_in"] != shared_gu_sign_name:
-                raise Fitq2FormatError(
-                    f"{gu_name}: sign_in={gu_rec['sign_in']!r} differs from layer shared {shared_gu_sign_name!r}"
-                )
 
-            gu_code = "plain8" if gu_rec["kind"] == "plain8" else str(gu_rec["code"])
             dn_code = "plain8" if dn_rec["kind"] == "plain8" else str(dn_rec["code"])
             gu_spec = fitq2_code_spec(gu_code)
             dn_spec = fitq2_code_spec(dn_code)
@@ -2276,6 +2901,12 @@ class Fitq2Checkpoint:
             gu_unit_ratio = (
                 None if gu_u32 == gu_def32 else np.float32(float(gu_u32) / float(gu_def32))
             )
+            w3_unit_ratio = None
+            if unfused_gu:
+                w3_u32 = np.float32(w3_unit)
+                w3_unit_ratio = (
+                    None if w3_u32 == gu_def32 else np.float32(float(w3_u32) / float(gu_def32))
+                )
             dn_unit_ratio = (
                 None if dn_u32 == dn_def32 else np.float32(float(dn_u32) / float(dn_def32))
             )
@@ -2302,6 +2933,9 @@ class Fitq2Checkpoint:
             dn_sh = int(dn_rec["shard"])
             shard_indices_needed.add(gu_sh)
             shard_indices_needed.add(dn_sh)
+            w3_sh = int(w3_rec["shard"]) if w3_rec is not None else -1
+            if w3_sh >= 0:
+                shard_indices_needed.add(w3_sh)
 
             dn_si = dn_rec["sign_in"]
             dn_sign_names.append(dn_si)
@@ -2311,13 +2945,15 @@ class Fitq2Checkpoint:
                 if verify_tensor_hashes or self.verify_hashes == "lazy":
                     self.verify_tensor_hash(dn_si)
 
-            if gu_rec["kind"] == "packed":
-                gu_st_off, gu_st_bytes = self._part_locs[gu_name]["streams"]
-                if tp_size > 1:
-                    max_gu_scratch_bytes = max(max_gu_scratch_bytes, gu_st_bytes)
-            else:
-                gu_st_off, gu_st_bytes = self._part_locs[gu_name]["u8"]
+            gu_part_key = "streams" if gu_rec["kind"] == "packed" else "u8"
+            gu_st_off, gu_st_bytes = self._part_locs[gu_name][gu_part_key]
+            if unfused_gu or gu_rec["kind"] != "packed" or tp_size > 1:
                 max_gu_scratch_bytes = max(max_gu_scratch_bytes, gu_st_bytes)
+            w3_st_loc = None
+            if unfused_gu and w3_name is not None:
+                w3_st_off, w3_st_bytes = self._part_locs[w3_name][gu_part_key]
+                w3_st_loc = (w3_st_off, w3_st_bytes)
+                max_gu_scratch_bytes = max(max_gu_scratch_bytes, w3_st_bytes)
 
             if dn_rec["kind"] == "packed":
                 dn_st_off, dn_st_bytes = self._part_locs[dn_name]["streams"]
@@ -2328,13 +2964,16 @@ class Fitq2Checkpoint:
             plan_entries.append(
                 {
                     "local_idx": local_idx,
+                    "unfused_gu": unfused_gu,
                     "gu_name": gu_name,
+                    "w3_name": w3_name,
                     "dn_name": dn_name,
                     "gu_kind": gu_rec["kind"],
                     "dn_kind": dn_rec["kind"],
                     "gu_W": gu_spec.W,
                     "dn_W": dn_spec.W,
                     "gu_sh": gu_sh,
+                    "w3_sh": w3_sh,
                     "dn_sh": dn_sh,
                     "gu_word_off": gu_word_off,
                     "gu_words": gu_words,
@@ -2343,14 +2982,18 @@ class Fitq2Checkpoint:
                     "gu_srow_off": gu_srow_off,
                     "dn_srow_off": dn_srow_off,
                     "gu_st_loc": (gu_st_off, gu_st_bytes),
+                    "w3_st_loc": w3_st_loc,
                     "dn_st_loc": (dn_st_off, dn_st_bytes),
                     "gu_sr_loc": self._part_locs[gu_name]["s_row"],
+                    "w3_sr_loc": self._part_locs[w3_name]["s_row"] if w3_name is not None else None,
                     "dn_sr_loc": self._part_locs[dn_name]["s_row"],
                     "gu_os_loc": self._part_locs[gu_name].get("out_signs"),
+                    "w3_os_loc": self._part_locs[w3_name].get("out_signs") if w3_name is not None else None,
                     "dn_os_loc": self._part_locs[dn_name].get("out_signs"),
                     "dn_si_sh": dn_si_sh,
                     "dn_si_loc": self._part_locs[dn_si]["bits"] if dn_si is not None else None,
                     "gu_unit_ratio": gu_unit_ratio,
+                    "w3_unit_ratio": w3_unit_ratio,
                     "dn_unit_ratio": dn_unit_ratio,
                 }
             )
@@ -2433,62 +3076,127 @@ class Fitq2Checkpoint:
                 dn_fd = fds[ent["dn_sh"]]
                 gu_w = ent["gu_W"]
                 dn_w = ent["dn_W"]
+                unfused_gu = ent["unfused_gu"]
 
-                # --- gate_up streams: input_major [D/16, 2*I_full/16, W] -> [D/16, 2*I_loc/16, W] ---
+                # --- gate_up streams: input_major [D/16, 2*I_loc/16, W] ---
                 gu_dst = gu_streams_i32[ent["gu_word_off"] : ent["gu_word_off"] + ent["gu_words"]]
                 gu_st_off, gu_st_nb = ent["gu_st_loc"]
-                if ent["gu_kind"] == "packed":
-                    if tp_size == 1:
-                        _pread_full(gu_fd, memoryview(gu_dst.view(np.uint8)), gu_st_off)
-                    else:
+                if not unfused_gu:
+                    if ent["gu_kind"] == "packed":
+                        if tp_size == 1:
+                            _pread_full(gu_fd, memoryview(gu_dst.view(np.uint8)), gu_st_off)
+                        else:
+                            sc = _get_scratch(gu_st_nb)
+                            _pread_full(gu_fd, memoryview(sc), gu_st_off)
+                            src = sc.view("<u4").reshape(k_slabs, (2 * I_full) // 16, gu_w)
+                            dst = gu_dst.view("<u4").reshape(k_slabs, (2 * I_loc) // 16, gu_w)
+                            half_t = I_loc // 16
+                            dst[:, :half_t, :] = src[:, g_t0:g_t1, :]
+                            dst[:, half_t:, :] = src[:, u_t0:u_t1, :]
+                    else:  # plain8 u8 [2*I_full, D] stored row-major as i32 words
                         sc = _get_scratch(gu_st_nb)
                         _pread_full(gu_fd, memoryview(sc), gu_st_off)
-                        src = sc.view("<u4").reshape(k_slabs, (2 * I_full) // 16, gu_w)
+                        q_full = sc.reshape(2 * I_full, D)
+                        if tp_size == 1:
+                            q_loc = np.ascontiguousarray(q_full)
+                        else:
+                            q_loc = np.ascontiguousarray(
+                                np.concatenate(
+                                    [q_full[i0:i1], q_full[I_full + i0 : I_full + i1]], axis=0
+                                )
+                            )
+                        gu_dst[...] = q_loc.view("<i4").reshape(-1)
+                else:
+                    w3_fd = fds[ent["w3_sh"]]
+                    w3_st_off, w3_st_nb = ent["w3_st_loc"]
+                    if ent["gu_kind"] == "packed":
                         dst = gu_dst.view("<u4").reshape(k_slabs, (2 * I_loc) // 16, gu_w)
                         half_t = I_loc // 16
-                        dst[:, :half_t, :] = src[:, g_t0:g_t1, :]
-                        dst[:, half_t:, :] = src[:, u_t0:u_t1, :]
-                else:  # plain8 u8 [2*I_full, D] stored row-major as i32 words
-                    sc = _get_scratch(gu_st_nb)
-                    _pread_full(gu_fd, memoryview(sc), gu_st_off)
-                    q_full = sc.reshape(2 * I_full, D)
-                    if tp_size == 1:
-                        q_loc = np.ascontiguousarray(q_full)
-                    else:
-                        q_loc = np.ascontiguousarray(
-                            np.concatenate([q_full[i0:i1], q_full[I_full + i0 : I_full + i1]], axis=0)
-                        )
-                    gu_dst[...] = q_loc.view("<i4").reshape(-1)
+                        sc1 = _get_scratch(gu_st_nb)
+                        _pread_full(gu_fd, memoryview(sc1), gu_st_off)
+                        dst[:, :half_t, :] = sc1.view("<u4").reshape(k_slabs, I_full // 16, gu_w)[
+                            :, g_t0:g_t1, :
+                        ]
+                        sc3 = _get_scratch(w3_st_nb)
+                        _pread_full(w3_fd, memoryview(sc3), w3_st_off)
+                        dst[:, half_t:, :] = sc3.view("<u4").reshape(k_slabs, I_full // 16, gu_w)[
+                            :, g_t0:g_t1, :
+                        ]
+                    else:  # plain8 unfused w1 [I_full, D] + w3 [I_full, D]
+                        q_loc = np.empty((2 * I_loc, D), dtype=np.uint8)
+                        sc1 = _get_scratch(gu_st_nb)
+                        _pread_full(gu_fd, memoryview(sc1), gu_st_off)
+                        q_loc[:I_loc] = sc1.reshape(I_full, D)[i0:i1]
+                        sc3 = _get_scratch(w3_st_nb)
+                        _pread_full(w3_fd, memoryview(sc3), w3_st_off)
+                        q_loc[I_loc:] = sc3.reshape(I_full, D)[i0:i1]
+                        gu_dst[...] = q_loc.view("<i4").reshape(-1)
 
                 # --- gate_up s_row (raw FP32; scaled only if custom unit != default_unit) ---
                 gu_sr_off_f, gu_sr_nb = ent["gu_sr_loc"]
                 gu_sr_dst = gu_srow_f32[ent["gu_srow_off"] : ent["gu_srow_off"] + 2 * I_loc]
-                if tp_size == 1:
-                    _pread_full(gu_fd, memoryview(gu_sr_dst.view(np.uint8)), gu_sr_off_f)
+                if not unfused_gu:
+                    if tp_size == 1:
+                        _pread_full(gu_fd, memoryview(gu_sr_dst.view(np.uint8)), gu_sr_off_f)
+                    else:
+                        half_b = I_loc * 4
+                        dst_u8 = memoryview(gu_sr_dst.view(np.uint8))
+                        _pread_full(gu_fd, dst_u8[:half_b], gu_sr_off_f + i0 * 4)
+                        _pread_full(gu_fd, dst_u8[half_b:], gu_sr_off_f + (I_full + i0) * 4)
+                    if ent["gu_unit_ratio"] is not None:
+                        gu_sr_dst *= ent["gu_unit_ratio"]
                 else:
+                    w3_fd = fds[ent["w3_sh"]]
+                    w3_sr_off_f, _ = ent["w3_sr_loc"]
                     half_b = I_loc * 4
                     dst_u8 = memoryview(gu_sr_dst.view(np.uint8))
                     _pread_full(gu_fd, dst_u8[:half_b], gu_sr_off_f + i0 * 4)
-                    _pread_full(gu_fd, dst_u8[half_b:], gu_sr_off_f + (I_full + i0) * 4)
-                if ent["gu_unit_ratio"] is not None:
-                    gu_sr_dst *= ent["gu_unit_ratio"]
+                    _pread_full(w3_fd, dst_u8[half_b:], w3_sr_off_f + i0 * 4)
+                    if ent["gu_unit_ratio"] is not None:
+                        gu_sr_dst[:I_loc] *= ent["gu_unit_ratio"]
+                    if ent["w3_unit_ratio"] is not None:
+                        gu_sr_dst[I_loc:] *= ent["w3_unit_ratio"]
 
                 # --- gate_up out_signs ---
                 if gu_rot_out > 1:
                     os_off, os_nb = ent["gu_os_loc"]
-                    if tp_size == 1:
-                        _pread_full(gu_fd, memoryview(gu_out_signs_i32[e].view(np.uint8)), os_off)
-                    elif (i0 & 31) == 0 and (i1 & 31) == 0 and (I_full & 31) == 0:
-                        half_b = (I_loc // 32) * 4
-                        dst_u8 = memoryview(gu_out_signs_i32[e].view(np.uint8))
-                        _pread_full(gu_fd, dst_u8[:half_b], os_off + (i0 // 32) * 4)
-                        _pread_full(gu_fd, dst_u8[half_b:], os_off + ((I_full + i0) // 32) * 4)
+                    if not unfused_gu:
+                        if tp_size == 1:
+                            _pread_full(gu_fd, memoryview(gu_out_signs_i32[e].view(np.uint8)), os_off)
+                        elif (i0 & 31) == 0 and (i1 & 31) == 0 and (I_full & 31) == 0:
+                            half_b = (I_loc // 32) * 4
+                            dst_u8 = memoryview(gu_out_signs_i32[e].view(np.uint8))
+                            _pread_full(gu_fd, dst_u8[:half_b], os_off + (i0 // 32) * 4)
+                            _pread_full(gu_fd, dst_u8[half_b:], os_off + ((I_full + i0) // 32) * 4)
+                        else:
+                            raw_os = np.empty(os_nb // 4, dtype="<u4")
+                            _pread_full(gu_fd, memoryview(raw_os.view(np.uint8)), os_off)
+                            gu_out_signs_i32[e] = slice_sign_bits(
+                                raw_os, [(i0, i1), (I_full + i0, I_full + i1)]
+                            )
                     else:
-                        raw_os = np.empty(os_nb // 4, dtype="<u4")
-                        _pread_full(gu_fd, memoryview(raw_os.view(np.uint8)), os_off)
-                        gu_out_signs_i32[e] = slice_sign_bits(
-                            raw_os, [(i0, i1), (I_full + i0, I_full + i1)]
-                        )
+                        w3_fd = fds[ent["w3_sh"]]
+                        w3_os_off, w3_os_nb = ent["w3_os_loc"]
+                        if (i0 & 31) == 0 and (i1 & 31) == 0 and (I_loc & 31) == 0:
+                            half_b = (I_loc // 32) * 4
+                            dst_u8 = memoryview(gu_out_signs_i32[e].view(np.uint8))
+                            _pread_full(gu_fd, dst_u8[:half_b], os_off + (i0 // 32) * 4)
+                            _pread_full(w3_fd, dst_u8[half_b:], w3_os_off + (i0 // 32) * 4)
+                        else:
+                            raw1 = np.empty(os_nb // 4, dtype="<u4")
+                            raw3 = np.empty(w3_os_nb // 4, dtype="<u4")
+                            _pread_full(gu_fd, memoryview(raw1.view(np.uint8)), os_off)
+                            _pread_full(w3_fd, memoryview(raw3.view(np.uint8)), w3_os_off)
+                            s1 = slice_sign_bits(raw1, [(i0, i1)]).view("<u4")
+                            s3 = slice_sign_bits(raw3, [(i0, i1)]).view("<u4")
+                            out_u = np.zeros((gu_os_words,), dtype="<u4")
+                            for bi in range(I_loc):
+                                if (int(s1[bi >> 5]) >> (bi & 31)) & 1:
+                                    out_u[bi >> 5] |= np.uint32(1 << (bi & 31))
+                                if (int(s3[bi >> 5]) >> (bi & 31)) & 1:
+                                    p2 = I_loc + bi
+                                    out_u[p2 >> 5] |= np.uint32(1 << (p2 & 31))
+                            gu_out_signs_i32[e] = out_u.view(np.int32)
 
                 # --- down streams: input_major [I_full/16, D/16, W] -> contiguous K-slab! ---
                 dn_dst = dn_streams_i32[ent["dn_word_off"] : ent["dn_word_off"] + ent["dn_words"]]
@@ -2660,6 +3368,26 @@ class Fitq2Checkpoint:
             return reader.lookup_rows(
                 row_ids, out_dtype=out_dtype, allow_negative_zero=allow_negative_zero
             )
+
+    def detach_open_tables(self) -> list[Fitq2TableReader]:
+        """Detach externally-owned ``Fitq2TableReader`` instances so ``close()`` leaves them open."""
+        tables = list(self._open_tables)
+        self._open_tables.clear()
+        return tables
+
+    def release_manifest_cache(self, *, detach_tables: bool = True) -> None:
+        """Drop heavy manifest/header dicts from host RAM after weight loading completes."""
+        if detach_tables:
+            self.detach_open_tables()
+        else:
+            self.close()
+        self.tensors.clear()
+        self._shard_headers.clear()
+        self._part_locs.clear()
+        self._verified_tensors.clear()
+        self._manifest_bytes = b""
+        if isinstance(self.meta, dict):
+            self.meta.pop("tensor_sha256", None)
 
     def close(self) -> None:
         for t in self._open_tables:

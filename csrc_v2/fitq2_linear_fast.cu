@@ -412,13 +412,11 @@ __device__ __forceinline__ void lin_decode_tile(uint32_t p00, uint32_t p01, uint
     a0 = lin_decode_quad<CODE>(__funnelshift_l(w01, w00, st.sh), 0u, 0u, st);
     a1 = lin_decode_quad<CODE>(__funnelshift_l(w11, w10, st.sh), 0u, 0u, st);
   } else if constexpr (CT::fb == 3) {
+    // Unpredicated fq5 (fb=3): sub=2,3 hold u1 in fa; sub=6 (u0) and sub=7 (u2) pull u1 via xor-4 shuffle.
     const uint32_t fa_0 = lds32_imm<OFF>(pfa);
     const uint32_t fa_1 = lds32_imm<OFF + CT::fhalf()>(pfa);
-    uint32_t fb_0 = 0u, fb_1 = 0u;
-    if (st.fmaskB) {
-      fb_0 = lds32_imm<OFF + 4u>(pfa);
-      fb_1 = lds32_imm<OFF + CT::fhalf() + 4u>(pfa);
-    }
+    const uint32_t fb_0 = __shfl_xor_sync(0xffffffffu, fa_0, 4);
+    const uint32_t fb_1 = __shfl_xor_sync(0xffffffffu, fa_1, 4);
     a0 = lin_decode_quad<CODE>(__funnelshift_l(w01, w00, st.sh), fa_0, fb_0, st);
     a1 = lin_decode_quad<CODE>(__funnelshift_l(w11, w10, st.sh), fa_1, fb_1, st);
   } else {
@@ -432,6 +430,7 @@ __device__ __forceinline__ void lin_decode_tile(uint32_t p00, uint32_t p01, uint
 template <int CODE, int TR, int NST, int G>
 __device__ __forceinline__ void run_lin_kloop(const LinearGemmParams& p, const uint32_t sm, LinKSetup st, int m0,
                                               int nrows_m, int nb_K, int b_lo, int b_cnt, float (&facc)[G][4]) {
+  static_assert(G == 1 || (G % 2) == 0, "run_lin_kloop requires G == 1 or even G");
   using Sm = LinPackedSmem<TR, NST>;
   using CT = LinCodeTraits<CODE>;
   constexpr uint32_t AST = Sm::AST;
@@ -720,11 +719,12 @@ __global__ void __launch_bounds__(kThreads, OCC) linear_packed_kernel(const Line
       st.fshB = 4u;
       st.fmaskB = 0x04040404u;
     } else {
-      st.fa0 += uint32_t(4 * (g0 + 1));
-      st.fshA = 7u;
-      st.fmaskA = 0x01010101u;
-      st.fshB = 5u;
-      st.fmaskB = 0x06060606u;
+      // sub == 7 loads u2 (g0 + 2) as fa and pulls u1 from lane sub=3 (7 ^ 4) via __shfl_xor_sync(fa, 4).
+      st.fa0 += uint32_t(4 * (g0 + 2));
+      st.fshA = 5u;
+      st.fmaskA = 0x06060606u;
+      st.fshB = 7u;
+      st.fmaskB = 0x01010101u;
     }
   } else if (fb == 4) {
     st.fa0 += uint32_t(4 * (lane >> 1));
@@ -778,6 +778,7 @@ struct LinPlain8Smem {
 
 template <int TR, int NST, int G, int OCC>
 __global__ void __launch_bounds__(kThreads, OCC) linear_plain8_kernel(const LinearGemmParams p) {
+  static_assert(G == 1 || (G % 2) == 0, "linear_plain8_kernel requires G == 1 or even G");
   using Sm = LinPlain8Smem<TR, NST>;
   constexpr int OVEC_G = 8 * G * 4;
   constexpr uint32_t AST = Sm::AST;
@@ -1016,23 +1017,29 @@ int choose_tr(int M) {
   return 32;
 }
 
+template <auto KernelFn>
+void set_smem_once(int smem) {
+  if (smem <= 48 * 1024) return;
+  int dev = 0;
+  C10_CUDA_CHECK(cudaGetDevice(&dev));
+  static int cached[64] = {0};
+  const int idx = (dev >= 0 && dev < 64) ? dev : 0;
+  if (cached[idx] >= smem) return;
+  C10_CUDA_CHECK(cudaFuncSetAttribute(KernelFn, cudaFuncAttributeMaxDynamicSharedMemorySize, smem));
+  cached[idx] = smem;
+}
+
 template <int TR, int NST, int G, int OCC>
 void launch_packed(const LinearGemmParams& gp, dim3 grid, cudaStream_t st) {
   constexpr int smem = LinPackedSmem<TR, NST>::SMEM;
-  if (smem > 48 * 1024) {
-    C10_CUDA_CHECK(
-        cudaFuncSetAttribute(linear_packed_kernel<TR, NST, G, OCC>, cudaFuncAttributeMaxDynamicSharedMemorySize, smem));
-  }
+  set_smem_once<linear_packed_kernel<TR, NST, G, OCC>>(smem);
   linear_packed_kernel<TR, NST, G, OCC><<<grid, kThreads, smem, st>>>(gp);
 }
 
 template <int TR, int NST, int G, int OCC>
 void launch_plain8(const LinearGemmParams& gp, dim3 grid, cudaStream_t st) {
   constexpr int smem = LinPlain8Smem<TR, NST>::SMEM;
-  if (smem > 48 * 1024) {
-    C10_CUDA_CHECK(
-        cudaFuncSetAttribute(linear_plain8_kernel<TR, NST, G, OCC>, cudaFuncAttributeMaxDynamicSharedMemorySize, smem));
-  }
+  set_smem_once<linear_plain8_kernel<TR, NST, G, OCC>>(smem);
   linear_plain8_kernel<TR, NST, G, OCC><<<grid, kThreads, smem, st>>>(gp);
 }
 
@@ -1041,6 +1048,7 @@ void launch_plain8(const LinearGemmParams& gp, dim3 grid, cudaStream_t st) {
 bool linear_fast2_supported(const LinearCallV2& c) {
   if (c.code_id < 0 || c.code_id >= kNumCodes) return false;
   if (c.M <= 0 || c.N < 128 || (c.N % 128) != 0) return false;
+  if ((c.M + 31) / 32 > 65535) return false;  // gridDim.y hardware limit (P1-9)
   if (c.K < 128 || (c.K % 128) != 0) return false;
   if (c.b_a8 != 128) return false;
   if (!is_pow2_int(c.rot_in) || c.rot_in > 4096 || (c.K % c.rot_in) != 0) return false;
@@ -1093,7 +1101,8 @@ void run_linear_fast2_gemm(const LinearCallV2& c, cudaStream_t st) {
   const int tr = choose_tr(c.M);
   const int m_tiles = (c.M + tr - 1) / tr;
   const int n_tiles = c.N / 128;
-  const int S = std::max(1, c.split_k);
+  const int nb_K = c.K / 128;
+  const int S = std::max(1, std::min(c.split_k, nb_K));
 
   LinearGemmParams gp{};
   gp.streams = c.streams;

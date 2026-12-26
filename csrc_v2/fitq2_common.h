@@ -10,7 +10,8 @@
 
 namespace fitq2 {
 
-constexpr int kHdrWords = 64;
+constexpr int kHdrWords = 192;  // 0:rtotal, 1:ttotal, 8..40:pass offsets, 42..171:dynamic queue counters
+constexpr int kHdrQueueBase = 42;
 constexpr int kPassBase = 8;
 constexpr int kMaxPasses = 32;
 constexpr int kSplitUnits = 256;
@@ -85,8 +86,12 @@ inline int64_t general_h_slots_v2(int64_t R, int64_t A, int64_t D, int64_t I) {
 //   expert_meta[Kl, 6] int64:
 //     [e,0]=gu_code_id, [e,1]=dn_code_id, [e,2]=gu_stream_word_off,
 //     [e,3]=dn_stream_word_off, [e,4]=gu_srow_off, [e,5]=dn_srow_off
-//   gu_srow / dn_srow hold raw manifest FP32 s_row; kernels multiply by code_unit(code_id).
-//   gu_streams / dn_streams store input_major [K/16, N/16, W] tiles per expert.
+//     INVARIANT (P1-4): gu_stream_word_off and dn_stream_word_off MUST be multiples of 4 (16-byte aligned)
+//     for SM80 cp.async.cg 16-byte transfers on the fast path.
+//   gu_srow / dn_srow hold FP32 s_row; MoE kernels multiply by canonical code_unit(code_id) (loader pre-scales
+//     s_row by rec_unit / code_unit(code_id) if a checkpoint overrides the default manifest unit, P1-8).
+//   gu_streams / dn_streams store input_major [K/16, N/16, W] tiles per packed expert (or row-major uint8
+//     [N, K] for plain8 code_id == 15).
 struct CallV2 {
   const __nv_bfloat16* x;
   const int* ids;

@@ -38,6 +38,7 @@ Environment variables:
 from __future__ import annotations
 
 import dataclasses
+import gc
 import importlib.util
 import json
 import os
@@ -133,14 +134,104 @@ _FITQ2_OPS: Any = None
 _FITQ2_CKPT_CACHE: dict[str, Any] = {}
 _FITQ2_DETECT_CACHE: dict[str, bool] = {}
 _FITQ2_SHARED_WS: dict[tuple[str, int], tuple[torch.Tensor, int]] = {}
+_PENDING_LOAD_METHODS: dict[str, set[int]] = {}
 
 _MOE_PREFIX_RE = re.compile(r"(?:^|\.)layers\.(\d+)\.(?:ffn|mlp)\.experts$")
+_FITQ2_ALLOWED_LOAD_FORMATS: frozenset[str] = frozenset({"auto", "safetensors", "dummy"})
+_PLAIN8_CODE_ID = 15
+_KNOB_FORCE_GENERAL = 0
 
 
 def set_fitq2_ops_for_testing(ops: Any) -> None:
     """Inject a custom or mock ``_fitq2_C`` ops namespace for unit testing."""
     global _FITQ2_OPS
     _FITQ2_OPS = ops
+
+
+def release_fitq2_checkpoint_cache(
+    model_dir: str | Path | None = None,
+    *,
+    detach_open_tables: bool = True,
+    run_gc: bool = False,
+) -> int:
+    """Release heavy FITQ 2.0 manifest/header dicts from host RAM after model load.
+
+    When ``detach_open_tables=True`` (default), any ``Fitq2TableReader`` already bound to
+    ``DiskOffloadEngramTable._fitq2_reader`` is detached before clearing so live Engram
+    disk readers remain open and intact.
+    """
+    if model_dir is not None:
+        key = str(Path(model_dir).resolve())
+        keys = [key] if key in _FITQ2_CKPT_CACHE else []
+    else:
+        keys = list(_FITQ2_CKPT_CACHE.keys())
+    released = 0
+    for key in keys:
+        ckpt = _FITQ2_CKPT_CACHE.pop(key, None)
+        _PENDING_LOAD_METHODS.pop(key, None)
+        if ckpt is None:
+            continue
+        try:
+            if hasattr(ckpt, "release_manifest_cache"):
+                ckpt.release_manifest_cache(detach_tables=detach_open_tables)
+            elif not detach_open_tables:
+                ckpt.close()
+        except Exception:
+            pass
+        released += 1
+    if released and run_gc:
+        gc.collect()
+    return released
+
+
+def _register_pending_load_method(model_dir: str | Path, method: Any) -> None:
+    key = str(Path(model_dir).resolve())
+    _PENDING_LOAD_METHODS.setdefault(key, set()).add(id(method))
+
+
+def _mark_load_method_done(model_dir: str | Path, method: Any) -> None:
+    key = str(Path(model_dir).resolve())
+    pending = _PENDING_LOAD_METHODS.get(key)
+    if pending is None:
+        return
+    pending.discard(id(method))
+    if not pending:
+        _PENDING_LOAD_METHODS.pop(key, None)
+        if os.environ.get("VLLM_FITQ2_RELEASE_CACHE_AFTER_LOAD", "1").strip() != "0":
+            release_fitq2_checkpoint_cache(key, detach_open_tables=True, run_gc=False)
+
+
+def validate_fitq2_load_config(vllm_cfg: Any = None) -> None:
+    """Fail fast if incompatible ``--load-format`` or ``enable_multithread_load`` is active.
+
+    FITQ 2.0 zero-mmap safetensors handling patches ``safetensors_weights_iterator``;
+    alternative loaders (``fastsafetensors``, ``runai_streamer``, ``instanttensor``,
+    ``pt``, ``npcache``) or ``enable_multithread_load=True`` bypass it and would try to
+    mmap giant Engram shards or load raw ``.streams`` keys directly.
+    """
+    if vllm_cfg is None:
+        vllm_cfg = get_current_vllm_config_or_none()
+    if vllm_cfg is None:
+        return
+    load_cfg = getattr(vllm_cfg, "load_config", None)
+    if load_cfg is None:
+        return
+    raw_fmt = getattr(load_cfg, "load_format", "auto")
+    load_fmt = str(raw_fmt if raw_fmt is not None else "auto").strip().lower()
+    if load_fmt not in _FITQ2_ALLOWED_LOAD_FORMATS:
+        raise ValueError(
+            f"FITQ 2.0 checkpoints require --load-format in "
+            f"{sorted(_FITQ2_ALLOWED_LOAD_FORMATS)}, got load_format={raw_fmt!r}; "
+            "fastsafetensors / runai_streamer / pt / npcache bypass FITQ 2.0 zero-mmap "
+            "shard handling and are unsupported."
+        )
+    extra_cfg = getattr(load_cfg, "model_loader_extra_config", None)
+    if isinstance(extra_cfg, dict) and bool(extra_cfg.get("enable_multithread_load", False)):
+        raise ValueError(
+            "FITQ 2.0 checkpoints do not support "
+            "model_loader_extra_config.enable_multithread_load=True (bypasses FITQ 2.0 "
+            "safetensors shard handling); use VLLM_FITQ2_PACK_THREADS for parallel MoE packing."
+        )
 
 
 def reset_fitq2_runtime_caches() -> None:
@@ -154,6 +245,7 @@ def reset_fitq2_runtime_caches() -> None:
     _FITQ2_CKPT_CACHE.clear()
     _FITQ2_DETECT_CACHE.clear()
     _FITQ2_SHARED_WS.clear()
+    _PENDING_LOAD_METHODS.clear()
     _FITQ2_OPS = None
 
 
@@ -284,32 +376,125 @@ def _is_wo_a_layer(layer: Any, prefix: str) -> bool:
     )
 
 
-def _layer_normalized_candidates(ckpt: Any, clean: str) -> list[str]:
+def _get_num_hidden_layers(ckpt: Any, num_hidden_layers: int | None = None) -> int:
+    """Resolve main backbone decoder layer count (e.g. 40 for DeepSeek-V4.1)."""
+    if num_hidden_layers is not None and int(num_hidden_layers) > 0:
+        return int(num_hidden_layers)
+    vllm_cfg = get_current_vllm_config_or_none()
+    if vllm_cfg is not None:
+        mc = getattr(vllm_cfg, "model_config", None)
+        hf_cfg = getattr(mc, "hf_config", None) if mc is not None else None
+        if hf_cfg is not None:
+            for obj in (hf_cfg, getattr(hf_cfg, "text_config", None)):
+                nhl = getattr(obj, "num_hidden_layers", None) if obj is not None else None
+                if isinstance(nhl, int) and nhl > 0:
+                    return nhl
+    if hasattr(ckpt, "num_main_layers"):
+        n = int(ckpt.num_main_layers())
+        if n > 0:
+            return n
+    return 0
+
+
+def _layer_normalized_candidates(
+    ckpt: Any,
+    clean: str,
+    *,
+    num_hidden_layers: int | None = None,
+) -> list[str]:
     out = [clean]
     m = re.search(r"(?:^|\.)layers\.(\d+)\.(.+)$", clean)
     if m is not None:
+        layer_idx = int(m.group(1))
+        rest = m.group(2)
         layers_root = ckpt.names["layers"].rstrip(".") + "."
-        norm = f"{layers_root}{m.group(1)}.{m.group(2)}"
-        if norm != clean:
+        norm = f"{layers_root}{layer_idx}.{rest}"
+        if norm not in out:
             out.append(norm)
+        nhl = _get_num_hidden_layers(ckpt, num_hidden_layers)
+        if nhl > 0 and layer_idx >= nhl:
+            stage = layer_idx - nhl
+            for mtp_cand in (f"mtp.{stage}.{rest}", f"mtp.layers.{stage}.{rest}"):
+                if mtp_cand not in out:
+                    out.append(mtp_cand)
     return out
 
 
-def resolve_manifest_tensor_names(ckpt: Any, prefix: str) -> tuple[str, ...] | None:
+def resolve_manifest_tensor_names(
+    ckpt: Any,
+    prefix: str,
+    *,
+    num_hidden_layers: int | None = None,
+) -> tuple[str, ...] | None:
     """Resolve a vLLM linear module prefix to 1 (or fused tuple of >=2) FITQ 2.0 manifest names.
 
-    Handles both fused manifest tensors (e.g. ``gate_up``) and unfused pairs used in
-    real published checkpoints such as ``DeepSeek-V4.1-Flash-1214-FITQ2-2.60bpw``:
+    Handles backbone layers, unfused pairs, AND DSpark/MTP prefixes:
       * ``*.shared_experts.gate_up_proj`` -> ``(*.shared_experts.w1.weight, *.shared_experts.w3.weight)``
       * ``*.shared_experts.down_proj``    -> ``(*.shared_experts.w2.weight,)``
       * ``*.attn.fused_wqa_wkv``          -> ``(*.attn.wq_a.weight, *.attn.wkv.weight)``
       * ``*.attn.compressor.fused_wkv_wgate`` -> ``(*.compressor.wkv.weight, *.compressor.wgate.weight)``
+      * ``model.layers.{40+s}.*``         -> ``mtp.{s}.*`` (and ``mtp.layers.{s}.*``)
+      * ``model.main_proj``               -> ``mtp.0.main_proj.weight``
+      * ``model.context_wkv_proj``        -> ``(mtp.0.attn.wkv.weight, mtp.1.attn.wkv.weight, ...)``
     """
     tensors = ckpt.tensors
     clean = prefix.strip(".")
 
+    # 0. DSpark / MTP top-level projections (main_proj, context_wkv_proj, markov/confidence heads)
+    if clean in ("main_proj", "model.main_proj"):
+        for cand in (
+            "mtp.0.main_proj.weight",
+            "mtp.0.main_proj",
+            "mtp.layers.0.main_proj.weight",
+            "mtp.layers.0.main_proj",
+        ):
+            if cand in tensors:
+                return (cand,)
+    if clean in ("context_wkv_proj", "model.context_wkv_proj"):
+        stages = ckpt.list_mtp_stages() if hasattr(ckpt, "list_mtp_stages") else []
+        if stages:
+            wkv_parts: list[str] = []
+            for st in stages:
+                hit = None
+                for cand in (
+                    f"mtp.{st}.attn.wkv.weight",
+                    f"mtp.{st}.attn.wkv",
+                    f"mtp.layers.{st}.attn.wkv.weight",
+                    f"mtp.layers.{st}.attn.wkv",
+                ):
+                    if cand in tensors:
+                        hit = cand
+                        break
+                if hit is None:
+                    wkv_parts = []
+                    break
+                wkv_parts.append(hit)
+            if wkv_parts:
+                return tuple(wkv_parts)
+    if clean in (
+        "markov_head.markov_w1",
+        "model.markov_head.markov_w1",
+        "markov_head.markov_w2",
+        "model.markov_head.markov_w2",
+        "confidence_head.proj",
+        "model.confidence_head.proj",
+    ):
+        stages = ckpt.list_mtp_stages() if hasattr(ckpt, "list_mtp_stages") else []
+        if stages:
+            last_st = stages[-1]
+            if clean.endswith("markov_w1"):
+                tails = ("markov_head.embed.weight", "markov_head.markov_w1.weight")
+            elif clean.endswith("markov_w2"):
+                tails = ("markov_head.head.weight", "markov_head.markov_w2.weight")
+            else:
+                tails = ("confidence_head.proj.weight",)
+            for tail in tails:
+                for cand in (f"mtp.{last_st}.{tail}", f"mtp.layers.{last_st}.{tail}"):
+                    if cand in tensors:
+                        return (cand,)
+
     # 1. Direct single-tensor matches (including lm_head -> meta.names["head"])
-    bases = _layer_normalized_candidates(ckpt, clean)
+    bases = _layer_normalized_candidates(ckpt, clean, num_hidden_layers=num_hidden_layers)
     direct: list[str] = []
     for b in bases:
         direct.extend([b, f"{b}.weight"])
@@ -354,9 +539,14 @@ def resolve_manifest_tensor_names(ckpt: Any, prefix: str) -> tuple[str, ...] | N
     return None
 
 
-def resolve_manifest_tensor_name(ckpt: Any, prefix: str) -> str | None:
+def resolve_manifest_tensor_name(
+    ckpt: Any,
+    prefix: str,
+    *,
+    num_hidden_layers: int | None = None,
+) -> str | None:
     """Resolve a vLLM module prefix to a single FITQ 2.0 tensor name (or None if unfused/absent)."""
-    res = resolve_manifest_tensor_names(ckpt, prefix)
+    res = resolve_manifest_tensor_names(ckpt, prefix, num_hidden_layers=num_hidden_layers)
     if res is not None and len(res) == 1:
         return res[0]
     return None
@@ -473,13 +663,16 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
         model_dir: str | Path,
         *,
         num_global_experts: int | None = None,
+        mtp_stage: int | None = None,
     ) -> None:
         super().__init__(moe)
         self.layer_idx = int(layer_idx)
+        self.mtp_stage: int | None = None if mtp_stage is None else int(mtp_stage)
         self.model_dir = Path(model_dir)
         self._num_global_experts_hint = num_global_experts
 
         vllm_cfg = get_current_vllm_config()
+        validate_fitq2_load_config(vllm_cfg)
         self._max_num_batched_tokens = max(
             int(vllm_cfg.scheduler_config.max_num_batched_tokens), 512
         )
@@ -496,6 +689,7 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
         self.dn_rot_in = 128
         self.dn_rot_out = 128
         self.a8_block_size = 128
+        self._has_plain8_experts = False
 
         self._ws_max_rows = 0
         self._ws: torch.Tensor | None = None
@@ -531,113 +725,222 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
         self.intermediate_size = int(intermediate_size_per_partition)
         self.swiglu_limit = float(getattr(layer, "swiglu_limit", 10.0) or 0.0)
         layer.params_dtype = params_dtype
+        _register_pending_load_method(self.model_dir, self)
 
     def process_weights_after_loading(self, layer: RoutedExperts) -> None:
         t0 = time.perf_counter()
-        device = (
-            layer.w13_weight.device
-            if hasattr(layer, "w13_weight") and layer.w13_weight is not None
-            else torch.device("cuda", torch.cuda.current_device())
-        )
-        tp_rank = get_tensor_model_parallel_rank()
-        tp_size = get_tensor_model_parallel_world_size()
+        try:
+            device = (
+                layer.w13_weight.device
+                if hasattr(layer, "w13_weight") and layer.w13_weight is not None
+                else torch.device("cuda", torch.cuda.current_device())
+            )
+            tp_rank = get_tensor_model_parallel_rank()
+            tp_size = get_tensor_model_parallel_world_size()
 
-        if self._is_dummy:
-            # Respect checkpoint rotation / a8_block_size if manifest is readable
-            gu_ri = gu_ro = dn_ri = dn_ro = 128
-            a8_bs = 128
-            if is_fitq2_model_dir(self.model_dir):
+            if self._is_dummy:
+                # Respect checkpoint rotation / a8_block_size if manifest is readable
+                gu_ri = gu_ro = dn_ri = dn_ro = 128
+                a8_bs = 128
+                if is_fitq2_model_dir(self.model_dir):
+                    ckpt = _get_checkpoint(self.model_dir)
+                    a8_bs = 0 if ckpt.a8_block_size is None else int(ckpt.a8_block_size)
+                    pairs = (
+                        ckpt.discover_mtp_experts(self.mtp_stage)
+                        if self.mtp_stage is not None
+                        else ckpt.discover_layer_experts(self.layer_idx)
+                    )
+                    if pairs:
+                        spec0 = pairs[min(pairs)]
+                        gu0, dn0 = spec0[0], spec0[-1]
+                        gu_ri = int(ckpt.tensors[gu0]["rot_in"])
+                        gu_ro = int(ckpt.tensors[gu0]["rot_out"])
+                        dn_ri = int(ckpt.tensors[dn0]["rot_in"])
+                        dn_ro = int(ckpt.tensors[dn0]["rot_out"])
+                packed_t = _build_dummy_moe_buffers(
+                    num_experts=self.num_global_experts,
+                    hidden_size=self.hidden_size,
+                    intermediate_size_per_partition=self.intermediate_size,
+                    gu_rot_in=gu_ri,
+                    gu_rot_out=gu_ro,
+                    dn_rot_in=dn_ri,
+                    dn_rot_out=dn_ro,
+                    a8_block_size=a8_bs,
+                    device=device,
+                )
+                pool_mib = (
+                    packed_t["gu_streams"].nbytes + packed_t["dn_streams"].nbytes
+                ) / (1024.0 * 1024.0)
+            else:
                 ckpt = _get_checkpoint(self.model_dir)
-                a8_bs = 0 if ckpt.a8_block_size is None else int(ckpt.a8_block_size)
-                pairs = ckpt.discover_layer_experts(self.layer_idx)
-                if pairs:
-                    gu0, dn0 = pairs[min(pairs)]
-                    gu_ri = int(ckpt.tensors[gu0]["rot_in"])
-                    gu_ro = int(ckpt.tensors[gu0]["rot_out"])
-                    dn_ri = int(ckpt.tensors[dn0]["rot_in"])
-                    dn_ro = int(ckpt.tensors[dn0]["rot_out"])
-            packed_t = _build_dummy_moe_buffers(
-                num_experts=self.num_global_experts,
-                hidden_size=self.hidden_size,
-                intermediate_size_per_partition=self.intermediate_size,
-                gu_rot_in=gu_ri,
-                gu_rot_out=gu_ro,
-                dn_rot_in=dn_ri,
-                dn_rot_out=dn_ro,
-                a8_block_size=a8_bs,
+                threads = int(os.environ.get("VLLM_FITQ2_PACK_THREADS", "8"))
+                cache_dir = os.environ.get("VLLM_FITQ2_PREPACK_CACHE_DIR", "").strip() or None
+                if self.mtp_stage is not None:
+                    packed = ckpt.pack_mtp_moe_layer(
+                        self.mtp_stage,
+                        tp_rank=tp_rank,
+                        tp_size=tp_size,
+                        num_global_experts=self.num_global_experts,
+                        threads=threads,
+                        prepack_cache_dir=cache_dir,
+                        virtual_layer_idx=self.layer_idx,
+                    )
+                else:
+                    packed = ckpt.pack_moe_layer(
+                        self.layer_idx,
+                        tp_rank=tp_rank,
+                        tp_size=tp_size,
+                        num_global_experts=self.num_global_experts,
+                        threads=threads,
+                        prepack_cache_dir=cache_dir,
+                    )
+                if packed.hidden_size != self.hidden_size:
+                    raise ValueError(
+                        f"layer {self.layer_idx}: FITQ 2.0 hidden_size={packed.hidden_size} "
+                        f"!= model hidden_size={self.hidden_size}"
+                    )
+                if packed.inter_local != self.intermediate_size:
+                    raise ValueError(
+                        f"layer {self.layer_idx}: FITQ 2.0 inter_local={packed.inter_local} "
+                        f"!= model intermediate_size_per_partition={self.intermediate_size}"
+                    )
+                pool_mib = packed.total_bytes / (1024.0 * 1024.0)
+                packed_t = packed.to_torch(device)
+
+            layer.register_buffer("fitq2_gu_streams", packed_t["gu_streams"], persistent=False)
+            layer.register_buffer("fitq2_dn_streams", packed_t["dn_streams"], persistent=False)
+            layer.register_buffer("fitq2_gu_srow", packed_t["gu_srow"], persistent=False)
+            layer.register_buffer("fitq2_dn_srow", packed_t["dn_srow"], persistent=False)
+            layer.register_buffer("fitq2_gu_out_signs", packed_t["gu_out_signs"], persistent=False)
+            layer.register_buffer("fitq2_dn_out_signs", packed_t["dn_out_signs"], persistent=False)
+            layer.register_buffer("fitq2_gu_sign_in", packed_t["gu_sign_in"], persistent=False)
+            layer.register_buffer("fitq2_dn_sign_in", packed_t["dn_sign_in"], persistent=False)
+            layer.register_buffer("fitq2_expert_meta", packed_t["expert_meta"], persistent=False)
+            layer.register_buffer("fitq2_expert_map", packed_t["expert_map"], persistent=False)
+
+            self.gu_rot_in = int(packed_t["gu_rot_in"])
+            self.gu_rot_out = int(packed_t["gu_rot_out"])
+            self.dn_rot_in = int(packed_t["dn_rot_in"])
+            self.dn_rot_out = int(packed_t["dn_rot_out"])
+            self.a8_block_size = int(packed_t["a8_block_size"])
+            self.num_local_experts = int(packed_t["num_local_experts"])
+            self._has_plain8_experts = (
+                _PLAIN8_CODE_ID in packed_t["gu_codes_present"]
+                or _PLAIN8_CODE_ID in packed_t["dn_codes_present"]
+            )
+            if self._has_plain8_experts:
+                fitq2_ops = _load_fitq2_ops()
+                env_force = (
+                    os.environ.get("FITQ2_FORCE_GENERAL", "0").strip() not in ("", "0")
+                    or os.environ.get("FITQ2_KERNEL", "").strip().lower() in ("ref", "general")
+                )
+                if not hasattr(fitq2_ops, "fitq2_moe_debug_knob") and not env_force:
+                    raise RuntimeError(
+                        f"FITQ 2.0 MoE layer {self.layer_idx} contains plain8 (code_id=15) "
+                        "experts, which require _fitq2_C's general MoE kernel path "
+                        "(fitq2_moe_debug_knob or FITQ2_FORCE_GENERAL=1); refusing silent zeroing "
+                        "on fast2."
+                    )
+                logger.warning_once(
+                    "FITQ 2.0 MoE layer %d contains plain8 (code_id=15) experts; "
+                    "routing this layer through _fitq2_C general MoE kernel path",
+                    self.layer_idx,
+                )
+
+            ws, ws_rows = _get_shared_workspace(
                 device=device,
+                max_rows=self._max_num_batched_tokens,
+                hidden_size=self.hidden_size,
+                intermediate_size=self.intermediate_size,
+                topk=int(layer.top_k),
+                local_experts=self.num_local_experts,
+                a8_block_size=self.a8_block_size,
             )
-            pool_mib = (
-                packed_t["gu_streams"].nbytes + packed_t["dn_streams"].nbytes
-            ) / (1024.0 * 1024.0)
-        else:
-            ckpt = _get_checkpoint(self.model_dir)
-            threads = int(os.environ.get("VLLM_FITQ2_PACK_THREADS", "8"))
-            cache_dir = os.environ.get("VLLM_FITQ2_PREPACK_CACHE_DIR", "").strip() or None
-            packed = ckpt.pack_moe_layer(
+            self._ws = ws
+            self._ws_max_rows = ws_rows
+
+            logger.debug(
+                "FITQ 2.0 MoE layer %d%s rank %d/%d: %d/%d experts, gu_codes=%s, dn_codes=%s, "
+                "a8_bs=%d, %.1f MiB packed in %.2fs",
                 self.layer_idx,
-                tp_rank=tp_rank,
-                tp_size=tp_size,
-                num_global_experts=self.num_global_experts,
-                threads=threads,
-                prepack_cache_dir=cache_dir,
+                f" (mtp.{self.mtp_stage})" if self.mtp_stage is not None else "",
+                tp_rank,
+                tp_size,
+                self.num_local_experts,
+                self.num_global_experts,
+                packed_t["gu_codes_present"],
+                packed_t["dn_codes_present"],
+                self.a8_block_size,
+                pool_mib,
+                time.perf_counter() - t0,
             )
-            if packed.hidden_size != self.hidden_size:
-                raise ValueError(
-                    f"layer {self.layer_idx}: FITQ 2.0 hidden_size={packed.hidden_size} "
-                    f"!= model hidden_size={self.hidden_size}"
+        finally:
+            _mark_load_method_done(self.model_dir, self)
+
+    def _launch_moe_fused(
+        self,
+        fitq2_ops: Any,
+        layer: RoutedExperts,
+        x_slice: torch.Tensor,
+        ids_slice: torch.Tensor,
+        w_slice: torch.Tensor,
+        out_slice: torch.Tensor,
+        ws: torch.Tensor,
+    ) -> None:
+        if self._has_plain8_experts and hasattr(fitq2_ops, "fitq2_moe_debug_knob"):
+            prev = int(fitq2_ops.fitq2_moe_debug_knob(_KNOB_FORCE_GENERAL, 1))
+            try:
+                fitq2_ops.fitq2_moe_fused(
+                    x_slice,
+                    ids_slice,
+                    w_slice,
+                    layer.fitq2_gu_streams,
+                    layer.fitq2_dn_streams,
+                    layer.fitq2_gu_srow,
+                    layer.fitq2_dn_srow,
+                    layer.fitq2_gu_out_signs,
+                    layer.fitq2_dn_out_signs,
+                    layer.fitq2_gu_sign_in,
+                    layer.fitq2_dn_sign_in,
+                    layer.fitq2_expert_meta,
+                    layer.fitq2_expert_map,
+                    self.gu_rot_in,
+                    self.gu_rot_out,
+                    self.dn_rot_in,
+                    self.dn_rot_out,
+                    self.a8_block_size,
+                    self.intermediate_size,
+                    self.swiglu_limit,
+                    out_slice,
+                    ws,
                 )
-            if packed.inter_local != self.intermediate_size:
-                raise ValueError(
-                    f"layer {self.layer_idx}: FITQ 2.0 inter_local={packed.inter_local} "
-                    f"!= model intermediate_size_per_partition={self.intermediate_size}"
-                )
-            pool_mib = packed.total_bytes / (1024.0 * 1024.0)
-            packed_t = packed.to_torch(device)
+            finally:
+                fitq2_ops.fitq2_moe_debug_knob(_KNOB_FORCE_GENERAL, prev)
+            return
 
-        layer.register_buffer("fitq2_gu_streams", packed_t["gu_streams"], persistent=False)
-        layer.register_buffer("fitq2_dn_streams", packed_t["dn_streams"], persistent=False)
-        layer.register_buffer("fitq2_gu_srow", packed_t["gu_srow"], persistent=False)
-        layer.register_buffer("fitq2_dn_srow", packed_t["dn_srow"], persistent=False)
-        layer.register_buffer("fitq2_gu_out_signs", packed_t["gu_out_signs"], persistent=False)
-        layer.register_buffer("fitq2_dn_out_signs", packed_t["dn_out_signs"], persistent=False)
-        layer.register_buffer("fitq2_gu_sign_in", packed_t["gu_sign_in"], persistent=False)
-        layer.register_buffer("fitq2_dn_sign_in", packed_t["dn_sign_in"], persistent=False)
-        layer.register_buffer("fitq2_expert_meta", packed_t["expert_meta"], persistent=False)
-        layer.register_buffer("fitq2_expert_map", packed_t["expert_map"], persistent=False)
-
-        self.gu_rot_in = int(packed_t["gu_rot_in"])
-        self.gu_rot_out = int(packed_t["gu_rot_out"])
-        self.dn_rot_in = int(packed_t["dn_rot_in"])
-        self.dn_rot_out = int(packed_t["dn_rot_out"])
-        self.a8_block_size = int(packed_t["a8_block_size"])
-        self.num_local_experts = int(packed_t["num_local_experts"])
-
-        ws, ws_rows = _get_shared_workspace(
-            device=device,
-            max_rows=self._max_num_batched_tokens,
-            hidden_size=self.hidden_size,
-            intermediate_size=self.intermediate_size,
-            topk=int(layer.top_k),
-            local_experts=self.num_local_experts,
-            a8_block_size=self.a8_block_size,
-        )
-        self._ws = ws
-        self._ws_max_rows = ws_rows
-
-        logger.debug(
-            "FITQ 2.0 MoE layer %d rank %d/%d: %d/%d experts, gu_codes=%s, dn_codes=%s, "
-            "a8_bs=%d, %.1f MiB packed in %.2fs",
-            self.layer_idx,
-            tp_rank,
-            tp_size,
-            self.num_local_experts,
-            self.num_global_experts,
-            packed_t["gu_codes_present"],
-            packed_t["dn_codes_present"],
+        fitq2_ops.fitq2_moe_fused(
+            x_slice,
+            ids_slice,
+            w_slice,
+            layer.fitq2_gu_streams,
+            layer.fitq2_dn_streams,
+            layer.fitq2_gu_srow,
+            layer.fitq2_dn_srow,
+            layer.fitq2_gu_out_signs,
+            layer.fitq2_dn_out_signs,
+            layer.fitq2_gu_sign_in,
+            layer.fitq2_dn_sign_in,
+            layer.fitq2_expert_meta,
+            layer.fitq2_expert_map,
+            self.gu_rot_in,
+            self.gu_rot_out,
+            self.dn_rot_in,
+            self.dn_rot_out,
             self.a8_block_size,
-            pool_mib,
-            time.perf_counter() - t0,
+            self.intermediate_size,
+            self.swiglu_limit,
+            out_slice,
+            ws,
         )
 
     def apply(
@@ -674,58 +977,14 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
         assert ws is not None
 
         if M <= self._ws_max_rows:
-            fitq2_ops.fitq2_moe_fused(
-                x_bf,
-                ids_i32,
-                w_f,
-                layer.fitq2_gu_streams,
-                layer.fitq2_dn_streams,
-                layer.fitq2_gu_srow,
-                layer.fitq2_dn_srow,
-                layer.fitq2_gu_out_signs,
-                layer.fitq2_dn_out_signs,
-                layer.fitq2_gu_sign_in,
-                layer.fitq2_dn_sign_in,
-                layer.fitq2_expert_meta,
-                layer.fitq2_expert_map,
-                self.gu_rot_in,
-                self.gu_rot_out,
-                self.dn_rot_in,
-                self.dn_rot_out,
-                self.a8_block_size,
-                self.intermediate_size,
-                self.swiglu_limit,
-                out,
-                ws,
-            )
+            self._launch_moe_fused(fitq2_ops, layer, x_bf, ids_i32, w_f, out, ws)
             return out
 
         step = self._ws_max_rows
         for s0 in range(0, M, step):
             s1 = min(M, s0 + step)
-            fitq2_ops.fitq2_moe_fused(
-                x_bf[s0:s1],
-                ids_i32[s0:s1],
-                w_f[s0:s1],
-                layer.fitq2_gu_streams,
-                layer.fitq2_dn_streams,
-                layer.fitq2_gu_srow,
-                layer.fitq2_dn_srow,
-                layer.fitq2_gu_out_signs,
-                layer.fitq2_dn_out_signs,
-                layer.fitq2_gu_sign_in,
-                layer.fitq2_dn_sign_in,
-                layer.fitq2_expert_meta,
-                layer.fitq2_expert_map,
-                self.gu_rot_in,
-                self.gu_rot_out,
-                self.dn_rot_in,
-                self.dn_rot_out,
-                self.a8_block_size,
-                self.intermediate_size,
-                self.swiglu_limit,
-                out[s0:s1],
-                ws,
+            self._launch_moe_fused(
+                fitq2_ops, layer, x_bf[s0:s1], ids_i32[s0:s1], w_f[s0:s1], out[s0:s1], ws
             )
         return out
 
@@ -771,6 +1030,7 @@ class Fitq2LinearMethod(LinearMethodBase):
         self.linear_mode = str(linear_mode)
 
         vllm_cfg = get_current_vllm_config()
+        validate_fitq2_load_config(vllm_cfg)
         self._is_dummy = vllm_cfg.load_config.load_format == "dummy"
 
         self.input_size = 0
@@ -831,6 +1091,7 @@ class Fitq2LinearMethod(LinearMethodBase):
         self.output_partition_sizes = [int(x) for x in output_partition_sizes]
         self.output_size_per_partition = sum(self.output_partition_sizes)
         layer.params_dtype = params_dtype
+        _register_pending_load_method(self.model_dir, self)
 
     @staticmethod
     def _bind_bf16_weight(layer: torch.nn.Module, weight_bf16: torch.Tensor) -> None:
@@ -889,6 +1150,12 @@ class Fitq2LinearMethod(LinearMethodBase):
         return torch.from_numpy(w_full).to(torch.bfloat16).to(device)
 
     def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
+        try:
+            self._process_weights_after_loading_impl(layer)
+        finally:
+            _mark_load_method_done(self.model_dir, self)
+
+    def _process_weights_after_loading_impl(self, layer: torch.nn.Module) -> None:
         device = torch.device("cuda", torch.cuda.current_device())
         for p in layer.parameters(recurse=False):
             device = p.device
@@ -1123,14 +1390,16 @@ def maybe_fitq2_moe_method(
     moe: FusedMoEConfig,
     prefix: str,
     model_dir: str | Path | None = None,
+    *,
+    num_hidden_layers: int | None = None,
 ) -> FusedMoEMethodBase | None:
     """Return ``Fitq2TP2MoEMethod`` if ``model_dir`` is a FITQ 2.0 checkpoint and
-    ``prefix`` names a routed-expert layer present in ``fitq_manifest.json``."""
+    ``prefix`` names a backbone or DSpark/MTP routed-expert layer in ``fitq_manifest.json``."""
     m = _MOE_PREFIX_RE.search(prefix)
     if m is None:
         return None
+    vllm_cfg = get_current_vllm_config_or_none()
     if model_dir is None:
-        vllm_cfg = get_current_vllm_config_or_none()
         if vllm_cfg is None:
             return None
         model_dir = Path(vllm_cfg.model_config.model)
@@ -1138,17 +1407,27 @@ def maybe_fitq2_moe_method(
         model_dir = Path(model_dir)
     if not is_fitq2_model_dir(model_dir):
         return None
+    validate_fitq2_load_config(vllm_cfg)
 
     layer_idx = int(m.group(1))
     ckpt = _get_checkpoint(model_dir)
-    if not ckpt.discover_layer_experts(layer_idx):
-        return None
+    nhl = _get_num_hidden_layers(ckpt, num_hidden_layers)
+    mtp_stage: int | None = None
+    if nhl > 0 and layer_idx >= nhl:
+        stage = layer_idx - nhl
+        if not ckpt.discover_mtp_experts(stage):
+            return None
+        mtp_stage = stage
+    else:
+        if not ckpt.discover_layer_experts(layer_idx):
+            return None
 
     return Fitq2TP2MoEMethod(
         moe=moe,
         layer_idx=layer_idx,
         model_dir=model_dir,
         num_global_experts=int(getattr(moe, "num_experts", 0)) or None,
+        mtp_stage=mtp_stage,
     )
 
 
@@ -1188,11 +1467,12 @@ def maybe_fitq2_linear_method(
     sharding: str = "auto",
     linear_mode: str | None = None,
     model_dir: str | Path | None = None,
+    num_hidden_layers: int | None = None,
 ) -> Fitq2LinearMethod | None:
     """Return ``Fitq2LinearMethod`` if ``model_dir`` is a FITQ 2.0 checkpoint and
     ``prefix`` resolves to 1+ ``packed`` or ``plain8`` linear tensor(s) in the manifest."""
+    vllm_cfg = get_current_vllm_config_or_none()
     if model_dir is None:
-        vllm_cfg = get_current_vllm_config_or_none()
         if vllm_cfg is None:
             return None
         model_dir = Path(vllm_cfg.model_config.model)
@@ -1200,9 +1480,12 @@ def maybe_fitq2_linear_method(
         model_dir = Path(model_dir)
     if not is_fitq2_model_dir(model_dir):
         return None
+    validate_fitq2_load_config(vllm_cfg)
 
     ckpt = _get_checkpoint(model_dir)
-    names = resolve_manifest_tensor_names(ckpt, prefix)
+    names = resolve_manifest_tensor_names(
+        ckpt, prefix, num_hidden_layers=num_hidden_layers
+    )
     if names is None:
         return None
     kinds = [ckpt.tensors[n].get("kind") for n in names]
@@ -1248,6 +1531,7 @@ class Fitq2Config(_QuantizationConfigBase):
         self.version = str(version)
         self.tile_order = str(tile_order)
         self.manifest = str(manifest)
+        validate_fitq2_load_config()
 
     def __repr__(self) -> str:
         return (
@@ -1418,36 +1702,121 @@ def _dequantize_embedding_to_bf16_tensor(ckpt: Any, logical_name: str) -> torch.
     return out
 
 
-def _dequantize_head_to_bf16_tensor(ckpt: Any, logical_name: str) -> torch.Tensor:
-    """Dequantize and unrotate a quantized ``head`` (``lm_head``) -> BF16 CPU tensor."""
-    loader = _get_loader_mod()
+def _try_get_tp_rank_size() -> tuple[int, int]:
+    try:
+        tp_size = int(get_tensor_model_parallel_world_size())
+        tp_rank = int(get_tensor_model_parallel_rank())
+        if tp_size > 1 and 0 <= tp_rank < tp_size:
+            return tp_rank, tp_size
+    except Exception:
+        pass
+    return 0, 1
+
+
+def _dequantize_linear_to_bf16_tensor(
+    ckpt: Any,
+    logical_name: str,
+    *,
+    chunk_rows: int = 4096,
+    row_start: int = 0,
+    row_end: int | None = None,
+    return_full_with_slice: bool = False,
+) -> torch.Tensor:
+    """Stream-dequantize a ``packed`` or ``plain8`` linear tensor in row chunks -> BF16 CPU.
+
+    Used for ``head.weight`` (P1-2), ``role == "vision"`` (P0-3), and unquantized MTP heads.
+    Peak FP64 working scratch stays < 0.35 GiB even for ``[129280, 5120]`` ``fq6`` tensors.
+    """
     rec = ckpt.tensors[logical_name]
-    if rec["kind"] == "plain8" and int(rec["rot_out"]) == 1:
-        num_rows, dim = int(rec["shape"][0]), int(rec["shape"][1])
-        rot_in = int(rec["rot_in"])
-        s_row = ckpt.read_part_array(logical_name, "s_row", "<f4")
-        sign_in = ckpt.load_signs(rec["sign_in"]) if rec["sign_in"] is not None else None
-        sp, data_off, _ = ckpt.part_location(logical_name, "u8")
+    num_rows, dim = int(rec["shape"][0]), int(rec["shape"][1])
+    r0 = int(row_start)
+    r1 = num_rows if row_end is None else int(row_end)
+    if return_full_with_slice:
         out = torch.empty((num_rows, dim), dtype=torch.bfloat16, device="cpu")
-        chunk = 4096
-        buf = np.empty((min(chunk, num_rows), dim), dtype=np.uint8)
-        fd = os.open(sp, os.O_RDONLY)
-        try:
-            for r0 in range(0, num_rows, chunk):
-                r1 = min(num_rows, r0 + chunk)
-                rc = r1 - r0
-                view = buf[:rc]
-                loader._pread_full(fd, memoryview(view.reshape(-1)), data_off + r0 * dim)
-                vals_f32 = loader.dequantize_plain8_rows_to_fp32(
-                    view, s_row[r0:r1], sign_in, rot_in=rot_in
-                )
-                out[r0:r1].copy_(torch.from_numpy(vals_f32).to(torch.bfloat16))
-        finally:
-            os.close(fd)
+        if r0 > 0:
+            out[:r0].zero_()
+        if r1 < num_rows:
+            out[r1:].zero_()
+        for c0, c1, chunk_f32 in ckpt.iter_dequantized_linear_chunks(
+            logical_name, row_start=r0, row_end=r1, chunk_rows=chunk_rows
+        ):
+            out[c0:c1].copy_(torch.from_numpy(chunk_f32).to(torch.bfloat16))
         return out
-    loaded = ckpt.load_linear(logical_name, tp_rank=0, tp_size=1, sharding="none")
-    w_f32 = loader.dequantize_linear_to_fp32(loaded)
-    return torch.from_numpy(w_f32).to(torch.bfloat16)
+
+    out = torch.empty((r1 - r0, dim), dtype=torch.bfloat16, device="cpu")
+    for c0, c1, chunk_f32 in ckpt.iter_dequantized_linear_chunks(
+        logical_name, row_start=r0, row_end=r1, chunk_rows=chunk_rows
+    ):
+        out[c0 - r0 : c1 - r0].copy_(torch.from_numpy(chunk_f32).to(torch.bfloat16))
+    return out
+
+
+def _dequantize_head_to_bf16_tensor(
+    ckpt: Any,
+    logical_name: str,
+    *,
+    tp_rank: int | None = None,
+    tp_size: int | None = None,
+    chunk_rows: int = 4096,
+    return_local_slice: bool = False,
+) -> torch.Tensor:
+    """Stream-dequantize a quantized ``head`` (``lm_head``) in 4,096-row chunks -> BF16 CPU.
+
+    Supports BOTH ``packed`` (``fq0p5..fq6``) and ``plain8`` with bounded scratch RAM
+    (< 0.35 GiB/rank instead of ~20 GiB/rank). When ``tp_size > 1`` and vocab size is
+    cleanly TP-divisible (``num_rows % (64 * tp_size) == 0``), decodes ONLY the local
+    TP rank's row range ``[tp_rank * rows_per_rank : (tp_rank + 1) * rows_per_rank]``.
+    """
+    rec = ckpt.tensors[logical_name]
+    num_rows = int(rec["shape"][0])
+    rot_out = int(rec["rot_out"])
+    align = max(16 if rec["kind"] == "packed" else 1, rot_out)
+
+    if tp_rank is None or tp_size is None:
+        if os.environ.get("VLLM_FITQ2_HEAD_TP_SLICE", "1").strip() != "0":
+            det_rank, det_size = _try_get_tp_rank_size()
+            if tp_size is None:
+                tp_size = det_size
+            if tp_rank is None:
+                tp_rank = det_rank
+        else:
+            tp_rank = 0
+            tp_size = 1
+
+    eff_tp_size = int(tp_size)
+    eff_tp_rank = int(tp_rank)
+    if (
+        eff_tp_size > 1
+        and 0 <= eff_tp_rank < eff_tp_size
+        and (num_rows % (64 * eff_tp_size)) == 0
+        and ((num_rows // eff_tp_size) % align) == 0
+    ):
+        part = num_rows // eff_tp_size
+        r0 = eff_tp_rank * part
+        r1 = r0 + part
+        return _dequantize_linear_to_bf16_tensor(
+            ckpt,
+            logical_name,
+            chunk_rows=chunk_rows,
+            row_start=r0,
+            row_end=r1,
+            return_full_with_slice=not return_local_slice,
+        )
+
+    return _dequantize_linear_to_bf16_tensor(
+        ckpt,
+        logical_name,
+        chunk_rows=chunk_rows,
+        row_start=0,
+        row_end=num_rows,
+        return_full_with_slice=False,
+    )
+
+
+def _is_unquantized_mtp_head_tensor(logical_name: str, rec: dict[str, Any]) -> bool:
+    return rec.get("role") == "mtp" and (
+        ".markov_head." in logical_name or ".confidence_head." in logical_name
+    )
 
 
 def iter_fitq2_safetensors_shard(
@@ -1456,14 +1825,19 @@ def iter_fitq2_safetensors_shard(
     should_skip: Any = None,
     disk_engram_offload: bool = False,
     dequant_head: bool = True,
+    dequant_vision: bool = True,
 ) -> Generator[tuple[str, torch.Tensor], None, None]:
     """Zero-mmap iterator over a FITQ 2.0 safetensors shard for vLLM's weight loader.
 
     * Skips ``__fitq_pad_*``, ``__fitq_shard_pad``, and all FITQ 2.0 quantized
-      parts (``packed``, ``plain8``, ``signs``) — except ``role == "head"``
-      when ``dequant_head=True`` (unquantized ``ParallelLMHead``) and
-      ``role == "embedding"`` (``int8row``/``packedrow`` ``VocabParallelEmbedding``).
-    * Yields ``exact`` tensors read via ``os.preadv`` (never mmaps giant shards).
+      parts (``packed``, ``plain8``, ``signs``) — except:
+        - ``role == "head"`` when ``dequant_head=True`` (unquantized ``ParallelLMHead``),
+        - ``role == "vision"`` when ``dequant_vision=True`` (``DeepseekV4ViT`` /
+          ``DeepseekV4Aligner`` instantiate with ``quant_config=None``),
+        - ``role == "embedding"`` (``int8row``/``packedrow`` ``VocabParallelEmbedding``),
+        - unquantized MTP head factors (``markov_head.*``, ``confidence_head.*``).
+    * Yields ``exact`` tensors read via ``os.preadv`` (never mmaps giant shards;
+      ``VISION_MODE="exact"`` passes straight through with zero decode overhead).
     * For FITQ 2.0 ``int8row``, ``packedrow``, AND ``exact`` (e.g. ``196.6 GB``
       ``F8_E4M3`` or ``126.7 GB`` ``BF16``) Engram tables when
       ``disk_engram_offload=True``, yields 0-row sentinels carrying
@@ -1506,12 +1880,13 @@ def iter_fitq2_safetensors_shard(
             if mapped is not None:
                 logical_name, rec, part_name = mapped
                 kind = rec["kind"]
+                role = rec.get("role")
                 if logical_name in companion_scale_skip:
                     continue
                 if kind == "signs":
                     continue
                 if kind in ("packed", "plain8"):
-                    if dequant_head and rec.get("role") == "head":
+                    if dequant_head and role == "head":
                         if logical_name in emitted_decoded:
                             continue
                         emitted_decoded.add(logical_name)
@@ -1519,6 +1894,16 @@ def iter_fitq2_safetensors_shard(
                             continue
                         assert ckpt is not None
                         yield logical_name, _dequantize_head_to_bf16_tensor(ckpt, logical_name)
+                    elif (dequant_vision and role == "vision") or _is_unquantized_mtp_head_tensor(
+                        logical_name, rec
+                    ):
+                        if logical_name in emitted_decoded:
+                            continue
+                        emitted_decoded.add(logical_name)
+                        if should_skip is not None and should_skip(logical_name):
+                            continue
+                        assert ckpt is not None
+                        yield logical_name, _dequantize_linear_to_bf16_tensor(ckpt, logical_name)
                     continue
                 if kind in ("int8row", "packedrow"):
                     if disk_engram_offload and _is_host_offload_table(logical_name, rec):
@@ -1550,7 +1935,11 @@ def iter_fitq2_safetensors_shard(
                             s_sent = torch.empty((0, 1), dtype=torch.uint8, device="cpu")
                             s_sent._fitq2_engram_table_spec = spec  # type: ignore[attr-defined]
                             yield scale_name, s_sent
-                    elif rec.get("role") == "embedding":
+                    elif (
+                        role == "embedding"
+                        or (dequant_vision and role == "vision")
+                        or _is_unquantized_mtp_head_tensor(logical_name, rec)
+                    ):
                         if logical_name in emitted_decoded:
                             continue
                         emitted_decoded.add(logical_name)
@@ -1645,6 +2034,55 @@ def create_fitq2_engram_reader(spec: Fitq2DiskEngramSpec) -> Any:
     )
 
 
+def _get_or_grow_fitq2_engram_buffers(
+    table: Any,
+    num_unique: int,
+    num_rows: int,
+    dim: int,
+    out_dtype: torch.dtype,
+    pin: bool,
+) -> tuple[np.ndarray, np.ndarray, torch.Tensor]:
+    """Return reusable ``(uniq_f32, gather_f32, host_stage_tensor)`` buffers on ``table``.
+
+    ``host_stage_tensor`` is allocated with ``pin_memory=True`` when targeting CUDA so
+    ``out.copy_(..., non_blocking=True)`` performs a true async H2D DMA transfer.
+    """
+    uniq_buf: np.ndarray | None = getattr(table, "_fitq2_uniq_f32", None)
+    if uniq_buf is None or uniq_buf.shape[0] < num_unique or uniq_buf.shape[1] != dim:
+        cap = max(num_unique, 256 if uniq_buf is None else uniq_buf.shape[0] * 2)
+        uniq_buf = np.empty((cap, dim), dtype=np.float32)
+        table._fitq2_uniq_f32 = uniq_buf
+
+    gather_buf: np.ndarray | None = getattr(table, "_fitq2_gather_f32", None)
+    if gather_buf is None or gather_buf.shape[0] < num_rows or gather_buf.shape[1] != dim:
+        cap = max(num_rows, 256 if gather_buf is None else gather_buf.shape[0] * 2)
+        gather_buf = np.empty((cap, dim), dtype=np.float32)
+        table._fitq2_gather_f32 = gather_buf
+
+    host_stage: torch.Tensor | None = getattr(table, "_fitq2_pinned_stage", None)
+    need_new = (
+        host_stage is None
+        or host_stage.shape[0] < num_rows
+        or host_stage.shape[1] != dim
+        or host_stage.dtype != out_dtype
+        or (pin and hasattr(host_stage, "is_pinned") and not host_stage.is_pinned())
+    )
+    if need_new:
+        cap = max(num_rows, 256 if host_stage is None else host_stage.shape[0] * 2)
+        if pin:
+            try:
+                host_stage = torch.empty(
+                    (cap, dim), dtype=out_dtype, device="cpu", pin_memory=True
+                )
+            except Exception:
+                host_stage = torch.empty((cap, dim), dtype=out_dtype, device="cpu")
+        else:
+            host_stage = torch.empty((cap, dim), dtype=out_dtype, device="cpu")
+        table._fitq2_pinned_stage = host_stage
+
+    return uniq_buf[:num_unique], gather_buf[:num_rows], host_stage[:num_rows]
+
+
 def stage_fitq2_engram_layer(
     table: Any,
     engram: Any,
@@ -1654,7 +2092,11 @@ def stage_fitq2_engram_layer(
     num_tokens_after_padding: int,
     part_n_hash_cols: int,
 ) -> None:
-    """Read and dequantize unique FITQ 2.0 ``int8row``/``packedrow`` rows into ``engram.staged_rows``."""
+    """Read and dequantize unique FITQ 2.0 Engram rows into ``engram.staged_rows``.
+
+    Uses cached RAM scales + multi-threaded ``pread`` in ``Fitq2TableReader.read_rows``
+    into preallocated buffers and a pinned host staging tensor for async H2D copy.
+    """
     out = engram.staged_rows[:num_tokens]
     num_unique = int(unique_ids_np.size)
     if num_unique == 0:
@@ -1662,19 +2104,24 @@ def stage_fitq2_engram_layer(
     else:
         reader = table._fitq2_reader
         assert reader is not None
-        vals_f32 = reader.lookup_rows(unique_ids_np, out_dtype=np.float32)
-        dim = vals_f32.shape[1]
+        dim = int(reader.dim)
         num_rows = num_tokens * part_n_hash_cols
+        is_cuda = out.device.type == "cuda"
+        uniq_f32, gathered, host_stage = _get_or_grow_fitq2_engram_buffers(
+            table, num_unique, num_rows, dim, out.dtype, pin=is_cuda
+        )
+        reader.read_rows(unique_ids_np, out=uniq_f32, out_dtype=np.float32)
         rm = row_map[:num_rows].to(torch.int64)
         valid = rm >= 0
-        gathered = np.zeros((num_rows, dim), dtype=np.float32)
+        gathered.fill(0.0)
         if bool(valid.any()):
             rm_np = rm.numpy()
             v_np = valid.numpy()
-            gathered[v_np] = vals_f32[rm_np[v_np]]
-        staged_cpu = torch.from_numpy(gathered).to(out.dtype).view(
-            num_tokens, part_n_hash_cols, dim
+            gathered[v_np] = uniq_f32[rm_np[v_np]]
+        host_stage.copy_(torch.from_numpy(gathered))
+        out.copy_(
+            host_stage.view(num_tokens, part_n_hash_cols, dim),
+            non_blocking=is_cuda,
         )
-        out.copy_(staged_cpu, non_blocking=(out.device.type == "cuda"))
     if num_tokens_after_padding > num_tokens:
         engram.staged_rows[num_tokens:num_tokens_after_padding].zero_()

@@ -29,6 +29,7 @@ int64_t fitq2_code_id(std::string code) {
 }
 
 int64_t fitq2_code_words(int64_t code_id) {
+  if (code_id < 0 || code_id >= fitq2::kNumCodes) return 0;
   return static_cast<int64_t>(fitq2::code_words(static_cast<int>(code_id)));
 }
 
