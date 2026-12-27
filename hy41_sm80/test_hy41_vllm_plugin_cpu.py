@@ -595,6 +595,8 @@ def test_launch_hy41_pp2_script_syntax_and_modes():
     assert "--enforce-eager" not in prod_args
     assert "--speculative-config" in prod_args
     spec_val = json.loads(prod_args[prod_args.index("--speculative-config") + 1])
-    assert spec_val == {"method": "dfly", "num_speculative_tokens": 4}
+    assert spec_val == {"method": "dfly", "num_speculative_tokens": 7}
+    assert "-cc.cudagraph_mode=PIECEWISE" in prod_args
+    assert "--enable-auto-tool-choice" in prod_args
     assert prod_args[prod_args.index("--reasoning-parser") + 1] == "hy_v4"
     assert prod_args[prod_args.index("--tool-call-parser") + 1] == "hy_v4"

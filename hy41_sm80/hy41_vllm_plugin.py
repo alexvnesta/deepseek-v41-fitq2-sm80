@@ -1229,10 +1229,19 @@ def install_hy41_sm80_runtime() -> None:
     _stock_prepare_lookup = engram.FlashEngram.prepare_lookup
     _stock_engram_forward = engram.FlashEngram.forward
 
+    # H2: Import eager_break_during_capture directly (fail loudly if missing in vLLM).
+    from vllm.models.hy_v4_flash.common.engram import eager_break_during_capture as _eager_break
+
+    @_eager_break
     def _offload_prepare_lookup(self, hashes, dtype):
         local = self.multi_head_embedding
         bridge = getattr(local, "_hy41_offload_bridge", None)
         if bridge is not None:
+            if torch.cuda.is_current_stream_capturing():
+                raise RuntimeError(
+                    "Hy4.1 Engram offload cannot run inside FULL CUDA graph capture; "
+                    "use -cc.cudagraph_mode=PIECEWISE so @eager_break_during_capture fires."
+                )
             lid = int(local._hy41_offload_layer)
             h_slice = hashes[:, local.head_start : local.head_end]
             h_np = h_slice.detach().to("cpu", non_blocking=False).numpy()
@@ -1241,12 +1250,14 @@ def install_hy41_sm80_runtime() -> None:
             return
         return _stock_prepare_lookup(self, hashes, dtype)
 
-    # H2: Import eager_break_during_capture directly (fail loudly if missing in vLLM).
-    from vllm.models.hy_v4_flash.common.engram import eager_break_during_capture as _eager_break
-
     @_eager_break
     def _offload_fetch_into_persistent_buf(mod, h_slice, out_buf):
         """H1: Write fetched Engram rows into a persistent GPU buffer inside the eager break."""
+        if torch.cuda.is_current_stream_capturing():
+            raise RuntimeError(
+                "Hy4.1 Engram offload cannot run inside FULL CUDA graph capture; "
+                "use -cc.cudagraph_mode=PIECEWISE so @eager_break_during_capture fires."
+            )
         local = mod.multi_head_embedding
         bridge = local._hy41_offload_bridge
         lid = int(local._hy41_offload_layer)

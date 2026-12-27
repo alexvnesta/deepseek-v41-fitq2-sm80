@@ -67,7 +67,7 @@ HY41_ENGRAM_CACHE_MIB="${HY41_ENGRAM_CACHE_MIB:-6144}"
 HY41_ENGRAM_PREFETCH_WORKERS="${HY41_ENGRAM_PREFETCH_WORKERS:-2}"
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.92}"
 MAX_BATCHED="${MAX_BATCHED:-2048}"
-DFLY_SPEC_TOKENS="${DFLY_SPEC_TOKENS:-4}"
+DFLY_SPEC_TOKENS="${DFLY_SPEC_TOKENS:-7}"
 CACHE_DIR="${CACHE_DIR:-/tmp/hy41-jit-cache}"
 EXTRA_ENV="${EXTRA_ENV:-}"
 EXTRA_VLLM_ARGS="${EXTRA_VLLM_ARGS:-}"
@@ -157,7 +157,9 @@ if [ "$MODE" = "smoke" ]; then
 else
   SPEC_CONFIG="{\"method\": \"dfly\", \"num_speculative_tokens\": $DFLY_SPEC_TOKENS}"
   DOCKER_CMD+=(
+    -cc.cudagraph_mode=PIECEWISE
     --speculative-config "$SPEC_CONFIG"
+    --enable-auto-tool-choice
     --reasoning-parser hy_v4
     --tool-call-parser hy_v4
   )
