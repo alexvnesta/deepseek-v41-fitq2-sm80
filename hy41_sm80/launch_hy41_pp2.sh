@@ -34,7 +34,8 @@ Environment overrides:
   PORT                    Host/container bind port on 127.0.0.1 (default: 18142)
   SERVED_MODEL_NAME       OpenAI model name (default: hy4.1-flash)
   HY41_ENGRAM_CACHE_MIB   Total bounded Engram LRU RAM budget MiB (default: 6144)
-  HY41_ENGRAM_PREFETCH_WORKERS  Async pread worker threads per rank (default: 2)
+  HY41_ENGRAM_PREFETCH_WORKERS  Async pread worker threads per rank (default: 3)
+  CUDAGRAPH_MODE          --compilation-config cudagraph_mode in --prod (default: FULL_AND_PIECEWISE; set PIECEWISE to rollback)
   GPU_MEM_UTIL            --gpu-memory-utilization (default: 0.92)
   MAX_MODEL_LEN           --max-model-len (default: 16384 in --smoke, 262144 in --prod)
   MAX_BATCHED             --max-num-batched-tokens (default: 2048)
@@ -63,7 +64,8 @@ PORT="${PORT:-18142}"
 SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-hy4.1-flash}"
 PP_PARTITION="${VLLM_PP_LAYER_PARTITION:-25,17}"
 HY41_ENGRAM_CACHE_MIB="${HY41_ENGRAM_CACHE_MIB:-6144}"
-HY41_ENGRAM_PREFETCH_WORKERS="${HY41_ENGRAM_PREFETCH_WORKERS:-2}"
+HY41_ENGRAM_PREFETCH_WORKERS="${HY41_ENGRAM_PREFETCH_WORKERS:-3}"
+CUDAGRAPH_MODE="${CUDAGRAPH_MODE:-FULL_AND_PIECEWISE}"
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.92}"
 MAX_BATCHED="${MAX_BATCHED:-2048}"
 DFLY_SPEC_TOKENS="${DFLY_SPEC_TOKENS:-7}"
@@ -157,7 +159,7 @@ if [ "$MODE" = "smoke" ]; then
 else
   SPEC_CONFIG="{\"method\": \"dfly\", \"num_speculative_tokens\": $DFLY_SPEC_TOKENS}"
   DOCKER_CMD+=(
-    -cc.cudagraph_mode=PIECEWISE
+    -cc.cudagraph_mode="$CUDAGRAPH_MODE"
     --speculative-config "$SPEC_CONFIG"
     --enable-auto-tool-choice
     --reasoning-parser hy_v4

@@ -12,14 +12,18 @@ capability >= 9.0 (Hopper/Blackwell). On A100 (`sm_80`), this module provides:
   1. Loader for ``_hy41_sm80_C`` (compiled from ``hy41_sm80/csrc/sparse_attention.cu``
      and ``hy41_sm80/csrc/fp8_index.cu``), exposing the exact op ABI:
        - ``sparse_attention(q, rows, index, counts, sinks, scale, values) -> Tensor``
+       - ``sparse_attention_split(q, rows, index, counts, sinks, scale, values, splits, partial_o, partial_ref, partial_total) -> Tensor``
        - ``fp8_rotated(q, floor) -> (Tensor, Tensor)``
        - ``fp8_queries(q, weights, padded_heads, weights_scale, floor) -> (Tensor, Tensor)``
        - ``fp8_keys(k, gain, bias, eps, slots, cache, floor) -> None``
        - ``fp8_pooled_keys(k, gate, bias, slots, ring_slots, cache, rings, floor) -> None``
   2. ``attend_rows()``: dispatches to ``_hy41_sm80_C.sparse_attention`` for
      ``tokens >= FUSED`` (`heads in (16, 32, 64)`, `dim in (512, 576)`, `values == 512`),
-     and uses a Triton two-part BF16 softmax + FP32-accumulated ``torch.bmm``
-     fallback for small batches (`tokens < FUSED`).
+     to ``_hy41_sm80_C.sparse_attention_split`` for small batches ``1 <= tokens < FUSED``
+     (fixed `S=8` for DSA `width >= 1024`, `S=4` for SWA `width < 1024`, using preallocated
+     static FP32 partial buffers safe for FULL CUDA graphs), and keeps the Triton
+     two-part BF16 softmax + FP32-accumulated ``torch.bmm`` fallback behind
+     ``HY41_ATTN_FALLBACK=1``.
   3. ``AmpereMLASparseBackend`` / ``AmpereMLASparseImpl`` / ``no_dense_workspace``
      matching vLLM's MLA sparse backend interface on BF16 KV caches.
 
@@ -58,6 +62,14 @@ except ImportError:  # pragma: no cover - CPU unit-test environments without vll
 
 # Tokens threshold above which `_hy41_sm80_C.sparse_attention` beats chunked bmm.
 FUSED = 64
+# Small-batch split-K settings (`1 <= tokens < FUSED`): fixed split count per
+# attention width class so outputs are batch-size invariant and FULL CUDA graph
+# capture reuses preallocated static partial workspaces with zero allocation.
+SPLIT_MAX_TOKENS = FUSED
+SPLIT_DSA_WIDTH_THRESHOLD = 1024
+SPLIT_DSA_SPLITS = 8
+SPLIT_SWA_SPLITS = 4
+SPLIT_MAX_SPLITS = max(SPLIT_DSA_SPLITS, SPLIT_SWA_SPLITS)
 # Chunk size for the small-batch gather + bmm fallback (~2.2 MB gathered rows/token).
 AT_ONCE = 64
 # Head counts specialized in `sparse_attention.cu` (16 for TP=2 DSA, 32 for PP=2 DSA / TP=2 SWA, 64 for PP=2 SWA).
@@ -68,6 +80,7 @@ SUPPORTED_FUSED_VALUES: int = 512
 # Required ops exported by `_hy41_sm80_C` (matching sparse_attention.cu + fp8_index.cu).
 REQUIRED_HY41_SM80_OPS: tuple[str, ...] = (
     "sparse_attention",
+    "sparse_attention_split",
     "fp8_rotated",
     "fp8_queries",
     "fp8_keys",
@@ -75,6 +88,9 @@ REQUIRED_HY41_SM80_OPS: tuple[str, ...] = (
 )
 
 _HY41_SM80_OPS: Any = None
+# Static FP32 split-K workspaces keyed by (device, heads, val_dim) so FULL CUDA
+# graph capture never allocates temporary split buffers inside the graph.
+_SPLIT_WORKSPACES: dict[tuple[Any, int, int], tuple[Any, Any, Any]] = {}
 
 
 def _validate_hy41_sm80_ops(ops_ns: Any) -> Any:
@@ -213,6 +229,16 @@ def workspace(tokens: int, width: int, heads: int, dim: int, values: int) -> int
     )
 
 
+def use_attn_fallback() -> bool:
+    """Return True when ``HY41_ATTN_FALLBACK`` forces the Triton/bmm small-batch fallback."""
+    return os.environ.get("HY41_ATTN_FALLBACK", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def split_count_for_width(width: int) -> int:
+    """Fixed split-K partition count for small-batch attention (independent of batch size)."""
+    return SPLIT_DSA_SPLITS if int(width) >= SPLIT_DSA_WIDTH_THRESHOLD else SPLIT_SWA_SPLITS
+
+
 def can_use_fused_sparse_attention(
     tokens: int,
     heads: int,
@@ -231,6 +257,77 @@ def can_use_fused_sparse_attention(
         and bool(rows_ptr_aligned)
         and bool(rows_stride_aligned)
     )
+
+
+def can_use_split_sparse_attention(
+    tokens: int,
+    heads: int,
+    dim: int,
+    val_dim: int,
+    *,
+    rows_ptr_aligned: bool = True,
+    rows_stride_aligned: bool = True,
+    allow_fallback_env: bool = True,
+) -> bool:
+    """Return True iff ``attend_rows`` should dispatch to ``_hy41_sm80_C.sparse_attention_split``."""
+    if allow_fallback_env and use_attn_fallback():
+        return False
+    return (
+        1 <= int(tokens) < FUSED
+        and int(heads) in SUPPORTED_FUSED_HEADS
+        and int(dim) in SUPPORTED_FUSED_DIMS
+        and int(val_dim) == SUPPORTED_FUSED_VALUES
+        and bool(rows_ptr_aligned)
+        and bool(rows_stride_aligned)
+    )
+
+
+def clear_split_workspaces_for_testing() -> None:
+    """Clear cached static split-K workspaces (for unit tests)."""
+    _SPLIT_WORKSPACES.clear()
+
+
+def _get_split_workspace(
+    device: Any,
+    heads: int,
+    val_dim: int,
+    *,
+    q_like: Any = None,
+) -> tuple[Any, Any, Any]:
+    """Return preallocated static FP32 partial buffers for ``(device, heads, val_dim)``.
+
+    Preallocated at ``(SPLIT_MAX_TOKENS, SPLIT_MAX_SPLITS, heads, val_dim)`` so
+    FULL CUDA graph capture never allocates temporary split buffers inside the graph.
+    """
+    key = (device, int(heads), int(val_dim))
+    ws = _SPLIT_WORKSPACES.get(key)
+    if ws is not None:
+        return ws
+    if torch is not None and hasattr(torch, "empty") and hasattr(torch, "float32"):
+        po = torch.empty(
+            (SPLIT_MAX_TOKENS, SPLIT_MAX_SPLITS, int(heads), int(val_dim)),
+            dtype=torch.float32,
+            device=device,
+        )
+        pr = torch.empty(
+            (SPLIT_MAX_TOKENS, SPLIT_MAX_SPLITS, int(heads)),
+            dtype=torch.float32,
+            device=device,
+        )
+        pt = torch.empty(
+            (SPLIT_MAX_TOKENS, SPLIT_MAX_SPLITS, int(heads)),
+            dtype=torch.float32,
+            device=device,
+        )
+    elif q_like is not None:
+        po = q_like.new_empty((SPLIT_MAX_TOKENS, SPLIT_MAX_SPLITS, int(heads), int(val_dim))).float()
+        pr = q_like.new_empty((SPLIT_MAX_TOKENS, SPLIT_MAX_SPLITS, int(heads))).float()
+        pt = q_like.new_empty((SPLIT_MAX_TOKENS, SPLIT_MAX_SPLITS, int(heads))).float()
+    else:
+        raise RuntimeError("PyTorch is required to allocate split-K workspace buffers")
+    ws = (po, pr, pt)
+    _SPLIT_WORKSPACES[key] = ws
+    return ws
 
 
 def attend_rows(
@@ -258,14 +355,19 @@ def attend_rows(
     tokens, heads, dim = q.shape
     width = index.shape[1]
     val_dim = values or dim
+    if tokens == 0:
+        return q.new_empty((0, heads, val_dim))
     by_index = counts is None
+    rows_ptr_aligned = rows.data_ptr() % 16 == 0
+    rows_stride_aligned = rows.stride(0) % 8 == 0
+
     if can_use_fused_sparse_attention(
         tokens,
         heads,
         dim,
         val_dim,
-        rows_ptr_aligned=(rows.data_ptr() % 16 == 0),
-        rows_stride_aligned=(rows.stride(0) % 8 == 0),
+        rows_ptr_aligned=rows_ptr_aligned,
+        rows_stride_aligned=rows_stride_aligned,
     ):
         ops = load_hy41_sm80_ops()
         none = q.new_empty(0)
@@ -277,6 +379,34 @@ def attend_rows(
             none.float() if sinks is None else sinks.float().contiguous(),
             float(scale),
             int(val_dim),
+        )
+
+    if can_use_split_sparse_attention(
+        tokens,
+        heads,
+        dim,
+        val_dim,
+        rows_ptr_aligned=rows_ptr_aligned,
+        rows_stride_aligned=rows_stride_aligned,
+    ):
+        ops = load_hy41_sm80_ops()
+        splits = split_count_for_width(width)
+        ws_o, ws_ref, ws_total = _get_split_workspace(
+            getattr(q, "device", None), heads, val_dim, q_like=q
+        )
+        none = q.new_empty(0)
+        return ops.sparse_attention_split(
+            q.contiguous(),
+            rows,
+            index.int(),
+            none.int() if by_index else counts.int().contiguous(),
+            none.float() if sinks is None else sinks.float().contiguous(),
+            float(scale),
+            int(val_dim),
+            int(splits),
+            ws_o[:tokens, :splits],
+            ws_ref[:tokens, :splits],
+            ws_total[:tokens, :splits],
         )
 
     if triton is None or _weights is None:
@@ -363,11 +493,14 @@ class AmpereMLASparseImpl(_FlashAttnMLASparseImpl):  # type: ignore[misc]
         width = self.topk_indices_buffer.shape[1]
         heads = self.num_heads
         dim = self.kv_lora_rank
+        device = self.topk_indices_buffer.device
         torch.empty(
             workspace(AT_ONCE, width, heads, dim, dim),
             dtype=torch.uint8,
-            device=self.topk_indices_buffer.device,
+            device=device,
         )
+        if heads in SUPPORTED_FUSED_HEADS and dim == SUPPORTED_FUSED_VALUES:
+            _get_split_workspace(device, heads, dim)
 
     def forward_mqa(self, q, kv_c_and_k_pe_cache, attn_metadata, layer):
         # H4: never bake a short capture-time length into piecewise/full CUDA graphs.

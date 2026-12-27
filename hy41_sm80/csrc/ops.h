@@ -26,4 +26,9 @@ at::Tensor sparse_attention(
     at::Tensor q, at::Tensor rows, at::Tensor index,
     at::Tensor counts, at::Tensor sinks, double scale, int64_t values);
 
+at::Tensor sparse_attention_split(
+    at::Tensor q, at::Tensor rows, at::Tensor index,
+    at::Tensor counts, at::Tensor sinks, double scale, int64_t values,
+    int64_t splits, at::Tensor partial_o, at::Tensor partial_ref, at::Tensor partial_total);
+
 }  // namespace fitqk

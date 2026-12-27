@@ -44,6 +44,7 @@ from fitq2_loader import (  # type: ignore[import-not-found]
 from hy41_sm80.hy41_engram_offload import f32_to_bf16_u16
 from hy41_sm80.hy41_vllm_plugin import (
     HY41_DEFAULT_ENGRAM_CACHE_MIB,
+    HY41_DEFAULT_ENGRAM_PREFETCH_WORKERS,
     HY41_DEFAULT_PP_PARTITION,
     HY41_DFLY_TARGET_LAYERS,
     HY41_ENGRAM_LAYERS,
@@ -56,7 +57,9 @@ from hy41_sm80.hy41_vllm_plugin import (
     check_hy41_vllm_config,
     classify_hy41_weight_role,
     e4m3_values,
+    is_engram_preload_enabled,
     is_engram_table_weight,
+    is_engram_verify_enabled,
     parse_pp_layer_partition,
     prepare_hy41_vllm_config,
     runs,
@@ -514,6 +517,102 @@ def test_offload_bridge_zero_gpu_allocation_and_pp2_split(tmp_path):
         bridge_s1.close()
 
 
+def test_stage_step_fixed_buffers_bounds_zero_padding_and_verify(tmp_path, monkeypatch):
+    ckpt_dir, ground_truth = _build_synthetic_hy41_checkpoint(tmp_path, num_rows=256, dim=96)
+    rng = np.random.default_rng(7)
+
+    assert HY41_DEFAULT_ENGRAM_PREFETCH_WORKERS == 3
+    monkeypatch.delenv("HY41_ENGRAM_PRELOAD", raising=False)
+    monkeypatch.delenv("HY41_ENGRAM_VERIFY", raising=False)
+    assert is_engram_preload_enabled() is True
+    assert is_engram_verify_enabled() is False
+
+    bridge_s0 = Hy41OffloadFlashEmbeddingBridge(
+        ckpt_dir,
+        pp_partition=(25, 17),
+        pp_rank=0,
+        total_cache_mib=8.0,
+        max_staged_tokens=16,
+        pin_memory=False,
+    )
+    bridge_s1 = Hy41OffloadFlashEmbeddingBridge(
+        ckpt_dir,
+        pp_partition=(25, 17),
+        pp_rank=1,
+        total_cache_mib=8.0,
+        max_staged_tokens=16,
+        pin_memory=False,
+    )
+    try:
+        assert bridge_s0.prefetch_workers == 3
+        assert bridge_s1.prefetch_workers == 3
+
+        # Bind all local layers: fixed persistent buffers must be preallocated up front.
+        for bridge in (bridge_s0, bridge_s1):
+            for lid in bridge.local_layers:
+                dummy_param = types.SimpleNamespace(data=np.ones((256, 96), dtype="<u2"))
+                dummy_mod = types.SimpleNamespace(head_start=0, head_end=16, dim=96)
+                bridge.bind_flash_embedding(dummy_mod, lid, dummy_param)
+                assert lid in bridge.gpu_rows
+                assert bridge.gpu_rows[lid].shape == (16, 16, 96)
+            assert bridge._hash_cpu is not None
+            assert bridge._hash_cpu.shape == (4, 16, 16)
+
+        buf_ids_s0 = {lid: id(bridge_s0.gpu_rows[lid]) for lid in bridge_s0.local_layers}
+        buf_ids_s1 = {lid: id(bridge_s1.gpu_rows[lid]) for lid in bridge_s1.local_layers}
+
+        # Step 1: full batch (n_actual=8, n_padded=8) across all 4 Engram layers.
+        h8 = rng.integers(0, 256, size=(4, 8, 16), dtype=np.int64)
+        h8[:, 2, 3] = -1  # explicit skipped/pad bucket
+        bridge_s0.stage_step(h8, n_actual=8, n_padded=8, engram_layer_ids=(2, 12, 22, 32))
+        bridge_s1.stage_step(h8, n_actual=8, n_padded=8, engram_layer_ids=(2, 12, 22, 32))
+
+        for bridge in (bridge_s0, bridge_s1):
+            for lid in bridge.local_layers:
+                l_idx = HY41_ENGRAM_LAYERS.index(lid)
+                staged = bridge.gpu_rows[lid][:8]
+                # Verify bit-exact rows & zeroed -1 bucket.
+                assert bridge.verify_staged_layer(lid, h8[l_idx], staged) == 0
+                np.testing.assert_array_equal(staged[0, 0], ground_truth[lid][h8[l_idx, 0, 0]])
+                assert np.all(staged[2, 3] == 0)
+
+        # Step 2: smaller batch with padding (n_actual=3, n_padded=8) simulating c=4 -> c=1.
+        # Buffer object identity must NOT change, rows [0:3] must match new hashes,
+        # and rows [3:8] MUST be zeroed (no stale rows from step 1).
+        h3 = rng.integers(0, 256, size=(4, 8, 16), dtype=np.int64)
+        bridge_s0.stage_step(h3, n_actual=3, n_padded=8, engram_layer_ids=(2, 12, 22, 32))
+        bridge_s1.stage_step(h3, n_actual=3, n_padded=8, engram_layer_ids=(2, 12, 22, 32))
+
+        for bridge, orig_ids in ((bridge_s0, buf_ids_s0), (bridge_s1, buf_ids_s1)):
+            for lid in bridge.local_layers:
+                assert id(bridge.gpu_rows[lid]) == orig_ids[lid]
+                l_idx = HY41_ENGRAM_LAYERS.index(lid)
+                staged_live = bridge.gpu_rows[lid][:3]
+                staged_pad = bridge.gpu_rows[lid][3:8]
+                assert bridge.verify_staged_layer(lid, h3[l_idx, :3], staged_live) == 0
+                assert np.all(staged_pad == 0)
+
+        # Step 3: stage_zero (capture / warmup) zeroes [:n_padded].
+        bridge_s0.stage_zero(8)
+        for lid in bridge_s0.local_layers:
+            assert np.all(bridge_s0.gpu_rows[lid][:8] == 0)
+
+        # Bounds check: n_padded > max_rows MUST raise RuntimeError loudly.
+        with pytest.raises(RuntimeError, match="Engram staging buffer too small"):
+            bridge_s0.stage_step(h8, n_actual=8, n_padded=17)
+        with pytest.raises(RuntimeError, match="Engram staging buffer too small"):
+            bridge_s0.stage_zero(17)
+
+        # VERIFY mode must raise loudly when a staged row is corrupted.
+        bridge_s0.stage_step(h3, n_actual=3, n_padded=4)
+        bridge_s0.gpu_rows[1][0, 0, 0] ^= np.uint16(1)
+        with pytest.raises(RuntimeError, match="HY41_ENGRAM_VERIFY mismatch"):
+            bridge_s0.verify_staged_layer(1, h3[0, :3], bridge_s0.gpu_rows[1][:3])
+    finally:
+        bridge_s0.close()
+        bridge_s1.close()
+
+
 # ---------------------------------------------------------------------------
 # 5. _hy41_sm80_C op ABI, sparse_mla workspace, and indexer helpers
 # ---------------------------------------------------------------------------
@@ -581,7 +680,7 @@ def test_launch_hy41_pp2_script_syntax_and_modes():
     assert "--enforce-eager" in smoke_args
     assert "--speculative-config" not in smoke_args
 
-    # --prod --dry-run
+    # --prod --dry-run (defaults: HY41_ENGRAM_PREFETCH_WORKERS=3, CUDAGRAPH_MODE=FULL_AND_PIECEWISE)
     prod_raw = subprocess.run(
         ["bash", str(script), "--prod", "--dry-run"],
         capture_output=True,
@@ -590,13 +689,26 @@ def test_launch_hy41_pp2_script_syntax_and_modes():
     ).stdout
     prod_args = shlex.split(prod_raw)
     assert "VLLM_PP_LAYER_PARTITION=25,17" in prod_args
+    assert "HY41_ENGRAM_PREFETCH_WORKERS=3" in prod_args
     assert "vllm-hy41-fitq2:0.36.0-sm80" in prod_args
     assert "/data2/models/Hy4.1-flash-FITQ2-4bpw" in prod_args
     assert "--enforce-eager" not in prod_args
     assert "--speculative-config" in prod_args
     spec_val = json.loads(prod_args[prod_args.index("--speculative-config") + 1])
     assert spec_val == {"method": "dfly", "num_speculative_tokens": 7}
-    assert "-cc.cudagraph_mode=PIECEWISE" in prod_args
+    assert "-cc.cudagraph_mode=FULL_AND_PIECEWISE" in prod_args
     assert "--enable-auto-tool-choice" in prod_args
     assert prod_args[prod_args.index("--reasoning-parser") + 1] == "hy_v4"
     assert prod_args[prod_args.index("--tool-call-parser") + 1] == "hy_v4"
+
+    # --prod --dry-run rollback via CUDAGRAPH_MODE=PIECEWISE
+    rollback_env = dict(os.environ, CUDAGRAPH_MODE="PIECEWISE")
+    rollback_raw = subprocess.run(
+        ["bash", str(script), "--prod", "--dry-run"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=rollback_env,
+    ).stdout
+    rollback_args = shlex.split(rollback_raw)
+    assert "-cc.cudagraph_mode=PIECEWISE" in rollback_args

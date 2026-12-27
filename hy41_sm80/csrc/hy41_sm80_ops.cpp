@@ -17,6 +17,7 @@ TORCH_LIBRARY(_hy41_sm80_C, m) {
   m.def("fp8_rotated(Tensor q, float floor) -> (Tensor, Tensor)");
   m.def("fp8_pooled_keys(Tensor k, Tensor gate, Tensor bias, Tensor slots, Tensor ring_slots, Tensor(a!) cache, Tensor(b!) rings, float floor) -> ()");
   m.def("sparse_attention(Tensor q, Tensor rows, Tensor index, Tensor counts, Tensor sinks, float scale, int values) -> Tensor");
+  m.def("sparse_attention_split(Tensor q, Tensor rows, Tensor index, Tensor counts, Tensor sinks, float scale, int values, int splits, Tensor(a!) partial_o, Tensor(b!) partial_ref, Tensor(c!) partial_total) -> Tensor");
 }
 
 TORCH_LIBRARY_IMPL(_hy41_sm80_C, CUDA, m) {
@@ -25,6 +26,7 @@ TORCH_LIBRARY_IMPL(_hy41_sm80_C, CUDA, m) {
   m.impl("fp8_rotated", &fitqk::fp8_rotated);
   m.impl("fp8_pooled_keys", &fitqk::fp8_pooled_keys);
   m.impl("sparse_attention", &fitqk::sparse_attention);
+  m.impl("sparse_attention_split", &fitqk::sparse_attention_split);
 }
 
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, mod) {
@@ -33,5 +35,6 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, mod) {
   mod.def("fp8_keys", &fitqk::fp8_keys, "SM80 software E4M3 indexer key layernorm + quantization");
   mod.def("fp8_rotated", &fitqk::fp8_rotated, "SM80 128-pt Hadamard + software E4M3 quantization");
   mod.def("fp8_pooled_keys", &fitqk::fp8_pooled_keys, "SM80 gated pooled indexer key quantization + ring update");
-  mod.def("sparse_attention", &fitqk::sparse_attention, "SM80 sparse MLA online-softmax attention (K=512/576, V=512, H=32/64, optional sink)");
+  mod.def("sparse_attention", &fitqk::sparse_attention, "SM80 sparse MLA online-softmax attention (K=512/576, V=512, H=16/32/64, optional sink)");
+  mod.def("sparse_attention_split", &fitqk::sparse_attention_split, "SM80 split-K sparse MLA online-softmax attention for small batches (K=512/576, V=512, H=16/32/64, optional sink)");
 }

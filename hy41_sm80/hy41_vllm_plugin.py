@@ -107,9 +107,22 @@ HY41_DSA_LAYERS: tuple[int, ...] = (0, 1, 5, 9, 13, 17, 21, 25, 29, 33, 37, 41)
 HY41_DFLY_TARGET_LAYERS: tuple[int, ...] = DFLY_TARGET_LAYERS  # (25, 29, 33, 37, 41)
 HY41_DEFAULT_PP_PARTITION: tuple[int, ...] = (25, 17)
 HY41_DEFAULT_ENGRAM_CACHE_MIB: float = 6144.0  # 6.0 GiB total (4.5 GiB S0 + 1.5 GiB S1)
+HY41_DEFAULT_ENGRAM_PREFETCH_WORKERS: int = 3  # Stage 0 owns 3 Engram tables (1, 11, 21)
 HY41_DEFAULT_MAX_STAGED_TOKENS: int = 2048
 HY41_ENGRAM_HASH_COLS: int = 16
 HY41_ENGRAM_DIM: int = 96
+
+
+def is_engram_preload_enabled() -> bool:
+    """Return True iff pre-forward FULL-CUDA-graph Engram preloading is enabled."""
+    raw = os.environ.get("HY41_ENGRAM_PRELOAD", "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def is_engram_verify_enabled() -> bool:
+    """Return True iff eager-mode staged-vs-direct Engram verification is enabled."""
+    raw = os.environ.get("HY41_ENGRAM_VERIFY", "0").strip().lower()
+    return raw in ("1", "true", "yes", "on")
 
 # Latent MoE geometry (layers 1..41, TP=1 under PP=2)
 HY41_MOE_D_LATENT: int = 1536
@@ -880,7 +893,7 @@ class Hy41OffloadFlashEmbeddingBridge:
         tp_size: int = 1,
         tp_rank: int = 0,
         total_cache_mib: float = HY41_DEFAULT_ENGRAM_CACHE_MIB,
-        prefetch_workers: int = 2,
+        prefetch_workers: int = HY41_DEFAULT_ENGRAM_PREFETCH_WORKERS,
         max_staged_tokens: int = HY41_DEFAULT_MAX_STAGED_TOKENS,
         n_hash_cols: int = HY41_ENGRAM_HASH_COLS,
         pin_memory: bool = True,
@@ -905,9 +918,14 @@ class Hy41OffloadFlashEmbeddingBridge:
         self.pp_rank = int(pp_rank)
         self.tp_size = int(tp_size)
         self.tp_rank = int(tp_rank)
+        self.max_rows = int(max_staged_tokens)
+        self.n_hash_cols = int(n_hash_cols)
+        self.pin_memory = bool(pin_memory)
+        self.prefetch_workers = int(prefetch_workers)
         self.head_start, self.head_end = engram_tp_head_range(
             self.tp_rank, self.tp_size, total_heads=n_hash_cols
         )
+        self.local_heads = self.head_end - self.head_start
         self.local_layers = stage_engram_layers(self.pp_partition, self.pp_rank)
         self.local_cache_mib = stage_cache_budget_mib(
             total_cache_mib, self.pp_partition, self.pp_rank, tp_size=self.tp_size
@@ -924,7 +942,38 @@ class Hy41OffloadFlashEmbeddingBridge:
             verify_hashes=verify_hashes,
         )
         self.bindings: dict[int, OffloadBinding] = {}
+        self.head_ranges: dict[int, tuple[int, int]] = {}
+        self.gpu_rows: dict[int, Any] = {}
+        self._hash_cpu: Any = None
+        self._hash_event: Any = None
+        self._staged_n_actual: int = 0
+        self._staged_n_padded: int = 0
+        self._staged_ready: bool = False
+        self._verify_enabled: bool = is_engram_verify_enabled()
+        self._verify_steps_checked: int = 0
+        self._verify_mismatches: int = 0
         self._step_handles: dict[int, PrefetchHandle] = {}
+
+    def _ensure_hash_staging(self, num_engram_layers: int = len(HY41_ENGRAM_LAYERS)) -> None:
+        """Allocate fixed pinned CPU hash staging buffer and reusable CUDA event once."""
+        if (
+            self._hash_cpu is not None
+            and self._hash_cpu.shape[0] >= num_engram_layers
+        ):
+            return
+        shape = (int(num_engram_layers), self.max_rows, self.n_hash_cols)
+        if torch is not None:
+            want_pin = bool(self.pin_memory and torch.cuda.is_available())
+            self._hash_cpu = torch.empty(
+                shape,
+                dtype=torch.int64,
+                device="cpu",
+                pin_memory=want_pin,
+            )
+            if torch.cuda.is_available() and self._hash_event is None:
+                self._hash_event = torch.cuda.Event()
+        else:
+            self._hash_cpu = np.empty(shape, dtype=np.int64)
 
     def bind_flash_embedding(
         self,
@@ -934,7 +983,12 @@ class Hy41OffloadFlashEmbeddingBridge:
         *,
         empty_tensor_factory: Any = None,
     ) -> OffloadBinding:
-        """Bind a ``FlashEmbedding`` module to host-streaming offload with 0 GPU bytes."""
+        """Bind a ``FlashEmbedding`` module to host-streaming offload with 0 GPU table bytes.
+
+        Also preallocates one fixed persistent GPU staging buffer per local Engram
+        layer (``[max_rows, local_heads, dim]`` BF16) plus the pinned CPU hash
+        buffer and reusable CUDA event so ``forward()`` never allocates or resizes.
+        """
         lid = int(layer_idx)
         if lid not in self.manager.specs:
             raise KeyError(
@@ -957,6 +1011,28 @@ class Hy41OffloadFlashEmbeddingBridge:
         embedding_module._hy41_offload_layer = lid
         embedding_module._hy41_offload_bridge = self
 
+        if hasattr(embedding_module, "head_start") and hasattr(embedding_module, "head_end"):
+            h_start = int(embedding_module.head_start)
+            h_end = int(embedding_module.head_end)
+        else:
+            h_start, h_end = self.head_start, self.head_end
+        local_heads = h_end - h_start
+        self.head_ranges[lid] = (h_start, h_end)
+
+        # Preallocate fixed persistent staging buffer (never resized inside forward()).
+        if torch is not None and hasattr(parameter, "device"):
+            self.gpu_rows[lid] = torch.zeros(
+                (self.max_rows, local_heads, spec.dim),
+                dtype=torch.bfloat16,
+                device=parameter.device,
+            )
+        else:
+            self.gpu_rows[lid] = np.zeros(
+                (self.max_rows, local_heads, spec.dim),
+                dtype="<u2",
+            )
+        self._ensure_hash_staging(len(HY41_ENGRAM_LAYERS))
+
         binding = OffloadBinding(
             layer_idx=lid,
             num_embeddings=spec.num_rows,
@@ -965,6 +1041,167 @@ class Hy41OffloadFlashEmbeddingBridge:
         )
         self.bindings[lid] = binding
         return binding
+
+    def stage_zero(self, n_padded: int) -> None:
+        """Zero ``[:n_padded]`` in every local fixed staging buffer (capture / warmup / empty step)."""
+        n_pad = int(n_padded)
+        if n_pad < 0:
+            raise ValueError(f"n_padded must be >= 0, got {n_pad}")
+        if n_pad > self.max_rows:
+            raise RuntimeError(
+                f"Engram staging buffer too small: n_padded={n_pad} > max_rows={self.max_rows} "
+                f"(increase HY41_ENGRAM_MAX_STAGED_TOKENS)"
+            )
+        if n_pad > 0:
+            for buf in self.gpu_rows.values():
+                if torch is not None and isinstance(buf, torch.Tensor):
+                    buf[:n_pad].zero_()
+                else:
+                    buf[:n_pad] = 0
+        self._staged_n_actual = 0
+        self._staged_n_padded = n_pad
+        self._staged_ready = True
+
+    def stage_step(
+        self,
+        hashes_all_layers: Any,
+        n_actual: int,
+        n_padded: int,
+        *,
+        engram_layer_ids: Sequence[int] | None = None,
+    ) -> None:
+        """Pre-stage all local Engram rows into fixed GPU buffers before FULL graph replay.
+
+        Copies only ``[:n_actual]`` hashes GPU->pinned-CPU once (1 sync), fans out
+        ``prefetch_async`` across all local Engram layers in parallel, copies each
+        layer into ``self.gpu_rows[lid][:n_actual]`` on the current CUDA stream
+        (``non_blocking=True``), records the per-slot H2D event, and zeroes
+        ``[n_actual:n_padded]``.
+        """
+        n_act = int(n_actual)
+        n_pad = int(n_padded)
+        if n_act < 0 or n_pad < n_act:
+            raise ValueError(
+                f"Invalid Engram stage_step counts: n_actual={n_act}, n_padded={n_pad}"
+            )
+        if n_pad > self.max_rows:
+            raise RuntimeError(
+                f"Engram staging buffer too small: n_padded={n_pad} > max_rows={self.max_rows} "
+                f"(increase HY41_ENGRAM_MAX_STAGED_TOKENS)"
+            )
+        if not self.local_layers:
+            self._staged_n_actual = n_act
+            self._staged_n_padded = n_pad
+            self._staged_ready = True
+            return
+        missing = [lid for lid in self.local_layers if lid not in self.gpu_rows]
+        if missing:
+            raise RuntimeError(
+                f"Engram fixed staging buffers not bound for local layers {missing}; "
+                "call bind_flash_embedding() before stage_step()"
+            )
+        if n_act == 0:
+            self.stage_zero(n_pad)
+            return
+
+        if engram_layer_ids is not None and len(engram_layer_ids) > 0:
+            hash_indices = {
+                int(lid_1idx) - 1: idx for idx, lid_1idx in enumerate(engram_layer_ids)
+            }
+            num_layers_expected = len(engram_layer_ids)
+        else:
+            hash_indices = {lid: idx for idx, lid in enumerate(HY41_ENGRAM_LAYERS)}
+            num_layers_expected = len(HY41_ENGRAM_LAYERS)
+
+        num_layers = int(hashes_all_layers.shape[0])
+        if num_layers < num_layers_expected:
+            raise ValueError(
+                f"hashes_all_layers has {num_layers} layers, expected >= {num_layers_expected}"
+            )
+        n_cols = int(hashes_all_layers.shape[2])
+        self._ensure_hash_staging(num_layers)
+
+        if torch is not None and isinstance(hashes_all_layers, torch.Tensor):
+            dst_cpu = self._hash_cpu[:num_layers, :n_act, :n_cols]
+            src_slice = hashes_all_layers[:, :n_act, :n_cols]
+            if src_slice.is_cuda:
+                dst_cpu.copy_(src_slice, non_blocking=True)
+                if self._hash_event is None:
+                    self._hash_event = torch.cuda.Event()
+                self._hash_event.record()
+                self._hash_event.synchronize()  # the ONLY host sync per step
+            else:
+                dst_cpu.copy_(src_slice)
+            h_np = dst_cpu.numpy()
+        else:
+            src_np = np.asarray(hashes_all_layers, dtype=np.int64)[:, :n_act, :n_cols]
+            if torch is not None and isinstance(self._hash_cpu, torch.Tensor):
+                h_np = self._hash_cpu[:num_layers, :n_act, :n_cols].numpy()
+            else:
+                h_np = self._hash_cpu[:num_layers, :n_act, :n_cols]
+            np.copyto(h_np, src_np)
+
+        # Fan out async NVMe/FastIO prefetch across all local Engram layers in parallel.
+        handles: dict[int, PrefetchHandle] = {}
+        for lid in self.local_layers:
+            if lid not in hash_indices:
+                raise KeyError(
+                    f"Local Engram layer {lid} missing from hash_indices={hash_indices}"
+                )
+            h_idx = hash_indices[lid]
+            a, b = self.head_ranges.get(lid, (self.head_start, self.head_end))
+            layer_hashes = np.ascontiguousarray(h_np[h_idx, :, a:b], dtype=np.int64)
+            handles[lid] = self.manager.prefetch_async(lid, layer_hashes, use_staging=True)
+
+        # Wait for each layer and copy non-blocking into its fixed persistent buffer.
+        for lid, hd in handles.items():
+            rows_u16 = self.manager.wait(hd)
+            buf = self.gpu_rows[lid]
+            if torch is not None and isinstance(buf, torch.Tensor):
+                if hd.staging is not None and hd.staging._torch_tensor is not None:
+                    src = hd.staging.slice_torch(hd.num_tokens, hd.n_cols)
+                else:
+                    src = torch.from_numpy(rows_u16).view(torch.bfloat16)
+                buf[:n_act].copy_(src, non_blocking=buf.is_cuda)
+                hd.record_h2d()
+                if n_pad > n_act:
+                    buf[n_act:n_pad].zero_()
+            else:
+                buf[:n_act] = rows_u16
+                if n_pad > n_act:
+                    buf[n_act:n_pad] = 0
+
+        self._staged_n_actual = n_act
+        self._staged_n_padded = n_pad
+        self._staged_ready = True
+
+    def verify_staged_layer(
+        self,
+        layer_idx: int,
+        hashes_slice: Any,
+        rows_view: Any,
+    ) -> int:
+        """Spot-check staged rows against direct lookup (for ``HY41_ENGRAM_VERIFY=1``)."""
+        lid = int(layer_idx)
+        if torch is not None and isinstance(hashes_slice, torch.Tensor):
+            h_np = hashes_slice.detach().to("cpu", non_blocking=False).numpy().astype(np.int64, copy=False)
+        else:
+            h_np = np.asarray(hashes_slice, dtype=np.int64)
+        ref_u16 = self.manager.lookup_sync(lid, h_np, use_staging=False)
+        if torch is not None and isinstance(rows_view, torch.Tensor):
+            got_u16 = rows_view.detach().to("cpu", non_blocking=False).view(torch.uint16).numpy()
+        else:
+            got_u16 = np.asarray(rows_view, dtype="<u2")
+        self._verify_steps_checked += 1
+        mismatch_mask = np.any(got_u16 != ref_u16, axis=-1)
+        mismatches = int(np.count_nonzero(mismatch_mask))
+        if mismatches > 0:
+            self._verify_mismatches += mismatches
+            raise RuntimeError(
+                f"HY41_ENGRAM_VERIFY mismatch on layer {lid}: "
+                f"{mismatches} mismatched (token, head) rows out of {mismatch_mask.size}"
+            )
+        return 0
 
     def prefetch_step(
         self,
@@ -1102,7 +1339,12 @@ def get_or_create_offload_bridge(
         total_cache_mib = float(
             os.environ.get("HY41_ENGRAM_CACHE_MIB", str(HY41_DEFAULT_ENGRAM_CACHE_MIB))
         )
-    prefetch_workers = int(os.environ.get("HY41_ENGRAM_PREFETCH_WORKERS", "2"))
+    prefetch_workers = int(
+        os.environ.get(
+            "HY41_ENGRAM_PREFETCH_WORKERS",
+            str(HY41_DEFAULT_ENGRAM_PREFETCH_WORKERS),
+        )
+    )
     max_staged = int(
         os.environ.get("HY41_ENGRAM_MAX_STAGED_TOKENS", str(HY41_DEFAULT_MAX_STAGED_TOKENS))
     )
@@ -1236,31 +1478,42 @@ def install_hy41_sm80_runtime() -> None:
     # H2: Import eager_break_during_capture directly (fail loudly if missing in vLLM).
     from vllm.models.hy_v4_flash.common.engram import eager_break_during_capture as _eager_break
 
-    @_eager_break
-    def _offload_prepare_lookup(self, hashes, dtype):
-        local = self.multi_head_embedding
-        bridge = getattr(local, "_hy41_offload_bridge", None)
-        if bridge is not None:
-            if torch.cuda.is_current_stream_capturing():
-                raise RuntimeError(
-                    "Hy4.1 Engram offload cannot run inside FULL CUDA graph capture; "
-                    "use -cc.cudagraph_mode=PIECEWISE so @eager_break_during_capture fires."
-                )
-            lid = int(local._hy41_offload_layer)
-            h_slice = hashes[:, local.head_start : local.head_end]
-            h_np = h_slice.detach().to("cpu", non_blocking=False).numpy()
-            bridge.prefetch_step({lid: h_np})
-            self._prefetched_tokens = -1
-            return
-        return _stock_prepare_lookup(self, hashes, dtype)
+    _preload_on = is_engram_preload_enabled()
+
+    if _preload_on:
+        def _offload_prepare_lookup(self, hashes, dtype):
+            local = self.multi_head_embedding
+            bridge = getattr(local, "_hy41_offload_bridge", None)
+            if bridge is not None:
+                # Preloaded before FULL CUDA graph replay by Hy41EngramPreloadModelState.
+                return
+            return _stock_prepare_lookup(self, hashes, dtype)
+    else:
+        @_eager_break
+        def _offload_prepare_lookup(self, hashes, dtype):
+            local = self.multi_head_embedding
+            bridge = getattr(local, "_hy41_offload_bridge", None)
+            if bridge is not None:
+                if torch.cuda.is_current_stream_capturing():
+                    raise RuntimeError(
+                        "Hy4.1 Engram offload cannot run inside FULL CUDA graph capture when "
+                        "HY41_ENGRAM_PRELOAD=0; use -cc.cudagraph_mode=PIECEWISE or set HY41_ENGRAM_PRELOAD=1."
+                    )
+                lid = int(local._hy41_offload_layer)
+                h_slice = hashes[:, local.head_start : local.head_end]
+                h_np = h_slice.detach().to("cpu", non_blocking=False).numpy()
+                bridge.prefetch_step({lid: h_np})
+                self._prefetched_tokens = -1
+                return
+            return _stock_prepare_lookup(self, hashes, dtype)
 
     @_eager_break
     def _offload_fetch_into_persistent_buf(mod, h_slice, out_buf):
-        """H1: Write fetched Engram rows into a persistent GPU buffer inside the eager break."""
+        """PIECEWISE fallback: write fetched Engram rows into fixed buffer inside eager break."""
         if torch.cuda.is_current_stream_capturing():
             raise RuntimeError(
-                "Hy4.1 Engram offload cannot run inside FULL CUDA graph capture; "
-                "use -cc.cudagraph_mode=PIECEWISE so @eager_break_during_capture fires."
+                "Hy4.1 Engram offload cannot run inside FULL CUDA graph capture when "
+                "HY41_ENGRAM_PRELOAD=0; use -cc.cudagraph_mode=PIECEWISE or set HY41_ENGRAM_PRELOAD=1."
             )
         local = mod.multi_head_embedding
         bridge = local._hy41_offload_bridge
@@ -1272,22 +1525,27 @@ def install_hy41_sm80_runtime() -> None:
         local = self.multi_head_embedding
         bridge = getattr(local, "_hy41_offload_bridge", None)
         if bridge is not None:
+            lid = int(local._hy41_offload_layer)
             h_slice = hashes[:, local.head_start : local.head_end]
             t_len, h_len = int(h_slice.shape[0]), int(h_slice.shape[1])
-            buf = getattr(self, "_hy41_offload_gpu_buf", None)
-            if buf is None or buf.shape[0] < t_len or buf.shape[1] != h_len or buf.device != hidden.device:
-                max_t = max(
-                    t_len,
-                    int(os.environ.get("HY41_ENGRAM_MAX_STAGED_TOKENS", "2048")),
+            buf = bridge.gpu_rows.get(lid)
+            if buf is None:
+                raise RuntimeError(
+                    f"Engram fixed staging buffer missing for layer {lid}; "
+                    "bind_flash_embedding() must run before forward()"
                 )
-                buf = torch.empty(
-                    (max_t, h_len, local.dim),
-                    dtype=torch.bfloat16,
-                    device=hidden.device,
+            if t_len > buf.shape[0] or h_len != buf.shape[1]:
+                raise RuntimeError(
+                    f"Engram staging buffer shape mismatch for layer {lid}: "
+                    f"got ({t_len}, {h_len}), buffer capacity ({buf.shape[0]}, {buf.shape[1]})"
                 )
-                self._hy41_offload_gpu_buf = buf
             rows_view = buf[:t_len]
-            _offload_fetch_into_persistent_buf(self, h_slice, rows_view)
+            if _preload_on:
+                # 100% GPU-only, FULL-CUDA-graph capturable: rows were staged before replay.
+                if bridge._verify_enabled and not torch.cuda.is_current_stream_capturing():
+                    bridge.verify_staged_layer(lid, h_slice, rows_view)
+            else:
+                _offload_fetch_into_persistent_buf(self, h_slice, rows_view)
             valid = (h_slice >= local.vocab_start) & (h_slice < local.vocab_end)
             flat_idx = torch.arange(
                 t_len * h_len, device=hidden.device, dtype=torch.int64
@@ -1441,12 +1699,116 @@ def install_hy41_sm80_runtime() -> None:
     indexpool_cache.IndexPoolMetadataBuilder.build = _build_with_cpu_lengths
 
 
+def _make_model_state_cls():
+    from vllm.models.deepseek_v41.nvidia.model_state import DeepseekV41ModelState
+    from vllm.models.hy_v4_flash.common.engram_ops import ngram_hashes
+
+    class Hy41EngramPreloadModelState(DeepseekV41ModelState):
+        """Pre-stages offloaded Engram rows into fixed GPU buffers before FULL graph replay."""
+
+        def __init__(self, vllm_config, model, encoder_cache, device):
+            super().__init__(vllm_config, model, encoder_cache, device)
+            inner = getattr(model, "language_model", model)
+            backbone = getattr(inner, "model", inner)
+            self._engram_hash = getattr(backbone, "engram_hash", None)
+            cfg = getattr(backbone, "config", None)
+            self._engram_layer_ids = tuple(getattr(cfg, "engram_layer_ids", None) or ())
+            self._engram_preload_enabled = is_engram_preload_enabled()
+            self._preload_hashes_gpu = None
+
+        def _get_offload_bridge(self) -> Hy41OffloadFlashEmbeddingBridge | None:
+            bridge = _ACTIVE_OFFLOAD_BRIDGE
+            if bridge is None or not bridge.gpu_rows:
+                return None
+            return bridge
+
+        def _ensure_preload_hashes_gpu(self, num_layers: int, max_rows: int, n_cols: int):
+            need = int(num_layers) * int(max_rows) * int(n_cols)
+            if self._preload_hashes_gpu is None or self._preload_hashes_gpu.numel() < need:
+                self._preload_hashes_gpu = torch.empty(
+                    (need,), dtype=torch.int32, device=self.device
+                )
+            return self._preload_hashes_gpu
+
+        def prepare_inputs(self, input_batch, req_states):
+            model_inputs = super().prepare_inputs(input_batch, req_states)
+            if not self._engram_preload_enabled or self._engram_hash is None:
+                return model_inputs
+            bridge = self._get_offload_bridge()
+            if bridge is None:
+                return model_inputs
+
+            n_actual = int(input_batch.num_tokens)
+            n_padded = int(input_batch.num_tokens_after_padding)
+            num_reqs = int(input_batch.num_reqs)
+            if n_padded > bridge.max_rows:
+                raise RuntimeError(
+                    f"Engram staging buffer too small: n_padded={n_padded} > max_rows={bridge.max_rows} "
+                    f"(increase HY41_ENGRAM_MAX_STAGED_TOKENS)"
+                )
+            if (
+                n_actual <= 0
+                or num_reqs <= 0
+                or self._engram_hash.layout.lookup_table is None
+            ):
+                bridge.stage_zero(n_padded)
+                return model_inputs
+
+            if self.lookback_token_ids is None:
+                raise RuntimeError("Hy41EngramPreloadModelState requires lookback_token_ids")
+
+            engram_hash = self._engram_hash
+            num_layers = int(engram_hash.multipliers.shape[0])
+            n_cols = int(engram_hash.offsets.shape[1])
+            flat_buf = self._ensure_preload_hashes_gpu(num_layers, bridge.max_rows, n_cols)
+            hashes_out = flat_buf[: num_layers * n_actual * n_cols].view(
+                num_layers, n_actual, n_cols
+            )
+            ngram_hashes(
+                input_batch.input_ids[:n_actual].contiguous(),
+                self.lookback_token_ids,
+                input_batch.query_start_loc[: num_reqs + 1],
+                input_batch.seq_lens[:num_reqs],
+                n_actual,
+                engram_hash.token_map,
+                engram_hash.multipliers,
+                engram_hash.primes,
+                engram_hash.offsets,
+                engram_hash.pad_id,
+                (engram_hash.layout.pad_token_id, *engram_hash.visual_token_ids),
+                hashes_out,
+            )
+            bridge.stage_step(
+                hashes_out,
+                n_actual,
+                n_padded,
+                engram_layer_ids=self._engram_layer_ids,
+            )
+            return model_inputs
+
+        def prepare_dummy_inputs(self, num_reqs: int, num_tokens: int):
+            model_inputs = super().prepare_dummy_inputs(num_reqs, num_tokens)
+            if self._engram_preload_enabled:
+                bridge = self._get_offload_bridge()
+                if bridge is not None:
+                    bridge.stage_zero(int(num_tokens))
+            return model_inputs
+
+    return Hy41EngramPreloadModelState
+
+
 def _make_model_wrappers():
     from vllm.models.deepseek_v41.nvidia.specialized_decode.ampere import is_ampere
     from vllm.models.hy_v4_flash.common.vl_model import HYV4FlashVLForConditionalGeneration
     from vllm.models.hy_v4_flash.nvidia.model import HYV4FlashForCausalLM
 
+    model_state_cls = _make_model_state_cls()
+
     class Fitq2HYV4FlashForCausalLM(HYV4FlashForCausalLM):
+        @staticmethod
+        def get_model_state_cls():
+            return model_state_cls
+
         def __init__(self, *, vllm_config, prefix=""):
             prepare_hy41_vllm_config(vllm_config)
             install_hy41_sm80_runtime()
@@ -1456,6 +1818,10 @@ def _make_model_wrappers():
                 no_dense_workspace(self)
 
     class Fitq2HYV4FlashVLForConditionalGeneration(HYV4FlashVLForConditionalGeneration):
+        @staticmethod
+        def get_model_state_cls():
+            return model_state_cls
+
         def __init__(self, *, vllm_config, prefix=""):
             prepare_hy41_vllm_config(vllm_config)
             install_hy41_sm80_runtime()

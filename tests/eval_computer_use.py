@@ -284,20 +284,27 @@ TOOL_TEXT_CASES: list[tuple[str, str, dict]] = [
 
 
 class Client:
-    def __init__(self, base_url: str, model: str, api_key: str | None, timeout: float, reasoning_effort: str | None):
+    def __init__(self, base_url: str, model: str, api_key: str | None, timeout: float, reasoning_effort: str | None,
+                 provider: dict | None = None):
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.model = model
         self.api_key = api_key
         self.timeout = timeout
         self.reasoning_effort = reasoning_effort
+        self.provider = provider  # optional OpenRouter provider-routing object
+        self.served_by: dict[str, int] = {}
 
     def chat(self, messages: list[dict], *, tools: list | None = None, max_tokens: int = 256) -> tuple[dict, float]:
         body: dict = {"model": self.model, "messages": messages, "temperature": 0.0, "max_tokens": max_tokens, "seed": 0}
         if tools:
             body["tools"] = tools
             body["tool_choice"] = "auto"
-        if self.reasoning_effort and self.reasoning_effort != "default":
+        if self.reasoning_effort == "no_think":
+            body["chat_template_kwargs"] = {"reasoning_effort": "no_think"}
+        elif self.reasoning_effort and self.reasoning_effort != "default":
             body["reasoning_effort"] = self.reasoning_effort
+        if self.provider:
+            body["provider"] = self.provider
         data = json.dumps(body).encode()
         req = urllib.request.Request(self.url, data=data, headers={"Content-Type": "application/json"})
         if self.api_key:
@@ -306,7 +313,11 @@ class Client:
         for attempt in range(3):
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                    return json.loads(r.read()), time.time() - t0
+                    resp = json.loads(r.read())
+                    if isinstance(resp, dict) and resp.get("provider"):
+                        p = str(resp["provider"])
+                        self.served_by[p] = self.served_by.get(p, 0) + 1
+                    return resp, time.time() - t0
             except urllib.error.HTTPError as e:
                 err = e.read()[:400].decode("utf-8", "replace")
                 if e.code < 500 or attempt == 2:
@@ -496,7 +507,8 @@ def cmd_run(a: argparse.Namespace) -> int:
     if a.limit:
         samples = samples[: a.limit]
     api_key = os.environ.get(a.api_key_env) if a.api_key_env else None
-    cli = Client(a.base_url, a.model, api_key, a.timeout, a.reasoning_effort)
+    provider = json.loads(a.provider_json) if a.provider_json else None
+    cli = Client(a.base_url, a.model, api_key, a.timeout, a.reasoning_effort, provider)
     log_fh = open(a.out + ".log", "w") if a.out else None
 
     def log(msg: str) -> None:
@@ -522,7 +534,8 @@ def cmd_run(a: argparse.Namespace) -> int:
         "endpoint": {"base_url": a.base_url, "model": a.model, "label": a.label},
         "settings": {"temperature": 0.0, "seed": 0, "reasoning_effort": a.reasoning_effort, "concurrency": 1,
                      "dataset": "OS-Copilot/ScreenSpot-v2 stratified subset", "n_samples": len(samples),
-                     "tool_vision_n": a.tool_vision_n},
+                     "tool_vision_n": a.tool_vision_n, "provider_routing": provider,
+                     "served_by": cli.served_by},
         "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0)),
         "elapsed_s": round(time.time() - t0, 1),
         "summary": summarize(res),
@@ -572,6 +585,8 @@ def main() -> int:
     r.add_argument("--tool-vision-n", type=int, default=30)
     r.add_argument("--limit", type=int, default=0)
     r.add_argument("--timeout", type=float, default=300.0)
+    r.add_argument("--provider-json", default=None,
+                   help='optional OpenRouter provider routing object, e.g. {"only":["Tencent"],"require_parameters":true}')
     gt = sub.add_parser("gate")
     gt.add_argument("--baseline", required=True)
     gt.add_argument("--candidate", required=True)

@@ -47,10 +47,15 @@ from hy41_sm80.hy41_vllm_plugin import (
 from hy41_sm80.sparse_mla import (
     FUSED,
     REQUIRED_HY41_SM80_OPS,
+    SPLIT_DSA_SPLITS,
+    SPLIT_SWA_SPLITS,
     SUPPORTED_FUSED_HEADS,
     attend_rows,
     can_use_fused_sparse_attention,
+    can_use_split_sparse_attention,
+    clear_split_workspaces_for_testing,
     set_hy41_sm80_ops_for_testing,
+    split_count_for_width,
 )
 from hy41_sm80.test_hy41_vllm_plugin_cpu import _build_synthetic_hy41_checkpoint
 
@@ -309,9 +314,120 @@ def test_sparse_attention_cu_has_h16_and_no_fast_math():
     assert "heads == 16 || heads == 32 || heads == 64" in cu_text
     assert "std::integral_constant<int, 16> h16" in cu_text
     assert "if (heads == 16) dim == 512 ? run(h16, d512, two, n32) : run(h16, d576, two, n32);" in cu_text
+    assert "attend_block_split" in cu_text
+    assert "merge_attention_splits" in cu_text
+    assert "sparse_attention_split(" in cu_text
 
     setup_text = (_REPO_ROOT / "hy41_sm80" / "setup_hy41_sm80.py").read_text(encoding="utf-8")
     assert '"--use_fast_math"' not in setup_text
+
+
+def test_split_sparse_attention_dispatch_and_workspace_reuse(monkeypatch):
+    monkeypatch.delenv("HY41_ATTN_FALLBACK", raising=False)
+    assert "sparse_attention_split" in REQUIRED_HY41_SM80_OPS
+    assert split_count_for_width(2048) == SPLIT_DSA_SPLITS == 8
+    assert split_count_for_width(1024) == SPLIT_DSA_SPLITS == 8
+    assert split_count_for_width(512) == SPLIT_SWA_SPLITS == 4
+
+    for heads in (16, 32, 64):
+        for dim in (512, 576):
+            assert can_use_split_sparse_attention(1, heads, dim, 512) is True
+            assert can_use_split_sparse_attention(FUSED - 1, heads, dim, 512) is True
+            assert can_use_split_sparse_attention(0, heads, dim, 512) is False
+            assert can_use_split_sparse_attention(FUSED, heads, dim, 512) is False
+
+    monkeypatch.setenv("HY41_ATTN_FALLBACK", "1")
+    assert can_use_split_sparse_attention(8, 32, 576, 512) is False
+    monkeypatch.delenv("HY41_ATTN_FALLBACK", raising=False)
+
+    calls: list[dict[str, Any]] = []
+
+    class _FakeTensor:
+        def __init__(self, shape: tuple[int, ...], *, ptr: int = 64, stride0: int = 576, device: str = "cuda:0"):
+            self.shape = shape
+            self._ptr = ptr
+            self._stride0 = stride0
+            self.device = device
+
+        def data_ptr(self) -> int:
+            return self._ptr
+
+        def stride(self, dim: int) -> int:
+            assert dim == 0
+            return self._stride0
+
+        def contiguous(self):
+            return self
+
+        def int(self):
+            return self
+
+        def float(self):
+            return self
+
+        def new_empty(self, size):
+            shape = (size,) if isinstance(size, int) else tuple(size)
+            return _FakeTensor(shape, ptr=self._ptr, device=self.device)
+
+        def __getitem__(self, key):
+            assert isinstance(key, tuple) and len(key) == 2
+            s0, s1 = key
+            n0 = s0.stop if isinstance(s0, slice) else 1
+            n1 = s1.stop if isinstance(s1, slice) else 1
+            return _FakeTensor((n0, n1) + self.shape[2:], ptr=self._ptr, device=self.device)
+
+    def _fake_sparse_attention_split(
+        q, rows, index, counts, sinks, scale, values, splits, po, pr, pt
+    ):
+        calls.append(
+            {
+                "q_shape": q.shape,
+                "width": index.shape[1],
+                "splits": splits,
+                "po_shape": po.shape,
+                "pr_shape": pr.shape,
+                "pt_shape": pt.shape,
+            }
+        )
+        return _FakeTensor((q.shape[0], q.shape[1], values))
+
+    fake_ops = types.SimpleNamespace(
+        **{
+            op: (_fake_sparse_attention_split if op == "sparse_attention_split" else (lambda *a, **k: None))
+            for op in REQUIRED_HY41_SM80_OPS
+        }
+    )
+    # Use a minimal torch namespace without torch.empty so _get_split_workspace uses q.new_empty.
+    monkeypatch.setattr(sparse_mla, "torch", types.SimpleNamespace())
+    clear_split_workspaces_for_testing()
+    set_hy41_sm80_ops_for_testing(fake_ops)
+    try:
+        q_dsa = _FakeTensor((8, 32, 576))
+        rows_dsa = _FakeTensor((1024, 576), ptr=64, stride0=576)
+        idx_dsa = _FakeTensor((8, 2048))
+        out_dsa = attend_rows(q_dsa, rows_dsa, idx_dsa, 0.125, values=512)
+        assert out_dsa.shape == (8, 32, 512)
+
+        q_swa = _FakeTensor((8, 64, 512))
+        rows_swa = _FakeTensor((1024, 512), ptr=64, stride0=512)
+        idx_swa = _FakeTensor((8, 512))
+        out_swa = attend_rows(q_swa, rows_swa, idx_swa, 0.125, sinks=_FakeTensor((64,)), values=512)
+        assert out_swa.shape == (8, 64, 512)
+
+        # Second call with same (device, H=32, V=512) reuses the cached static workspace.
+        assert len(sparse_mla._SPLIT_WORKSPACES) == 2
+        _ = attend_rows(_FakeTensor((16, 32, 576)), rows_dsa, _FakeTensor((16, 2048)), 0.125, values=512)
+        assert len(sparse_mla._SPLIT_WORKSPACES) == 2
+
+        assert calls[0]["splits"] == 8
+        assert calls[0]["po_shape"] == (8, 8, 32, 512)
+        assert calls[1]["splits"] == 4
+        assert calls[1]["po_shape"] == (8, 4, 64, 512)
+        assert calls[2]["splits"] == 8
+        assert calls[2]["po_shape"] == (16, 8, 32, 512)
+    finally:
+        set_hy41_sm80_ops_for_testing(None)
+        clear_split_workspaces_for_testing()
 
 
 # ---------------------------------------------------------------------------

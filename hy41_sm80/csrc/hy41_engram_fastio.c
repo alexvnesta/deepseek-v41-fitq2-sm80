@@ -23,7 +23,7 @@
 #include <unistd.h>
 
 #define HY41_FASTIO_ABI_VERSION 1
-#define HY41_FASTIO_INLINE_MAX 128
+#define HY41_FASTIO_INLINE_MAX 32
 #define HY41_FASTIO_MAX_THREADS 16
 
 typedef struct hy41_job {
@@ -248,8 +248,9 @@ int hy41_gather_bf16_rows_range(
     size_t row_bytes = (size_t)dim * sizeof(uint16_t);
     uint8_t *dst_bytes = (uint8_t *)dst_u16;
 
-    // Fast path for decode (<= 128 hashes) or single-threaded calls:
+    // Fast path for tiny batches (<= 32 hashes) or single-threaded calls:
     // Zero pthread overhead, zero mutex locks, zero allocations.
+    // Decode c=1, k=7 is 8 x 16 = 128 hashes, so lowering to 32 lets it fan out across threads.
     if (n_hashes <= HY41_FASTIO_INLINE_MAX || num_threads <= 1) {
         int64_t local_read = 0;
         int err = gather_slice(
