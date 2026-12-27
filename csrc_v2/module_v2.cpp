@@ -50,7 +50,7 @@ void fitq2_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::
                      const at::Tensor& gu_sign_in, const at::Tensor& dn_sign_in, const at::Tensor& expert_meta,
                      const at::Tensor& expert_map, int64_t gu_rot_in, int64_t gu_rot_out, int64_t dn_rot_in,
                      int64_t dn_rot_out, int64_t a8_block_size, int64_t inter, double swiglu_limit, at::Tensor& out,
-                     at::Tensor& ws);
+                     at::Tensor& ws, int64_t max_w);
 
 TORCH_LIBRARY(_fitq2_C, m) {
   m.def("fitq2_code_id(str code) -> int", &fitq2_code_id);
@@ -69,7 +69,7 @@ TORCH_LIBRARY(_fitq2_C, m) {
       "Tensor gu_srow, Tensor dn_srow, Tensor gu_out_signs, Tensor dn_out_signs, Tensor gu_sign_in, "
       "Tensor dn_sign_in, Tensor expert_meta, Tensor expert_map, int gu_rot_in, int gu_rot_out, "
       "int dn_rot_in, int dn_rot_out, int a8_block_size, int inter, float swiglu_limit, "
-      "Tensor(a!) out, Tensor(b!) ws) -> ()");
+      "Tensor(a!) out, Tensor(b!) ws, int max_w=0) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(_fitq2_C, CUDA, m) {

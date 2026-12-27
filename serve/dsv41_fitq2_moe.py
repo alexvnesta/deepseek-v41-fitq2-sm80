@@ -131,6 +131,7 @@ def _get_loader_mod():
 # ---------------------------------------------------------------------------
 
 _FITQ2_OPS: Any = None
+_FITQ2_OPS_SUPPORTS_MAX_W: dict[int, bool] = {}
 _FITQ2_CKPT_CACHE: dict[str, Any] = {}
 _FITQ2_DETECT_CACHE: dict[str, bool] = {}
 _FITQ2_SHARED_WS: dict[tuple[str, int], tuple[torch.Tensor, int]] = {}
@@ -146,6 +147,49 @@ def set_fitq2_ops_for_testing(ops: Any) -> None:
     """Inject a custom or mock ``_fitq2_C`` ops namespace for unit testing."""
     global _FITQ2_OPS
     _FITQ2_OPS = ops
+    _FITQ2_OPS_SUPPORTS_MAX_W.clear()
+
+
+def _compute_layer_max_w(
+    gu_codes: Sequence[int],
+    dn_codes: Sequence[int],
+) -> int:
+    """Compute widest FITQ 2.0 tile word count ``W`` across a layer's experts (48 for plain8/fallback)."""
+    all_codes = tuple(gu_codes) + tuple(dn_codes)
+    if not all_codes:
+        return 48
+    loader = _get_loader_mod()
+    max_w = 0
+    for cid in all_codes:
+        c = int(cid)
+        if c == _PLAIN8_CODE_ID:
+            return 48
+        w = int(loader.fitq2_code_words(c))
+        if w <= 0:
+            return 48
+        if w > max_w:
+            max_w = w
+    return max_w if max_w > 0 else 48
+
+
+def _fitq2_moe_supports_max_w(fitq2_ops: Any) -> bool:
+    """Check (cached) whether ``fitq2_ops.fitq2_moe_fused`` accepts the optional 23rd ``max_w`` arg."""
+    key = id(fitq2_ops)
+    cached = _FITQ2_OPS_SUPPORTS_MAX_W.get(key)
+    if cached is not None:
+        return cached
+    fn = getattr(fitq2_ops, "fitq2_moe_fused", None)
+    supported = False
+    if fn is not None:
+        for obj in (fn, getattr(fn, "default", None)):
+            schema = getattr(obj, "_schema", None)
+            if schema is not None:
+                args = getattr(schema, "arguments", None)
+                if args is not None:
+                    supported = any(getattr(a, "name", "") == "max_w" for a in args) or len(args) >= 23
+                    break
+    _FITQ2_OPS_SUPPORTS_MAX_W[key] = supported
+    return supported
 
 
 def release_fitq2_checkpoint_cache(
@@ -246,6 +290,7 @@ def reset_fitq2_runtime_caches() -> None:
     _FITQ2_DETECT_CACHE.clear()
     _FITQ2_SHARED_WS.clear()
     _PENDING_LOAD_METHODS.clear()
+    _FITQ2_OPS_SUPPORTS_MAX_W.clear()
     _FITQ2_OPS = None
 
 
@@ -690,6 +735,7 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
         self.dn_rot_out = 128
         self.a8_block_size = 128
         self._has_plain8_experts = False
+        self._max_w = 48
 
         self._ws_max_rows = 0
         self._ws: torch.Tensor | None = None
@@ -824,6 +870,9 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
             self.dn_rot_out = int(packed_t["dn_rot_out"])
             self.a8_block_size = int(packed_t["a8_block_size"])
             self.num_local_experts = int(packed_t["num_local_experts"])
+            self._max_w = _compute_layer_max_w(
+                packed_t["gu_codes_present"], packed_t["dn_codes_present"]
+            )
             self._has_plain8_experts = (
                 _PLAIN8_CODE_ID in packed_t["gu_codes_present"]
                 or _PLAIN8_CODE_ID in packed_t["dn_codes_present"]
@@ -861,7 +910,7 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
 
             logger.debug(
                 "FITQ 2.0 MoE layer %d%s rank %d/%d: %d/%d experts, gu_codes=%s, dn_codes=%s, "
-                "a8_bs=%d, %.1f MiB packed in %.2fs",
+                "max_w=%d, a8_bs=%d, %.1f MiB packed in %.2fs",
                 self.layer_idx,
                 f" (mtp.{self.mtp_stage})" if self.mtp_stage is not None else "",
                 tp_rank,
@@ -870,6 +919,7 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
                 self.num_global_experts,
                 packed_t["gu_codes_present"],
                 packed_t["dn_codes_present"],
+                self._max_w,
                 self.a8_block_size,
                 pool_mib,
                 time.perf_counter() - t0,
@@ -887,38 +937,7 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
         out_slice: torch.Tensor,
         ws: torch.Tensor,
     ) -> None:
-        if self._has_plain8_experts and hasattr(fitq2_ops, "fitq2_moe_debug_knob"):
-            prev = int(fitq2_ops.fitq2_moe_debug_knob(_KNOB_FORCE_GENERAL, 1))
-            try:
-                fitq2_ops.fitq2_moe_fused(
-                    x_slice,
-                    ids_slice,
-                    w_slice,
-                    layer.fitq2_gu_streams,
-                    layer.fitq2_dn_streams,
-                    layer.fitq2_gu_srow,
-                    layer.fitq2_dn_srow,
-                    layer.fitq2_gu_out_signs,
-                    layer.fitq2_dn_out_signs,
-                    layer.fitq2_gu_sign_in,
-                    layer.fitq2_dn_sign_in,
-                    layer.fitq2_expert_meta,
-                    layer.fitq2_expert_map,
-                    self.gu_rot_in,
-                    self.gu_rot_out,
-                    self.dn_rot_in,
-                    self.dn_rot_out,
-                    self.a8_block_size,
-                    self.intermediate_size,
-                    self.swiglu_limit,
-                    out_slice,
-                    ws,
-                )
-            finally:
-                fitq2_ops.fitq2_moe_debug_knob(_KNOB_FORCE_GENERAL, prev)
-            return
-
-        fitq2_ops.fitq2_moe_fused(
+        base_args = (
             x_slice,
             ids_slice,
             w_slice,
@@ -942,6 +961,20 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
             out_slice,
             ws,
         )
+        call_args = (
+            (*base_args, self._max_w)
+            if _fitq2_moe_supports_max_w(fitq2_ops)
+            else base_args
+        )
+        if self._has_plain8_experts and hasattr(fitq2_ops, "fitq2_moe_debug_knob"):
+            prev = int(fitq2_ops.fitq2_moe_debug_knob(_KNOB_FORCE_GENERAL, 1))
+            try:
+                fitq2_ops.fitq2_moe_fused(*call_args)
+            finally:
+                fitq2_ops.fitq2_moe_debug_knob(_KNOB_FORCE_GENERAL, prev)
+            return
+
+        fitq2_ops.fitq2_moe_fused(*call_args)
 
     def apply(
         self,

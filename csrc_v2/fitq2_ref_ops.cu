@@ -971,7 +971,7 @@ int* knobs_v2() {
 #ifdef FITQ2_GENERAL_ONLY
 bool fast2_supported(const CallV2&) { return false; }
 void run_fast2(const CallV2&, cudaStream_t) {}
-int64_t fast2_kernel_info(bool, bool, int, int) { return 0; }
+int64_t fast2_kernel_info(bool, bool, int, int, int) { return 0; }
 bool linear_fast2_supported(const LinearCallV2&) { return false; }
 int linear_fast2_split_k(const LinearCallV2&) { return 1; }
 void run_linear_fast2_prep(const LinearCallV2&, cudaStream_t) {}
@@ -1211,8 +1211,9 @@ int64_t fitq2_moe_workspace_size(int64_t max_rows, int64_t hidden, int64_t inter
 int64_t fitq2_moe_debug_knob(int64_t idx, int64_t value) {
   TORCH_CHECK(idx >= 0 && idx < fitq2::kKnobCount, "_fitq2_C: bad knob index ", idx);
   if (idx == fitq2::kKnobKernelInfo) {
+    const int max_w = static_cast<int>((value >> 5) & 0x3F);  // optional bits 5..10 (0 -> default 48)
     return fitq2::fast2_kernel_info((value & 1) != 0, (value & 2) != 0, (value & 4) ? 3 : 2,
-                                    static_cast<int>((value >> 3) & 3));
+                                    static_cast<int>((value >> 3) & 3), max_w);
   }
   const int old = fitq2::knobs_v2()[idx];
   if (idx != fitq2::kKnobLastPath && value >= 0) {
@@ -1227,7 +1228,8 @@ void fitq2_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::
                      const at::Tensor& gu_sign_in, const at::Tensor& dn_sign_in, const at::Tensor& expert_meta,
                      const at::Tensor& expert_map, int64_t gu_rot_in, int64_t gu_rot_out, int64_t dn_rot_in,
                      int64_t dn_rot_out, int64_t a8_block_size, int64_t inter, double swiglu_limit, at::Tensor& out,
-                     at::Tensor& ws) {
+                     at::Tensor& ws, int64_t max_w) {
+  TORCH_CHECK(max_w >= 0 && max_w <= 48, "_fitq2_C: max_w must be in [0, 48], got ", max_w);
   TORCH_CHECK(x.is_cuda() && x.scalar_type() == at::kBFloat16 && x.is_contiguous() && x.dim() == 2,
               "_fitq2_C: x must be contiguous CUDA bf16 [M, D]");
   const int64_t M = x.size(0), D = x.size(1), I = inter;
@@ -1374,6 +1376,7 @@ void fitq2_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::
   c.dn_rot_out = static_cast<int>(dn_rot_out);
   c.a8_block_size = static_cast<int>(a8_block_size);
   c.sms = device_sms_v2(x.get_device());
+  c.max_w = static_cast<int>(max_w);
   c.limit = static_cast<float>(swiglu_limit);
   c.dn_sign_per_expert = dn_sign_per_expert;
 

@@ -69,6 +69,7 @@ TUNE_SWEEP_MS: tuple[int, ...] = (1, 6, 24)
 TUNE_SWEEP_CONFIGS: dict[str, tuple[str, ...]] = {
     "DeepSeek-V4.1": ("fq2", "fq3", "mix_50fq1p5_30fq2p5_20fq3p5"),
     "Hy4.1-Flash": ("fq4p5", "mix_fq4_fq4p5_fq5"),
+    "Hy4.1-Flash-PP2": ("fq4p5", "fq5p5", "mix_fq4_fq4p5_fq5p5", "mix_fq4_fq4p5_fq5p5_fq6"),
 }
 TUNE_CTAS_GRID: tuple[int, ...] = (2, 3)
 TUNE_SPLIT_GU_GRID: tuple[int, ...] = (2, 4)
@@ -121,7 +122,39 @@ SUITES: dict[str, ModelSuite] = {
             ("mix_fq4_fq4p5_fq5", (("fq4", 1.0 / 3.0), ("fq4p5", 1.0 / 3.0), ("fq5", 1.0 / 3.0))),
         ),
     ),
+    "hy41_pp2": ModelSuite(
+        name="Hy4.1-Flash-PP2",
+        D=1536,
+        I_loc=1536,
+        top_k=16,
+        E_loc=512,
+        ms=(8, 16, 32, 64),
+        configs=(
+            ("fq4", (("fq4", 1.0),)),
+            ("fq4p5", (("fq4p5", 1.0),)),
+            ("fq5p5", (("fq5p5", 1.0),)),
+            ("mix_fq4_fq4p5_fq5p5", (("fq4", 0.35), ("fq4p5", 0.35), ("fq5p5", 0.30))),
+            ("mix_fq4_fq4p5_fq5p5_fq6", (("fq4", 0.30), ("fq4p5", 0.30), ("fq5p5", 0.25), ("fq6", 0.15))),
+        ),
+    ),
 }
+
+
+def _moe_supports_max_w(ops2) -> bool:
+    fn = getattr(ops2, "fitq2_moe_fused", None)
+    if fn is None:
+        return False
+    for obj in (fn, getattr(fn, "default", None)):
+        schema = getattr(obj, "_schema", None)
+        if schema is not None:
+            args = getattr(schema, "arguments", None)
+            if args is not None:
+                return any(getattr(a, "name", "") == "max_w" for a in args) or len(args) >= 23
+    return False
+
+
+def _layer_max_w(expert_codes: list[str]) -> int:
+    return max((CODE_WORDS[CODE_IDS[c]] for c in expert_codes), default=48)
 
 
 def load_ops(so_path: Path, namespace: str, probe_op: str):
@@ -517,6 +550,8 @@ def run_stages_profile(
             mix = cfg_map[cfg_name]
             expert_codes = build_expert_codes(suite.E_loc, mix, seed=300 + suite.D)
             layer = allocate_fitq2_layer_gpu(dev, suite.D, suite.I_loc, expert_codes, seed=400 + suite.D)
+            eff_max_w = _layer_max_w(expert_codes)
+            supports_mw = _moe_supports_max_w(ops2)
             cfg_out: dict[str, Any] = {}
 
             for M in STAGE_MS:
@@ -527,7 +562,7 @@ def run_stages_profile(
                 st_reps = max(3, min(reps, 5))
 
                 def fn_f2():
-                    ops2.fitq2_moe_fused(
+                    base_args = (
                         x, ids, w,
                         layer["gu_streams"], layer["dn_streams"],
                         layer["gu_srow"], layer["dn_srow"],
@@ -536,6 +571,10 @@ def run_stages_profile(
                         layer["expert_meta"], layer["expert_map"],
                         gri, gro, dri, dro, suite.a8_block_size, suite.I_loc, SWIGLU_LIMIT, out, ws2,
                     )
+                    if supports_mw:
+                        ops2.fitq2_moe_fused(*base_args, eff_max_w)
+                    else:
+                        ops2.fitq2_moe_fused(*base_args)
 
                 ops2.fitq2_moe_debug_knob(KNOB_DUP, 0)
                 base_us = benchmark_callable(fn_f2, dev, iters=iters, reps=st_reps, idle_s=idle_s, measure_eager=False)["graph_us_med"]
@@ -639,6 +678,8 @@ def run_tune_sweep(
                 mix = cfg_map[cfg_name]
                 expert_codes = build_expert_codes(suite.E_loc, mix, seed=300 + suite.D)
                 layer = allocate_fitq2_layer_gpu(dev, suite.D, suite.I_loc, expert_codes, seed=400 + suite.D)
+                eff_max_w = _layer_max_w(expert_codes)
+                supports_mw = _moe_supports_max_w(ops2)
                 cfg_rows: dict[str, Any] = {}
 
                 for M in TUNE_SWEEP_MS:
@@ -647,7 +688,7 @@ def run_tune_sweep(
                     iters = 60 if M <= 24 else 30
 
                     def fn_f2():
-                        ops2.fitq2_moe_fused(
+                        base_args = (
                             x, ids, w,
                             layer["gu_streams"], layer["dn_streams"],
                             layer["gu_srow"], layer["dn_srow"],
@@ -656,6 +697,10 @@ def run_tune_sweep(
                             layer["expert_meta"], layer["expert_map"],
                             gri, gro, dri, dro, suite.a8_block_size, suite.I_loc, SWIGLU_LIMIT, out, ws2,
                         )
+                        if supports_mw:
+                            ops2.fitq2_moe_fused(*base_args, eff_max_w)
+                        else:
+                            ops2.fitq2_moe_fused(*base_args)
 
                     point_us: dict[str, float] = {}
                     for lbl, (ctas, sgu, sdn) in zip(combo_labels, combos):
@@ -827,13 +872,14 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="FITQ 2.0 SM80 MoE microbenchmark")
     ap.add_argument("--so", type=Path, required=True, help="Path to built _fitq2_C.so")
     ap.add_argument("--baseline-so", type=Path, default=None, help="Optional FITQ 1.0 _fitq_C_best.so for t3 comparison")
-    ap.add_argument("--suite", choices=("all", "dsv41", "hy41"), default="all")
+    ap.add_argument("--suite", choices=("all", "dsv41", "hy41", "hy41_pp2"), default="all")
     ap.add_argument("--routing", choices=("uniform", "zipf"), default="uniform")
     ap.add_argument("--reps", type=int, default=7, help="Timed repetitions per point (median reported)")
     ap.add_argument("--idle-s", type=float, default=0.15, help="Cool-down rest between timed windows (avoids PL throttle)")
     ap.add_argument("--decode-ctas", type=int, default=0, help="Optional knob 2 (decode_ctas) override (0 = kernel default)")
     ap.add_argument("--split-max-gu", type=int, default=-1, help="Optional knob 3 (split_max_gu) override")
     ap.add_argument("--split-max-dn", type=int, default=-1, help="Optional knob 4 (split_max_dn) override")
+    ap.add_argument("--max-w", type=int, default=-1, help="Optional max_w override (-1 = auto layer max_w, 0/48 = full static smem)")
     ap.add_argument("--skip-general", action="store_true", help="Benchmark fast path only (skip forced general path)")
     ap.add_argument("--skip-eager", action="store_true", help="Skip eager launch comparison (graph replay only)")
     ap.add_argument("--skip-main", action="store_true", help="Skip main benchmark matrix (for quick --stages / --tune-sweep)")
@@ -877,7 +923,8 @@ def main(argv: list[str] | None = None) -> int:
         if ops1 is not None:
             print(f"FITQ 1.0 baseline ext: {args.baseline_so.resolve()} (t3)")
 
-        selected_suites = [SUITES["dsv41"], SUITES["hy41"]] if args.suite == "all" else [SUITES[args.suite]]
+        selected_suites = [SUITES["dsv41"], SUITES["hy41"], SUITES["hy41_pp2"]] if args.suite == "all" else [SUITES[args.suite]]
+        supports_max_w = _moe_supports_max_w(ops2)
         report: dict[str, Any] = {
             "device": {"name": props.name, "sm": f"{props.major}.{props.minor}", "sms": props.multi_processor_count},
             "fitq2_so": str(args.so.resolve()),
@@ -964,7 +1011,9 @@ def main(argv: list[str] | None = None) -> int:
                     expert_codes = build_expert_codes(suite.E_loc, mix, seed=300 + suite.D)
                     avg_bpw = sum(CODE_BPW[c] for c in expert_codes) / len(expert_codes)
                     layer = allocate_fitq2_layer_gpu(dev, suite.D, suite.I_loc, expert_codes, seed=400 + suite.D)
-                    print(f"\n  [FITQ 2.0] {cfg_name} (avg {avg_bpw:.2f} bpw, weights={layer['total_weight_mib']:.0f} MiB):")
+                    eff_max_w = _layer_max_w(expert_codes) if args.max_w < 0 else args.max_w
+                    max_w_tag = f", max_w={eff_max_w}" if supports_max_w else ""
+                    print(f"\n  [FITQ 2.0] {cfg_name} (avg {avg_bpw:.2f} bpw{max_w_tag}, weights={layer['total_weight_mib']:.0f} MiB):")
                     hdr_base = " | vs_t3" if baseline_by_M else ""
                     print(
                         f"  {'M':>4s} | {'uniqE':>5s} | {'MB/call':>7s} | {'fast_us':>8s} (p) | {'GB/s':>7s} | {'%peak':>6s} | "
@@ -987,7 +1036,7 @@ def main(argv: list[str] | None = None) -> int:
                         iters = 80 if M <= 24 else 40
 
                         def fn_f2():
-                            ops2.fitq2_moe_fused(
+                            base_args = (
                                 x, ids, w,
                                 layer["gu_streams"], layer["dn_streams"],
                                 layer["gu_srow"], layer["dn_srow"],
@@ -996,6 +1045,10 @@ def main(argv: list[str] | None = None) -> int:
                                 layer["expert_meta"], layer["expert_map"],
                                 gri, gro, dri, dro, suite.a8_block_size, suite.I_loc, SWIGLU_LIMIT, out, ws2,
                             )
+                            if supports_max_w:
+                                ops2.fitq2_moe_fused(*base_args, eff_max_w)
+                            else:
+                                ops2.fitq2_moe_fused(*base_args)
 
                         try:
                             ops2.fitq2_moe_debug_knob(KNOB_FORCE_GENERAL, 0)

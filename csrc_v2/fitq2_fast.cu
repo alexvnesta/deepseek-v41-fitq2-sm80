@@ -442,13 +442,29 @@ struct GemmParams {
 template <int TR, int NST>
 struct GemmSmem {
   static constexpr int KSTEP = 4;                     // 4 K-tiles = 64 K-elements = 2 MMAs per stage
+  // Fixed 128B-aligned header at offset 0: row_idx[TR] (TR*4 B), flag (4 B), s_u (4 B).
+  // TR=8 -> 128 B (40 B used); TR=32 -> 256 B (136 B used). Preserves 128B bank alignment for payload.
+  static constexpr uint32_t HDR_BYTES = (TR == 8) ? 128u : 256u;
   static constexpr uint32_t AST = TR * 64;            // operand bytes per stage
   static constexpr uint32_t WMAX_BYTES = 48u * 256u;  // worst-case fq6 (W=48): 12288 B/stage
   static constexpr uint32_t STG_MAX = AST + WMAX_BYTES;
   static constexpr uint32_t RING_MAX = NST * STG_MAX;
   static constexpr uint32_t ZS_BYTES = 8u * kZsTok * 4u;  // 8320 B (unioned with RING)
   static constexpr uint32_t UNION_BYTES = RING_MAX > ZS_BYTES ? RING_MAX : ZS_BYTES;
-  static constexpr int SMEM = int(UNION_BYTES) + TR * 4 + 16;
+  static constexpr int SMEM = int(HDR_BYTES + UNION_BYTES);
+
+  static_assert(HDR_BYTES >= uint32_t(TR * 4 + 8) && (HDR_BYTES % 16u) == 0u,
+                "GemmSmem header must hold row_idx[TR]+flag+s_u and be 16B-aligned");
+
+  // Dynamic shared memory size for a layer whose widest code uses `max_w` u32 words per 16x16 tile.
+  // max_w <= 0 (or > 48) defaults to 48 (fq6 / plain8 max).
+  // For decode (TR=8, NST=4): 128 + max(4 * (512 + 256 * max_w), 8320).
+  static constexpr int smem_bytes(int max_w) {
+    const int w = (max_w <= 0 || max_w > 48) ? 48 : max_w;
+    const uint32_t ring = uint32_t(NST) * (AST + uint32_t(w) * 256u);
+    const uint32_t u = ring > ZS_BYTES ? ring : ZS_BYTES;
+    return int(HDR_BYTES + u);
+  }
 };
 
 // Single per-unit setup computed ONCE before `switch (code)` so NVCC LICM never hoists 15x code constants.
@@ -970,7 +986,6 @@ __device__ __forceinline__ void run_unit(const GemmParams& p, unsigned char* smr
   constexpr int KSTEP = Sm::KSTEP;
   constexpr int OVEC_G = 8 * G * 4;
   constexpr uint32_t AST = Sm::AST;
-  constexpr uint32_t UNION_BYTES = Sm::UNION_BYTES;
 
   const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
   const int e = tile.x, first = tile.y, rows = tile.z;
@@ -990,9 +1005,9 @@ __device__ __forceinline__ void run_unit(const GemmParams& p, unsigned char* smr
   const int b_cnt = b_hi - b_lo;
   const int kt0 = b_lo * 8;
 
-  float* zs = reinterpret_cast<float*>(smraw);
-  int* row_idx = reinterpret_cast<int*>(smraw + UNION_BYTES);
+  int* row_idx = reinterpret_cast<int*>(smraw);
   int* flag = row_idx + TR;
+  float* zs = reinterpret_cast<float*>(smraw + Sm::HDR_BYTES);
 
   if constexpr (G > 1) {
     if (tid < 8 * G) {
@@ -1299,7 +1314,7 @@ template <bool GU, int TR, int NST, int OCC>
 __global__ void __launch_bounds__(kThreads, OCC) gemm_kernel(const GemmParams p) {
   using Sm = GemmSmem<TR, NST>;
   extern __shared__ __align__(16) unsigned char gemm_sm[];
-  const uint32_t sm = static_cast<uint32_t>(__cvta_generic_to_shared(gemm_sm));
+  const uint32_t sm = static_cast<uint32_t>(__cvta_generic_to_shared(gemm_sm + Sm::HDR_BYTES));
   const int NB = GU ? (p.I >> 7) : p.nblk;
   const int nb_K = (GU ? p.D : p.I) >> 7;
   int t0 = 0, t1 = p.hdr[1];
@@ -1322,7 +1337,7 @@ __global__ void __launch_bounds__(kThreads, OCC) gemm_kernel(const GemmParams p)
   const int Gx = int(gridDim.x);
   int u = (Gx % OCC == 0) ? ((int(blockIdx.x) % OCC) * (Gx / OCC) + (int(blockIdx.x) / OCC))
                           : int(blockIdx.x);
-  int* s_u = reinterpret_cast<int*>(gemm_sm + Sm::UNION_BYTES) + TR + 1;
+  int* s_u = reinterpret_cast<int*>(gemm_sm) + TR + 1;
   for (bool first_iter = true;; first_iter = false) {
     if (!first_iter) {
       if (U <= Gx) break;
@@ -1453,22 +1468,22 @@ void set_smem_once(int smem) {
 }
 
 template <bool GU, int TR, int NST, int OCC>
-void launch_gemm(const GemmParams& gp, int grid, cudaStream_t st) {
-  constexpr int smem = GemmSmem<TR, NST>::SMEM;
+void launch_gemm(const GemmParams& gp, int grid, int max_w, cudaStream_t st) {
+  const int smem = GemmSmem<TR, NST>::smem_bytes(max_w);
   set_smem_once<gemm_kernel<GU, TR, NST, OCC>>(smem);
   gemm_kernel<GU, TR, NST, OCC><<<grid, kThreads, smem, st>>>(gp);
 }
 
 template <bool GU>
-void launch_gemm_class(bool decode, int ctas, const GemmParams& gp, int grid, cudaStream_t st) {
-  if (!decode) launch_gemm<GU, 32, kNstPrefill, 2>(gp, grid, st);
-  else if (ctas >= 3) launch_gemm<GU, 8, kNstDecode, 3>(gp, grid, st);
-  else launch_gemm<GU, 8, kNstDecode, 2>(gp, grid, st);
+void launch_gemm_class(bool decode, int ctas, const GemmParams& gp, int grid, int max_w, cudaStream_t st) {
+  if (!decode) launch_gemm<GU, 32, kNstPrefill, 2>(gp, grid, max_w, st);
+  else if (ctas >= 3) launch_gemm<GU, 8, kNstDecode, 3>(gp, grid, max_w, st);
+  else launch_gemm<GU, 8, kNstDecode, 2>(gp, grid, max_w, st);
 }
 
 template <bool GU, int TR, int NST, int OCC>
-int64_t query_gemm_info(int what) {
-  constexpr int smem = GemmSmem<TR, NST>::SMEM;
+int64_t query_gemm_info(int what, int max_w) {
+  const int smem = GemmSmem<TR, NST>::smem_bytes(max_w);
   cudaFuncAttributes at{};
   C10_CUDA_CHECK(cudaFuncGetAttributes(&at, gemm_kernel<GU, TR, NST, OCC>));
   if (what == 1) return at.numRegs;
@@ -1482,14 +1497,17 @@ int64_t query_gemm_info(int what) {
 
 }  // namespace
 
-int64_t fast2_kernel_info(bool gu, bool decode, int ctas, int what) {
+int64_t fast2_kernel_info(bool gu, bool decode, int ctas, int what, int max_w) {
   if (!decode) {
-    return gu ? query_gemm_info<true, 32, kNstPrefill, 2>(what) : query_gemm_info<false, 32, kNstPrefill, 2>(what);
+    return gu ? query_gemm_info<true, 32, kNstPrefill, 2>(what, max_w)
+              : query_gemm_info<false, 32, kNstPrefill, 2>(what, max_w);
   }
   if (ctas >= 3) {
-    return gu ? query_gemm_info<true, 8, kNstDecode, 3>(what) : query_gemm_info<false, 8, kNstDecode, 3>(what);
+    return gu ? query_gemm_info<true, 8, kNstDecode, 3>(what, max_w)
+              : query_gemm_info<false, 8, kNstDecode, 3>(what, max_w);
   }
-  return gu ? query_gemm_info<true, 8, kNstDecode, 2>(what) : query_gemm_info<false, 8, kNstDecode, 2>(what);
+  return gu ? query_gemm_info<true, 8, kNstDecode, 2>(what, max_w)
+            : query_gemm_info<false, 8, kNstDecode, 2>(what, max_w);
 }
 
 bool fast2_supported(const CallV2& c) {
@@ -1626,7 +1644,7 @@ void run_fast2(const CallV2& c, cudaStream_t st) {
 
   for (int r = 0; r < (dup == 2 ? 2 : 1); ++r) {
     gp.qcnt = hdr + kHdrQueueBase + r;
-    launch_gemm_class<true>(decode, ctas, gp, grid, st);
+    launch_gemm_class<true>(decode, ctas, gp, grid, c.max_w, st);
   }
   if (stages < 3) {
     C10_CUDA_KERNEL_LAUNCH_CHECK();
@@ -1681,7 +1699,7 @@ void run_fast2(const CallV2& c, cudaStream_t st) {
         gp.qcnt = hdr + kHdrWords - 1;
         C10_CUDA_CHECK(cudaMemsetAsync(gp.qcnt, 0, sizeof(int), st));
       }
-      launch_gemm_class<false>(decode, ctas, gp, grid, st);
+      launch_gemm_class<false>(decode, ctas, gp, grid, c.max_w, st);
     }
     if (stages < 5) continue;
 

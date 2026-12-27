@@ -112,6 +112,7 @@ struct CallV2 {
   int gu_rot_in, gu_rot_out, dn_rot_in, dn_rot_out;
   int a8_block_size;
   int sms;
+  int max_w;  // 0 = default 48 (fq6/plain8 max); otherwise widest tile word count W in 1..48
   float limit;
   bool dn_sign_per_expert;
 };
@@ -174,7 +175,7 @@ inline LayoutV2 make_layout_v2(int64_t max_rows, int64_t hidden, int64_t inter, 
 // Fast path (implemented in csrc_v2/fitq2_fast.cu).
 bool fast2_supported(const CallV2& c);
 void run_fast2(const CallV2& c, cudaStream_t st);
-int64_t fast2_kernel_info(bool gu, bool decode, int ctas, int what);
+int64_t fast2_kernel_info(bool gu, bool decode, int ctas, int what, int max_w = 48);
 
 // Fast linear path (implemented in csrc_v2/fitq2_linear_fast.cu).
 struct LinearCallV2 {
