@@ -10,10 +10,12 @@ FROM ${BASE_IMAGE}
 USER root
 WORKDIR /opt/hy41_sm80
 
-# Bundle existing Round 3b FITQ 2.0 extension + loader and Hy4.1 SM80 sources.
+# Bundle existing Round 3b FITQ 2.0 extension + loader + MoE config and Hy4.1 SM80 sources.
 COPY NOTICE /opt/hy41_sm80/NOTICE
 COPY build/_fitq2_C.so /opt/fitq2/_fitq2_C.so
 COPY serve/fitq2_loader.py /opt/fitq2/fitq2_loader.py
+COPY serve/dsv41_fitq2_moe.py /opt/fitq2/dsv41_fitq2_moe.py
+COPY serve/dsv41_fitq2_moe.py /opt/fitq2/serve/dsv41_fitq2_moe.py
 COPY tests/test_fitq2_loader_cpu.py /opt/hy41_sm80/tests/test_fitq2_loader_cpu.py
 COPY hy41_sm80 /opt/hy41_sm80/hy41_sm80
 
@@ -33,8 +35,14 @@ RUN bash -c 'set -euxo pipefail; \
     test -f /opt/hy41_sm80/_hy41_sm80_C.so; \
     rm -rf /opt/hy41_sm80/build'
 
-# 3. Byte-compile bundled Python modules and patched vLLM package.
+# 3. Register vLLM general plugin entry point so every API/worker process loads hy41_sm80 automatically,
+#    and byte-compile bundled Python modules + patched vLLM package.
 RUN set -eux; \
+    SITE_DIR="$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"; \
+    DIST_INFO="${SITE_DIR}/hy41_sm80_plugin-0.1.0.dist-info"; \
+    mkdir -p "${DIST_INFO}"; \
+    printf 'Metadata-Version: 2.1\nName: hy41-sm80-plugin\nVersion: 0.1.0\n' > "${DIST_INFO}/METADATA"; \
+    printf '[vllm.general_plugins]\nhy41_sm80 = hy41_sm80.hy41_vllm_plugin:register\n' > "${DIST_INFO}/entry_points.txt"; \
     python3 -m compileall -q \
         /opt/hy41_sm80/hy41_sm80 \
         /opt/fitq2 \

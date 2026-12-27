@@ -110,6 +110,7 @@ fi
 
 DOCKER_CMD=(
   docker run --rm --pull=never --name "$CONTAINER_NAME" --restart no
+  --entrypoint ""
   --stop-timeout=60
   -p "127.0.0.1:$PORT:$PORT"
   --ipc private --shm-size=32g
