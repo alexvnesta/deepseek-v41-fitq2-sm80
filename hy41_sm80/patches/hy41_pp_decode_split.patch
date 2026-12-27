@@ -1,7 +1,7 @@
 diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
 --- a/vllm/v1/core/sched/scheduler.py
 +++ b/vllm/v1/core/sched/scheduler.py
-@@ -872,6 +872,27 @@ class Scheduler(SchedulerInterface):
+@@ -872,6 +872,29 @@ class Scheduler(SchedulerInterface):
              num_running + num_waiting
          )
  
@@ -31,7 +31,7 @@ diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
          # First, schedule the RUNNING requests.
          req_index = 0
          while req_index < len(self.running) and token_budget > 0:
-@@ -891,6 +912,14 @@ class Scheduler(SchedulerInterface):
+@@ -891,6 +914,14 @@ class Scheduler(SchedulerInterface):
                  req_index += 1
                  continue
  
@@ -46,7 +46,7 @@ diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
              if defer_prefills and request.is_prefill_chunk:
                  # DP prefill balancing: defer this in-progress prefill chunk to a
                  # cadence-aligned step; decodes still run to fill this step.
-@@ -1087,6 +1116,8 @@ class Scheduler(SchedulerInterface):
+@@ -1087,6 +1118,8 @@ class Scheduler(SchedulerInterface):
              # Schedule the request.
              scheduled_running_reqs.append(request)
              prefill_scheduled |= request.is_prefill_chunk
