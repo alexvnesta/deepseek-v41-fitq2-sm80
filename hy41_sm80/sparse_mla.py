@@ -1,0 +1,378 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Orchestrated Biosciences
+#
+# Portions adapted from circuitbreaker77/vllm-fitq-a100
+# (https://github.com/circuitbreaker77/vllm-fitq-a100, Apache-2.0,
+# Copyright 2026 circuitbreaker77).
+"""Sparse latent attention (MLA with indexer / sink) for Hy4.1-Flash on SM80 (A100).
+
+Stock vLLM's FlashMLA / DeepGEMM sparse attention kernels require compute
+capability >= 9.0 (Hopper/Blackwell). On A100 (`sm_80`), this module provides:
+
+  1. Loader for ``_hy41_sm80_C`` (compiled from ``hy41_sm80/csrc/sparse_attention.cu``
+     and ``hy41_sm80/csrc/fp8_index.cu``), exposing the exact op ABI:
+       - ``sparse_attention(q, rows, index, counts, sinks, scale, values) -> Tensor``
+       - ``fp8_rotated(q, floor) -> (Tensor, Tensor)``
+       - ``fp8_queries(q, weights, padded_heads, weights_scale, floor) -> (Tensor, Tensor)``
+       - ``fp8_keys(k, gain, bias, eps, slots, cache, floor) -> None``
+       - ``fp8_pooled_keys(k, gate, bias, slots, ring_slots, cache, rings, floor) -> None``
+  2. ``attend_rows()``: dispatches to ``_hy41_sm80_C.sparse_attention`` for
+     ``tokens >= FUSED`` (`heads in (32, 64)`, `dim in (512, 576)`, `values == 512`),
+     and uses a Triton two-part BF16 softmax + FP32-accumulated ``torch.bmm``
+     fallback for small batches (`tokens < FUSED`).
+  3. ``AmpereMLASparseBackend`` / ``AmpereMLASparseImpl`` / ``no_dense_workspace``
+     matching vLLM's MLA sparse backend interface on BF16 KV caches.
+
+All pure-Python helpers (op validation, workspace sizing) are importable on CPU
+without ``torch``, ``triton``, or ``vllm`` installed.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+try:
+    import torch
+except ImportError:  # pragma: no cover - CPU unit-test environments without torch
+    torch = None  # type: ignore[assignment]
+
+try:
+    import triton
+    import triton.language as tl
+except ImportError:  # pragma: no cover - CPU unit-test environments without triton
+    triton = None  # type: ignore[assignment]
+    tl = None  # type: ignore[assignment]
+
+try:
+    from vllm.v1.attention.backends.mla.flashattn_mla_sparse import (
+        FlashAttnMLASparseBackend as _FlashAttnMLASparseBackend,
+        FlashAttnMLASparseImpl as _FlashAttnMLASparseImpl,
+    )
+    from vllm.v1.attention.backends.mla.sparse_utils import flat_kv_row_view
+except ImportError:  # pragma: no cover - CPU unit-test environments without vllm
+    _FlashAttnMLASparseBackend = object  # type: ignore[assignment,misc]
+    _FlashAttnMLASparseImpl = object  # type: ignore[assignment,misc]
+    flat_kv_row_view = None  # type: ignore[assignment]
+
+
+# Tokens threshold above which `_hy41_sm80_C.sparse_attention` beats chunked bmm.
+FUSED = 64
+# Chunk size for the small-batch gather + bmm fallback (~2.2 MB gathered rows/token).
+AT_ONCE = 64
+
+# Required ops exported by `_hy41_sm80_C` (matching sparse_attention.cu + fp8_index.cu).
+REQUIRED_HY41_SM80_OPS: tuple[str, ...] = (
+    "sparse_attention",
+    "fp8_rotated",
+    "fp8_queries",
+    "fp8_keys",
+    "fp8_pooled_keys",
+)
+
+_HY41_SM80_OPS: Any = None
+
+
+def _validate_hy41_sm80_ops(ops_ns: Any) -> Any:
+    missing = [name for name in REQUIRED_HY41_SM80_OPS if not hasattr(ops_ns, name)]
+    if missing:
+        raise RuntimeError(
+            f"_hy41_sm80_C ops namespace is missing required ops: {missing}. "
+            f"Expected all of {REQUIRED_HY41_SM80_OPS}."
+        )
+    return ops_ns
+
+
+def set_hy41_sm80_ops_for_testing(ops_ns: Any) -> None:
+    """Inject a mock or custom ``_hy41_sm80_C`` ops namespace for unit testing."""
+    global _HY41_SM80_OPS
+    _HY41_SM80_OPS = None if ops_ns is None else _validate_hy41_sm80_ops(ops_ns)
+
+
+def _candidate_so_paths() -> list[Path]:
+    cands: list[Path] = []
+    env_ext = os.environ.get("VLLM_HY41_SM80_EXT", "").strip()
+    if env_ext:
+        cands.append(Path(env_ext))
+    here = Path(__file__).resolve().parent
+    repo_root = here.parent
+    for directory in (here, repo_root / "build", repo_root / "hy41_sm80" / "build"):
+        if directory.is_dir():
+            cands.extend(sorted(directory.glob("_hy41_sm80_C*.so")))
+    return cands
+
+
+def load_hy41_sm80_ops() -> Any:
+    """Load and cache ``torch.ops._hy41_sm80_C`` (validated against required ops)."""
+    global _HY41_SM80_OPS
+    if _HY41_SM80_OPS is not None:
+        return _HY41_SM80_OPS
+    if torch is None:
+        raise RuntimeError(
+            "PyTorch is required to load _hy41_sm80_C (or inject via set_hy41_sm80_ops_for_testing)"
+        )
+
+    # 1. Already registered in torch.ops._hy41_sm80_C?
+    ns = getattr(torch.ops, "_hy41_sm80_C", None)
+    if ns is not None and all(hasattr(ns, op) for op in REQUIRED_HY41_SM80_OPS):
+        _HY41_SM80_OPS = ns
+        return _HY41_SM80_OPS
+
+    # 2. Try loading compiled shared library via torch.ops.load_library.
+    tried: list[str] = []
+    for so_path in _candidate_so_paths():
+        if not so_path.is_file():
+            continue
+        tried.append(str(so_path))
+        torch.ops.load_library(str(so_path))
+        ns = getattr(torch.ops, "_hy41_sm80_C", None)
+        if ns is not None and all(hasattr(ns, op) for op in REQUIRED_HY41_SM80_OPS):
+            _HY41_SM80_OPS = ns
+            return _HY41_SM80_OPS
+
+    # 3. Try direct Python extension module import (`import _hy41_sm80_C`).
+    try:
+        import _hy41_sm80_C  # type: ignore[import-not-found]
+
+        ns = getattr(torch.ops, "_hy41_sm80_C", None)
+        if ns is not None and all(hasattr(ns, op) for op in REQUIRED_HY41_SM80_OPS):
+            _HY41_SM80_OPS = ns
+            return _HY41_SM80_OPS
+        _HY41_SM80_OPS = _validate_hy41_sm80_ops(_hy41_sm80_C)
+        return _HY41_SM80_OPS
+    except ImportError:
+        pass
+
+    raise RuntimeError(
+        "Could not load _hy41_sm80_C CUDA extension "
+        f"(checked VLLM_HY41_SM80_EXT and {tried or 'no .so files found'})."
+    )
+
+
+if triton is not None and tl is not None:
+
+    @triton.jit
+    def _weights(
+        score,
+        index,
+        count,
+        sink,
+        out,
+        scale,
+        width,
+        heads,
+        BLOCK: tl.constexpr,
+        BY_INDEX: tl.constexpr,
+        SINK: tl.constexpr,
+    ):
+        """One row of scores -> softmax weights as sum of two BF16 parts (hi + lo).
+
+        Valid entries: those < count[token], or (BY_INDEX) those with index >= 0.
+        SINK: one extra virtual key with logit sink[head] and zero value.
+        """
+        row = tl.program_id(0)
+        token = row // heads
+        offs = tl.arange(0, BLOCK)
+        inside = offs < width
+        if BY_INDEX:
+            ok = inside & (
+                tl.load(index + token.to(tl.int64) * width + offs, mask=inside, other=-1) >= 0
+            )
+        else:
+            ok = inside & (offs < tl.load(count + token))
+        x = tl.load(score + row.to(tl.int64) * width + offs, mask=inside, other=0.0) * scale
+        x = tl.where(ok, x, float("-inf"))
+        top = tl.max(x, 0)
+        if SINK:
+            s = tl.load(sink + row % heads)
+            top = tl.maximum(top, s)
+        e = tl.where(ok, tl.exp(x - top), 0.0)
+        total = tl.sum(e, 0)
+        if SINK:
+            total += tl.exp(s - top)
+        w = tl.where(total > 0, e / total, 0.0)
+        hi = w.to(tl.bfloat16)
+        lo = (w - hi.to(tl.float32)).to(tl.bfloat16)
+        base = out + (token.to(tl.int64) * 2 * heads + row % heads) * width
+        tl.store(base + offs, hi, mask=inside)
+        tl.store(base + heads * width + offs, lo, mask=inside)
+
+else:  # pragma: no cover - CPU without triton
+    _weights = None
+
+
+def workspace(tokens: int, width: int, heads: int, dim: int, values: int) -> int:
+    """Transient workspace bytes held at once by ``attend_rows()`` for ``tokens``."""
+    return int(tokens) * (
+        int(width) * (int(dim) * 2 + 8 + int(heads) * 4 + int(heads) * 4)
+        + int(heads) * int(values) * 14
+    )
+
+
+def attend_rows(
+    q: Any,
+    rows: Any,
+    index: Any,
+    scale: float,
+    counts: Any = None,
+    sinks: Any = None,
+    values: int | None = None,
+) -> Any:
+    """Sparse MLA attention over gathered BF16 KV cache rows with FP32 accumulation.
+
+    Args:
+        q: ``[tokens, heads, dim]`` BF16 queries.
+        rows: ``[num_rows, dim]`` BF16 flat KV cache view.
+        index: ``[tokens, width]`` int32/int64 row indices (``-1`` = unused).
+        scale: softmax attention scale.
+        counts: optional ``[tokens]`` valid prefix counts (when None, ``index >= 0`` is used).
+        sinks: optional ``[heads]`` FP32 learnable sink logits (zero-value extra key).
+        values: value head dimension (defaults to ``dim``; ``512`` for absorbed Hy4.1 MLA).
+    """
+    if torch is None:
+        raise RuntimeError("PyTorch is required to execute attend_rows()")
+    tokens, heads, dim = q.shape
+    width = index.shape[1]
+    val_dim = values or dim
+    by_index = counts is None
+    if (
+        tokens >= FUSED
+        and heads in (32, 64)
+        and dim in (512, 576)
+        and val_dim == 512
+        and rows.data_ptr() % 16 == 0
+        and rows.stride(0) % 8 == 0
+    ):
+        ops = load_hy41_sm80_ops()
+        none = q.new_empty(0)
+        return ops.sparse_attention(
+            q.contiguous(),
+            rows,
+            index.int(),
+            none.int() if by_index else counts.int().contiguous(),
+            none.float() if sinks is None else sinks.float().contiguous(),
+            float(scale),
+            int(val_dim),
+        )
+
+    if triton is None or _weights is None:
+        raise RuntimeError("Triton is required for small-batch attend_rows() fallback")
+
+    out = q.new_empty((tokens, heads, val_dim))
+    block = triton.next_power_of_2(width)
+    index = index.contiguous()
+    counts_arg = counts.contiguous() if counts is not None else index
+    sinks_arg = sinks.contiguous() if sinks is not None else None
+    for at in range(0, tokens, AT_ONCE):
+        part = slice(at, min(at + AT_ONCE, tokens))
+        n = part.stop - at
+        kv = rows.index_select(0, index[part].clamp(min=0).reshape(-1)).view(n, width, dim)
+        score = torch.bmm(q[part], kv.transpose(1, 2), out_dtype=torch.float32)
+        weight = torch.empty(n, 2 * heads, width, dtype=torch.bfloat16, device=q.device)
+        _weights[(n * heads,)](
+            score,
+            index[part],
+            counts_arg[part],
+            sinks_arg if sinks_arg is not None else score,
+            weight,
+            scale,
+            width,
+            heads,
+            BLOCK=block,
+            BY_INDEX=by_index,
+            SINK=sinks_arg is not None,
+        )
+        both = torch.bmm(weight, kv[..., :val_dim], out_dtype=torch.float32).view(
+            n, 2, heads, val_dim
+        )
+        out[part] = (both[:, 0] + both[:, 1]).to(q.dtype)
+    return out
+
+
+def attend(q: Any, rows: Any, index: Any, counts: Any, scale: float) -> Any:
+    """Token ``t`` attends to ``rows[index[t, :counts[t]]]`` as keys and values."""
+    return attend_rows(q, rows, index, scale, counts=counts.int())
+
+
+class AmpereMLASparseBackend(_FlashAttnMLASparseBackend):  # type: ignore[misc]
+    """SM80 (A100) BF16-KV sparse MLA backend."""
+
+    supported_dtypes = [torch.bfloat16] if torch is not None else []
+    supported_kv_cache_dtypes = ["auto", "bfloat16"]
+
+    @staticmethod
+    def get_name() -> str:
+        return "HY41_SM80_MLA_SPARSE"
+
+    @classmethod
+    def supports_hisparse(cls) -> bool:
+        return False
+
+    @staticmethod
+    def get_impl_cls():
+        return AmpereMLASparseImpl
+
+    @classmethod
+    def supports_compute_capability(cls, capability) -> bool:
+        return capability.major == 8
+
+    @classmethod
+    def supports_combination(cls, head_size, dtype, kv_cache_dtype, *args, **kwargs):
+        if kv_cache_dtype not in (None, "auto", "bfloat16"):
+            return "Hy4.1 sparse MLA on SM80 requires --kv-cache-dtype bfloat16 (or auto)"
+        return None
+
+
+class AmpereMLASparseImpl(_FlashAttnMLASparseImpl):  # type: ignore[misc]
+    """SM80 sparse MLA implementation (no dense MHA prefill workspace bloat)."""
+
+    supports_shardq = False
+    supports_dense_mha_prefill = False
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if getattr(self, "qk_rope_head_dim", 0):
+            raise NotImplementedError("AmpereMLASparseImpl does not support rotary dims; use SinkAttention")
+
+    def reserve_workspace(self):
+        super().reserve_workspace()
+        width = self.topk_indices_buffer.shape[1]
+        heads = self.num_heads
+        dim = self.kv_lora_rank
+        torch.empty(
+            workspace(AT_ONCE, width, heads, dim, dim),
+            dtype=torch.uint8,
+            device=self.topk_indices_buffer.device,
+        )
+
+    def forward_mqa(self, q, kv_c_and_k_pe_cache, attn_metadata, layer):
+        self.longest = (
+            None
+            if attn_metadata.num_decode_tokens >= attn_metadata.num_actual_tokens
+            else attn_metadata.max_seq_len
+        )
+        return super().forward_mqa(q, kv_c_and_k_pe_cache, attn_metadata, layer)
+
+    def _forward_mqa_kernel(
+        self, q, kv_cache, topk_indices, valid_counts, *, layer, block_size, is_decode
+    ):
+        q = q[0] if isinstance(q, tuple) else q
+        rows, _ = flat_kv_row_view(kv_cache, block_size)
+        return attend(q, rows, topk_indices[:, : self.longest], valid_counts, self.scale), None
+
+
+def no_dense_workspace(model: Any) -> None:
+    """Zero out unused chunked-prefill dense workspace reservation on SM80 sparse layers."""
+    for m in model.modules():
+        if isinstance(getattr(m, "impl", None), AmpereMLASparseImpl):
+            m._chunked_prefill_workspace_size = 0
+
+
+def install() -> None:
+    """Register ``AmpereMLASparseBackend`` for ``FLASH_ATTN_MLA_SPARSE`` on SM80."""
+    from vllm.v1.attention.backends.registry import AttentionBackendEnum, register_backend
+
+    register_backend(
+        AttentionBackendEnum.FLASH_ATTN_MLA_SPARSE,
+        f"{__name__}.AmpereMLASparseBackend",
+    )

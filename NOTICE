@@ -26,3 +26,14 @@ Adapted code (serving overlay, serve/)
       https://github.com/Morrowmake/vllm-cmp170hx
     The same portions derive from GNmac-lab/deepseek-v41-flash-1017-cmp170hx at bbaf367,
     patches/dsv41_wo_a.py (MIT, Copyright (c) 2026 GNmac-lab); the full MIT notice is in the file header.
+
+Hy4.1-Flash SM80 kernels (hy41_sm80/)
+  Portions adapted from circuitbreaker77/vllm-fitq-a100
+  (https://github.com/circuitbreaker77/vllm-fitq-a100, Apache-2.0, Copyright 2026 circuitbreaker77):
+  - hy41_sm80/csrc/sparse_attention.cu (vendored from kernels/sparse_attention.cu)
+  - hy41_sm80/csrc/fp8_index.cu (vendored from kernels/fp8_index.cu)
+  - hy41_sm80/csrc/ops.h and hy41_sm80/csrc/hy41_sm80_ops.cpp (adapted from kernels/ops.h and kernels/ops.cpp)
+  That project's NOTICE reads:
+    vllm-fitq-a100
+    Copyright 2026 circuitbreaker77
+    Licensed under the Apache License, Version 2.0 (see LICENSE).

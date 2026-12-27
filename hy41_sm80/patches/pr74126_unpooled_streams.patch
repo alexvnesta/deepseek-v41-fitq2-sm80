@@ -1,0 +1,108 @@
+diff --git a/vllm/utils/torch_utils.py b/vllm/utils/torch_utils.py
+index b3b8b003a641..bc02bfc8b866 100644
+--- a/vllm/utils/torch_utils.py
++++ b/vllm/utils/torch_utils.py
+@@ -2,6 +2,7 @@
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+ import array
+ import contextlib
++import functools
+ import os
+ import random
+ import sys
+@@ -887,6 +888,44 @@ def current_stream() -> torch.cuda.Stream:
+     return _current_stream_tls.value
+ 
+ 
++_CUDA_STREAM_NON_BLOCKING = 0x01
++
++
++@functools.cache
++def _cuda_rt_library():
++    from vllm.distributed.device_communicators.cuda_wrapper import CudaRTLibrary
++
++    return CudaRTLibrary()
++
++
++def new_unpooled_stream(
++    device: torch.device | str | int | None = None,
++) -> torch.Stream:
++    """Create a stream that no `torch.Stream()` call can return: on NVIDIA GPUs
++    it is created outside torch's 32-stream pool; other platforms get
++    `torch.Stream(device=device)`. The stream is never destroyed, so create it
++    once per process."""
++    from vllm.platforms import current_platform
++
++    if device is None:
++        device = torch.device(current_platform.device_type)
++    elif not isinstance(device, torch.device):
++        device = torch.device(device)
++    if not current_platform.is_cuda() or device.type != "cuda":
++        return torch.Stream(device=device)
++    # Pass an explicit index: on CUDA 12+ torch can defer a device switch, and
++    # device_index(None) does not apply it, so the CUDA runtime could create the
++    # stream on another device.
++    index = (
++        torch.accelerator.current_device_index()
++        if device.index is None
++        else device.index
++    )
++    with torch.accelerator.device_index(index):
++        handle = _cuda_rt_library().cudaStreamCreateWithFlags(_CUDA_STREAM_NON_BLOCKING)
++    return torch.cuda.ExternalStream(handle, device=torch.device("cuda", index))
++
++
+ # Global auxiliary stream for running operations in background streams.
+ # We have single global auxiliary stream to avoid an explosion of streams
+ # for every layer (and make profiling look sane).
+@@ -897,13 +936,17 @@ def current_stream() -> torch.cuda.Stream:
+ 
+ 
+ def aux_stream() -> torch.cuda.Stream | None:
+-    """Ensures aux_stream is initialized only once."""
++    """Ensures aux_stream is initialized only once. On NVIDIA GPUs it is created
++    with `new_unpooled_stream()`, outside torch's stream pool; on other platforms
++    it behaves the same as `torch.Stream`."""
+     global _aux_stream
+ 
+     from vllm.platforms import current_platform
+ 
+     if _aux_stream is None and current_platform.is_cuda_alike():
+-        _aux_stream = torch.cuda.Stream()
++        _aux_stream = (
++            new_unpooled_stream() if current_platform.is_cuda() else torch.cuda.Stream()
++        )
+ 
+     return _aux_stream
+ 
+diff --git a/vllm/v1/attention/backends/mla/index_group.py b/vllm/v1/attention/backends/mla/index_group.py
+index cf4310df2593..163d2609f7e5 100644
+--- a/vllm/v1/attention/backends/mla/index_group.py
++++ b/vllm/v1/attention/backends/mla/index_group.py
+@@ -11,7 +11,7 @@
+ from vllm import _custom_ops as ops
+ from vllm.config import VllmConfig
+ from vllm.forward_context import in_piecewise_cudagraph
+-from vllm.utils.torch_utils import current_stream
++from vllm.utils.torch_utils import current_stream, new_unpooled_stream
+ from vllm.v1.attention.backend import max_decode_query_len
+ from vllm.v1.attention.backends.mla.sparse_utils import (
+     triton_convert_req_index_to_global_index,
+@@ -194,7 +194,7 @@ def register_layer(
+         assert kv_cache_dtype is not None
+         layer_index = super().register_layer()
+         if self.prefill_stream is None:
+-            self.prefill_stream = torch.Stream(device=self.logical_topk_indices.device)
++            self.prefill_stream = new_unpooled_stream(self.logical_topk_indices.device)
+         if kv_cache_dtype == "fp8_ds_mla":
+             kv_dtype = torch.uint8
+         else:
+@@ -382,7 +382,7 @@ def register_layer(
+                     dtype=torch.int32,
+                     device=self.logical_topk_indices.device,
+                 ),
+-                side_stream=torch.Stream(device=self.logical_topk_indices.device),
++                side_stream=new_unpooled_stream(self.logical_topk_indices.device),
+                 logical_topk_ready=torch.Event(),
+                 physical_topk_ready=torch.Event(),
+                 has_indexer=is_index_producing_layer,
