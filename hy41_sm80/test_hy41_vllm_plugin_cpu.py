@@ -556,7 +556,7 @@ def test_stage_step_fixed_buffers_bounds_zero_padding_and_verify(tmp_path, monke
                 assert lid in bridge.gpu_rows
                 assert bridge.gpu_rows[lid].shape == (16, 16, 96)
             assert bridge._hash_cpu is not None
-            assert bridge._hash_cpu.shape == (4, 16, 16)
+            assert bridge._hash_cpu.shape == (4 * 16 * 16,)
 
         buf_ids_s0 = {lid: id(bridge_s0.gpu_rows[lid]) for lid in bridge_s0.local_layers}
         buf_ids_s1 = {lid: id(bridge_s1.gpu_rows[lid]) for lid in bridge_s1.local_layers}

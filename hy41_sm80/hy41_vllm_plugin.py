@@ -444,6 +444,7 @@ class SinkAttention(AmpereMLASparseImpl):
 
     def reserve_workspace(self):
         from vllm.v1.attention.backends.mla.flashattn_mla_sparse import FlashAttnMLASparseImpl
+        from .sparse_mla import _get_split_workspace
 
         FlashAttnMLASparseImpl.reserve_workspace(self)
         width = self.topk_indices_buffer.shape[1]
@@ -452,6 +453,9 @@ class SinkAttention(AmpereMLASparseImpl):
             workspace(AT_ONCE, width, self.num_heads, dim, self.kv_lora_rank),
             dtype=torch.uint8,
             device=self.topk_indices_buffer.device,
+        )
+        _get_split_workspace(
+            self.topk_indices_buffer.device, self.num_heads, self.kv_lora_rank
         )
 
     def _forward_mqa_kernel(
@@ -956,24 +960,24 @@ class Hy41OffloadFlashEmbeddingBridge:
 
     def _ensure_hash_staging(self, num_engram_layers: int = len(HY41_ENGRAM_LAYERS)) -> None:
         """Allocate fixed pinned CPU hash staging buffer and reusable CUDA event once."""
+        need = int(num_engram_layers) * self.max_rows * self.n_hash_cols
         if (
             self._hash_cpu is not None
-            and self._hash_cpu.shape[0] >= num_engram_layers
+            and int(self._hash_cpu.size if isinstance(self._hash_cpu, np.ndarray) else self._hash_cpu.numel()) >= need
         ):
             return
-        shape = (int(num_engram_layers), self.max_rows, self.n_hash_cols)
         if torch is not None:
             want_pin = bool(self.pin_memory and torch.cuda.is_available())
             self._hash_cpu = torch.empty(
-                shape,
-                dtype=torch.int64,
+                (need,),
+                dtype=torch.int32,
                 device="cpu",
                 pin_memory=want_pin,
             )
             if torch.cuda.is_available() and self._hash_event is None:
                 self._hash_event = torch.cuda.Event()
         else:
-            self._hash_cpu = np.empty(shape, dtype=np.int64)
+            self._hash_cpu = np.empty((need,), dtype=np.int32)
 
     def bind_flash_embedding(
         self,
@@ -1127,8 +1131,12 @@ class Hy41OffloadFlashEmbeddingBridge:
         self._ensure_hash_staging(num_layers)
 
         if torch is not None and isinstance(hashes_all_layers, torch.Tensor):
-            dst_cpu = self._hash_cpu[:num_layers, :n_act, :n_cols]
-            src_slice = hashes_all_layers[:, :n_act, :n_cols]
+            dst_cpu = self._hash_cpu[: num_layers * n_act * n_cols].view(
+                num_layers, n_act, n_cols
+            )
+            src_slice = hashes_all_layers[:, :n_act, :n_cols].contiguous()
+            if src_slice.dtype != torch.int32:
+                src_slice = src_slice.to(dtype=torch.int32)
             if src_slice.is_cuda:
                 dst_cpu.copy_(src_slice, non_blocking=True)
                 if self._hash_event is None:
@@ -1139,11 +1147,15 @@ class Hy41OffloadFlashEmbeddingBridge:
                 dst_cpu.copy_(src_slice)
             h_np = dst_cpu.numpy()
         else:
-            src_np = np.asarray(hashes_all_layers, dtype=np.int64)[:, :n_act, :n_cols]
+            src_np = np.asarray(hashes_all_layers, dtype=np.int32)[:, :n_act, :n_cols]
             if torch is not None and isinstance(self._hash_cpu, torch.Tensor):
-                h_np = self._hash_cpu[:num_layers, :n_act, :n_cols].numpy()
+                h_np = self._hash_cpu[: num_layers * n_act * n_cols].view(
+                    num_layers, n_act, n_cols
+                ).numpy()
             else:
-                h_np = self._hash_cpu[:num_layers, :n_act, :n_cols]
+                h_np = self._hash_cpu[: num_layers * n_act * n_cols].reshape(
+                    num_layers, n_act, n_cols
+                )
             np.copyto(h_np, src_np)
 
         # Fan out async NVMe/FastIO prefetch across all local Engram layers in parallel.
@@ -1720,6 +1732,7 @@ def _make_model_state_cls():
             self._engram_layer_ids = tuple(getattr(cfg, "engram_layer_ids", None) or ())
             self._engram_preload_enabled = is_engram_preload_enabled()
             self._preload_hashes_gpu = None
+            self._logged_first_stage = False
 
         def _get_offload_bridge(self) -> Hy41OffloadFlashEmbeddingBridge | None:
             bridge = _ACTIVE_OFFLOAD_BRIDGE
@@ -1737,10 +1750,10 @@ def _make_model_state_cls():
 
         def prepare_inputs(self, input_batch, req_states):
             model_inputs = super().prepare_inputs(input_batch, req_states)
-            if not self._engram_preload_enabled or self._engram_hash is None:
+            if not self._engram_preload_enabled:
                 return model_inputs
             bridge = self._get_offload_bridge()
-            if bridge is None:
+            if bridge is None or not bridge.local_layers:
                 return model_inputs
 
             n_actual = int(input_batch.num_tokens)
@@ -1751,13 +1764,19 @@ def _make_model_state_cls():
                     f"Engram staging buffer too small: n_padded={n_padded} > max_rows={bridge.max_rows} "
                     f"(increase HY41_ENGRAM_MAX_STAGED_TOKENS)"
                 )
-            if (
-                n_actual <= 0
-                or num_reqs <= 0
-                or self._engram_hash.layout.lookup_table is None
-            ):
+            if n_actual <= 0 or num_reqs <= 0:
                 bridge.stage_zero(n_padded)
                 return model_inputs
+            if self._engram_hash is None:
+                raise RuntimeError(
+                    f"Hy41EngramPreloadModelState: engram_hash is None on PP rank {bridge.pp_rank} "
+                    f"with local Engram layers {bridge.local_layers} and n_actual={n_actual}"
+                )
+            if self._engram_hash.layout.lookup_table is None:
+                raise RuntimeError(
+                    f"Hy41EngramPreloadModelState: engram lookup_table is None on PP rank {bridge.pp_rank} "
+                    f"with local Engram layers {bridge.local_layers} and n_actual={n_actual}"
+                )
 
             if self.lookback_token_ids is None:
                 raise RuntimeError("Hy41EngramPreloadModelState requires lookback_token_ids")
@@ -1789,6 +1808,16 @@ def _make_model_state_cls():
                 n_padded,
                 engram_layer_ids=self._engram_layer_ids,
             )
+            if not self._logged_first_stage:
+                self._logged_first_stage = True
+                first_lid = bridge.local_layers[0]
+                nz = int((bridge.gpu_rows[first_lid][:n_actual] != 0).any(dim=-1).sum().item())
+                print(
+                    f"[hy41_sm80] Engram preload active on PP rank {bridge.pp_rank}: "
+                    f"layers={bridge.local_layers}, n_actual={n_actual}, n_padded={n_padded}, "
+                    f"layer{first_lid}_nonzero_heads={nz}",
+                    flush=True,
+                )
             return model_inputs
 
         def prepare_dummy_inputs(self, num_reqs: int, num_tokens: int):
