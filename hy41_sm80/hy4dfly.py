@@ -48,8 +48,13 @@ try:
     from vllm.v1.worker.gpu.spec_decode.eagle.utils import get_target_lm_head
 except ImportError:  # pragma: no cover - CPU unit-test environments without vllm
     _hy4_attention = None  # type: ignore[assignment]
-    _HYV4DFlySpeculator = object  # type: ignore[assignment,misc]
-    _HYV4FlashDFlySpeculatorConfig = object  # type: ignore[assignment,misc]
+
+    class _HYV4DFlySpeculator:  # type: ignore[no-redef]
+        pass
+
+    class _HYV4FlashDFlySpeculatorConfig:  # type: ignore[no-redef]
+        pass
+
     get_target_lm_head = None  # type: ignore[assignment]
 
 from .sparse_mla import no_dense_workspace
@@ -226,6 +231,29 @@ class Fitq2Hy4DFlyConfig(_HYV4FlashDFlySpeculatorConfig):  # type: ignore[misc]
             target.quantization = "fitq"
 
 
+_DRAFT_BACKEND_CLS: type | None = None
+
+
+def get_draft_attention_backend() -> type:
+    """Return a real SinkAttentionBackend subclass for DFly 2.1 (inherits is_mla, etc.)."""
+    global _DRAFT_BACKEND_CLS
+    if _DRAFT_BACKEND_CLS is not None:
+        return _DRAFT_BACKEND_CLS
+    _, SinkAttentionBackend = _get_sink_classes()
+
+    class _DraftAttentionBackend(SinkAttentionBackend):  # type: ignore[valid-type,misc]
+        @staticmethod
+        def get_name() -> str:
+            return "HY41_SM80_MLA_SPARSE_SINK_DRAFT"
+
+        @staticmethod
+        def get_impl_cls():
+            return _make_draft_attention_cls()
+
+    _DRAFT_BACKEND_CLS = _DraftAttentionBackend
+    return _DraftAttentionBackend
+
+
 class Fitq2Hy4DFlySpeculator(_HYV4DFlySpeculator):  # type: ignore[misc]
     """DFly 2.1 speculator on SM80: binds DraftAttentionBackend and FITQ 2.0 lm_head."""
 
@@ -243,7 +271,8 @@ class Fitq2Hy4DFlySpeculator(_HYV4DFlySpeculator):  # type: ignore[misc]
         head = get_target_lm_head(target_model, language_model)
         bare = head is not None and not hasattr(head, "weight")
         stock_backend_fn = _hy4_attention.get_attn_backend
-        _hy4_attention.get_attn_backend = lambda *args, **kwargs: DraftAttentionBackend
+        draft_backend = get_draft_attention_backend()
+        _hy4_attention.get_attn_backend = lambda *args, **kwargs: draft_backend
         if bare:
             head.weight = torch.empty(0, dtype=self.dtype)
         try:

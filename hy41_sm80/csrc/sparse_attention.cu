@@ -223,10 +223,10 @@ __global__ void __launch_bounds__(8 * H, H == 32 && BUFS == 1 ? 2 : 1) attend_bl
   }
 }
 
-static bool attention_shape(int64_t heads, int64_t dim, int64_t values) { return (heads == 32 || heads == 64) && (dim == 512 || dim == 576) && values == kValues; }
+static bool attention_shape(int64_t heads, int64_t dim, int64_t values) { return (heads == 16 || heads == 32 || heads == 64) && (dim == 512 || dim == 576) && values == kValues; }
 
 at::Tensor sparse_attention(at::Tensor q, at::Tensor rows, at::Tensor index, at::Tensor counts, at::Tensor sinks, double scale, int64_t values) {
-  TORCH_CHECK(q.is_cuda() && q.dim() == 3 && q.is_contiguous() && q.scalar_type() == at::kBFloat16 && attention_shape(q.size(1), q.size(2), values), "queries: contiguous bf16 [tokens, 32 or 64 heads, 512 or 576], 512 values");
+  TORCH_CHECK(q.is_cuda() && q.dim() == 3 && q.is_contiguous() && q.scalar_type() == at::kBFloat16 && attention_shape(q.size(1), q.size(2), values), "queries: contiguous bf16 [tokens, 16, 32, or 64 heads, 512 or 576], 512 values");
   const int64_t tokens = q.size(0), heads = q.size(1), dim = q.size(2);
   TORCH_CHECK(rows.dim() == 2 && rows.size(1) == dim && rows.stride(1) == 1 && rows.scalar_type() == at::kBFloat16, "rows must be bf16 [n, dim]");
   TORCH_CHECK(reinterpret_cast<uintptr_t>(rows.data_ptr()) % 16 == 0 && reinterpret_cast<uintptr_t>(q.data_ptr()) % 16 == 0 && rows.stride(0) % 8 == 0, "rows and queries must be aligned to 16 bytes");
@@ -247,10 +247,12 @@ at::Tensor sparse_attention(at::Tensor q, at::Tensor rows, at::Tensor index, at:
     C10_CUDA_CHECK(cudaFuncSetAttribute(attend_block<H, D, BUFS, N>, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes));
     attend_block<H, D, BUFS, N><<<tokens, 8 * H, bytes, stream>>>(L, o);
   };
-  // 64 rows at a time need fewer reads of the queries; 32 in two buffers where 64 do not fit, and for 32 heads.
-  const std::integral_constant<int, 32> h32; const std::integral_constant<int, 64> h64; const std::integral_constant<int, 512> d512; const std::integral_constant<int, 576> d576;
+  // 64 rows at a time need fewer reads of the queries; 32 in two buffers where 64 do not fit, and for 16/32 heads (16 heads = 4 warps = 128 threads for TP=2 DSA).
+  const std::integral_constant<int, 16> h16; const std::integral_constant<int, 32> h32; const std::integral_constant<int, 64> h64;
+  const std::integral_constant<int, 512> d512; const std::integral_constant<int, 576> d576;
   const std::integral_constant<int, 32> n32; const std::integral_constant<int, 64> n64; const std::integral_constant<int, 1> one; const std::integral_constant<int, 2> two;
-  if (heads == 32) dim == 512 ? run(h32, d512, two, n32) : run(h32, d576, two, n32);
+  if (heads == 16) dim == 512 ? run(h16, d512, two, n32) : run(h16, d576, two, n32);
+  else if (heads == 32) dim == 512 ? run(h32, d512, two, n32) : run(h32, d576, two, n32);
   else dim == 512 ? run(h64, d512, one, n64) : run(h64, d576, two, n32);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   return out;

@@ -17,7 +17,7 @@ capability >= 9.0 (Hopper/Blackwell). On A100 (`sm_80`), this module provides:
        - ``fp8_keys(k, gain, bias, eps, slots, cache, floor) -> None``
        - ``fp8_pooled_keys(k, gate, bias, slots, ring_slots, cache, rings, floor) -> None``
   2. ``attend_rows()``: dispatches to ``_hy41_sm80_C.sparse_attention`` for
-     ``tokens >= FUSED`` (`heads in (32, 64)`, `dim in (512, 576)`, `values == 512`),
+     ``tokens >= FUSED`` (`heads in (16, 32, 64)`, `dim in (512, 576)`, `values == 512`),
      and uses a Triton two-part BF16 softmax + FP32-accumulated ``torch.bmm``
      fallback for small batches (`tokens < FUSED`).
   3. ``AmpereMLASparseBackend`` / ``AmpereMLASparseImpl`` / ``no_dense_workspace``
@@ -60,6 +60,10 @@ except ImportError:  # pragma: no cover - CPU unit-test environments without vll
 FUSED = 64
 # Chunk size for the small-batch gather + bmm fallback (~2.2 MB gathered rows/token).
 AT_ONCE = 64
+# Head counts specialized in `sparse_attention.cu` (16 for TP=2 DSA, 32 for PP=2 DSA / TP=2 SWA, 64 for PP=2 SWA).
+SUPPORTED_FUSED_HEADS: tuple[int, ...] = (16, 32, 64)
+SUPPORTED_FUSED_DIMS: tuple[int, ...] = (512, 576)
+SUPPORTED_FUSED_VALUES: int = 512
 
 # Required ops exported by `_hy41_sm80_C` (matching sparse_attention.cu + fp8_index.cu).
 REQUIRED_HY41_SM80_OPS: tuple[str, ...] = (
@@ -209,6 +213,26 @@ def workspace(tokens: int, width: int, heads: int, dim: int, values: int) -> int
     )
 
 
+def can_use_fused_sparse_attention(
+    tokens: int,
+    heads: int,
+    dim: int,
+    val_dim: int,
+    *,
+    rows_ptr_aligned: bool = True,
+    rows_stride_aligned: bool = True,
+) -> bool:
+    """Return True iff ``attend_rows`` should dispatch to ``_hy41_sm80_C.sparse_attention``."""
+    return (
+        int(tokens) >= FUSED
+        and int(heads) in SUPPORTED_FUSED_HEADS
+        and int(dim) in SUPPORTED_FUSED_DIMS
+        and int(val_dim) == SUPPORTED_FUSED_VALUES
+        and bool(rows_ptr_aligned)
+        and bool(rows_stride_aligned)
+    )
+
+
 def attend_rows(
     q: Any,
     rows: Any,
@@ -235,13 +259,13 @@ def attend_rows(
     width = index.shape[1]
     val_dim = values or dim
     by_index = counts is None
-    if (
-        tokens >= FUSED
-        and heads in (32, 64)
-        and dim in (512, 576)
-        and val_dim == 512
-        and rows.data_ptr() % 16 == 0
-        and rows.stride(0) % 8 == 0
+    if can_use_fused_sparse_attention(
+        tokens,
+        heads,
+        dim,
+        val_dim,
+        rows_ptr_aligned=(rows.data_ptr() % 16 == 0),
+        rows_stride_aligned=(rows.stride(0) % 8 == 0),
     ):
         ops = load_hy41_sm80_ops()
         none = q.new_empty(0)
@@ -346,9 +370,11 @@ class AmpereMLASparseImpl(_FlashAttnMLASparseImpl):  # type: ignore[misc]
         )
 
     def forward_mqa(self, q, kv_c_and_k_pe_cache, attn_metadata, layer):
+        # H4: never bake a short capture-time length into piecewise/full CUDA graphs.
+        capturing = bool(torch.cuda.is_current_stream_capturing())
         self.longest = (
             None
-            if attn_metadata.num_decode_tokens >= attn_metadata.num_actual_tokens
+            if capturing or attn_metadata.num_decode_tokens >= attn_metadata.num_actual_tokens
             else attn_metadata.max_seq_len
         )
         return super().forward_mqa(q, kv_c_and_k_pe_cache, attn_metadata, layer)

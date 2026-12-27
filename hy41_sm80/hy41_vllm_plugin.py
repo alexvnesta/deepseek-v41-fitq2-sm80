@@ -194,26 +194,56 @@ def stage_engram_layers(
     return tuple(int(lid) for lid in engram_layers if start <= int(lid) < end)
 
 
+def engram_tp_head_range(
+    tp_rank: int,
+    tp_size: int,
+    *,
+    total_heads: int = HY41_ENGRAM_HASH_COLS,
+) -> tuple[int, int]:
+    """Return half-open Engram hash-head slice ``(head_start, head_end)`` for ``tp_rank``.
+
+    Under ``TP=1``: rank 0 -> ``(0, 16)``.
+    Under ``TP=2``: rank 0 -> ``(0, 8)``, rank 1 -> ``(8, 16)``.
+    """
+    size = int(tp_size)
+    rank = int(tp_rank)
+    total = int(total_heads)
+    if size < 1:
+        raise ValueError(f"tp_size must be >= 1, got {size}")
+    if not (0 <= rank < size):
+        raise ValueError(f"tp_rank={rank} out of range for tp_size={size}")
+    if total % size != 0:
+        raise ValueError(f"total_heads={total} is not divisible by tp_size={size}")
+    per_rank = total // size
+    return rank * per_rank, (rank + 1) * per_rank
+
+
 def stage_cache_budget_mib(
     total_cache_mib: float,
     partition: Sequence[int],
     pp_rank: int,
     *,
+    tp_size: int = 1,
     engram_layers: Sequence[int] = HY41_ENGRAM_LAYERS,
 ) -> float:
-    """Proportional Engram LRU cache budget (MiB) for ``pp_rank``.
+    """Proportional Engram LRU cache budget (MiB) for ``(pp_rank, tp_size)``.
 
-    Under ``PP=2 (25,17)`` with ``total_cache_mib=6144.0``:
+    Under ``PP=2 (25,17), TP=1`` with ``total_cache_mib=6144.0``:
       - Stage 0 (3 tables) -> ``4608.0 MiB`` (4.5 GiB, 1.5 GiB/table)
       - Stage 1 (1 table)  -> ``1536.0 MiB`` (1.5 GiB, 1.5 GiB/table)
+
+    Under ``PP=1 (42,), TP=2`` with ``total_cache_mib=6144.0``:
+      - Each TP rank (4 tables, half the hash heads) -> ``3072.0 MiB`` (3.0 GiB/rank)
     """
     if total_cache_mib < 0:
         raise ValueError(f"total_cache_mib must be >= 0, got {total_cache_mib}")
+    if int(tp_size) < 1:
+        raise ValueError(f"tp_size must be >= 1, got {tp_size}")
     total_tables = len(engram_layers)
     if total_tables == 0:
         return 0.0
     local_tables = len(stage_engram_layers(partition, pp_rank, engram_layers=engram_layers))
-    return float(total_cache_mib) * (local_tables / total_tables)
+    return float(total_cache_mib) * (local_tables / total_tables) / int(tp_size)
 
 
 def stage_dfly_target_layers(
@@ -711,7 +741,11 @@ def _make_ampere_index_pool_cls():
                 * scale.view(tokens, -1)
             )
 
-            recorded = get_forward_context().cudagraph_runtime_mode == CUDAGraphMode.FULL
+            capturing = bool(torch.cuda.is_current_stream_capturing())
+            recorded = (
+                get_forward_context().cudagraph_runtime_mode == CUDAGraphMode.FULL
+                or capturing
+            )
             longest = self.max_model_len if recorded else km.max_seq_len
             for first, last, request in runs(
                 None if recorded else getattr(km, "starts_cpu", None),
@@ -840,8 +874,11 @@ class Hy41OffloadFlashEmbeddingBridge:
         self,
         model_dir: str | Path,
         *,
-        pp_partition: Sequence[int] = HY41_DEFAULT_PP_PARTITION,
+        pp_partition: Sequence[int] | None = None,
+        pp_size: int | None = None,
         pp_rank: int = 0,
+        tp_size: int = 1,
+        tp_rank: int = 0,
         total_cache_mib: float = HY41_DEFAULT_ENGRAM_CACHE_MIB,
         prefetch_workers: int = 2,
         max_staged_tokens: int = HY41_DEFAULT_MAX_STAGED_TOKENS,
@@ -851,11 +888,29 @@ class Hy41OffloadFlashEmbeddingBridge:
         verify_hashes: str = "open",
     ) -> None:
         self.model_dir = Path(model_dir)
-        self.pp_partition = parse_pp_layer_partition(pp_partition)
+        if pp_partition is None:
+            if pp_size == 1:
+                resolved_partition: tuple[int, ...] = (HY41_NUM_LAYERS,)
+            else:
+                resolved_partition = HY41_DEFAULT_PP_PARTITION
+        else:
+            resolved_partition = parse_pp_layer_partition(pp_partition)
+        if pp_size is not None and len(resolved_partition) != int(pp_size):
+            raise ValueError(
+                f"pp_partition {resolved_partition} has {len(resolved_partition)} stages, "
+                f"expected pp_size={pp_size}"
+            )
+        self.pp_partition = resolved_partition
+        self.pp_size = len(self.pp_partition)
         self.pp_rank = int(pp_rank)
+        self.tp_size = int(tp_size)
+        self.tp_rank = int(tp_rank)
+        self.head_start, self.head_end = engram_tp_head_range(
+            self.tp_rank, self.tp_size, total_heads=n_hash_cols
+        )
         self.local_layers = stage_engram_layers(self.pp_partition, self.pp_rank)
         self.local_cache_mib = stage_cache_budget_mib(
-            total_cache_mib, self.pp_partition, self.pp_rank
+            total_cache_mib, self.pp_partition, self.pp_rank, tp_size=self.tp_size
         )
         self.manager = Hy41EngramOffloadManager(
             self.model_dir,
@@ -996,7 +1051,10 @@ def get_or_create_offload_bridge(
     model_dir: str | Path,
     *,
     pp_partition: Sequence[int] | None = None,
+    pp_size: int | None = None,
     pp_rank: int | None = None,
+    tp_size: int | None = None,
+    tp_rank: int | None = None,
     total_cache_mib: float | None = None,
 ) -> Hy41OffloadFlashEmbeddingBridge:
     """Return the process-local ``Hy41OffloadFlashEmbeddingBridge`` singleton."""
@@ -1004,16 +1062,38 @@ def get_or_create_offload_bridge(
     if _ACTIVE_OFFLOAD_BRIDGE is not None:
         return _ACTIVE_OFFLOAD_BRIDGE
 
-    if pp_partition is None:
-        env_part = os.environ.get("VLLM_PP_LAYER_PARTITION", "").strip()
-        pp_partition = parse_pp_layer_partition(env_part or HY41_DEFAULT_PP_PARTITION)
-    if pp_rank is None:
+    if pp_size is None or pp_rank is None:
         try:
             from vllm.distributed import get_pp_group
 
-            pp_rank = int(get_pp_group().rank_in_group)
+            pp_group = get_pp_group()
+            if pp_size is None:
+                pp_size = int(pp_group.world_size)
+            if pp_rank is None:
+                pp_rank = int(pp_group.rank_in_group)
         except Exception:
-            pp_rank = 0
+            if pp_rank is None:
+                pp_rank = 0
+    if tp_size is None or tp_rank is None:
+        try:
+            from vllm.distributed import get_tp_group
+
+            tp_group = get_tp_group()
+            if tp_size is None:
+                tp_size = int(tp_group.world_size)
+            if tp_rank is None:
+                tp_rank = int(tp_group.rank_in_group)
+        except Exception:
+            if tp_size is None:
+                tp_size = 1
+            if tp_rank is None:
+                tp_rank = 0
+    if pp_partition is None:
+        if pp_size == 1:
+            pp_partition = (HY41_NUM_LAYERS,)
+        else:
+            env_part = os.environ.get("VLLM_PP_LAYER_PARTITION", "").strip()
+            pp_partition = parse_pp_layer_partition(env_part or HY41_DEFAULT_PP_PARTITION)
     if total_cache_mib is None:
         total_cache_mib = float(
             os.environ.get("HY41_ENGRAM_CACHE_MIB", str(HY41_DEFAULT_ENGRAM_CACHE_MIB))
@@ -1025,7 +1105,10 @@ def get_or_create_offload_bridge(
     _ACTIVE_OFFLOAD_BRIDGE = Hy41OffloadFlashEmbeddingBridge(
         model_dir,
         pp_partition=pp_partition,
+        pp_size=pp_size,
         pp_rank=pp_rank,
+        tp_size=tp_size,
+        tp_rank=tp_rank,
         total_cache_mib=total_cache_mib,
         prefetch_workers=prefetch_workers,
         max_staged_tokens=max_staged,
@@ -1053,6 +1136,30 @@ class _NewerCardProxy:
         return DeviceCapability(9, 0)
 
 
+def disable_latent_up_proj_commutative_reduce(model: Any) -> int:
+    """Force ``reduce_commutative = False`` on ``LatentUpProjection`` modules.
+
+    Under ``TP > 1``, vLLM's Latent MoE skips the early all-reduce of routed
+    latent outputs when ``LatentUpProjection.reduce_commutative`` is True.
+    Because FITQ 2.0 applies per-block dynamic INT8 activation quantization
+    (non-linear), ``up_proj(x_0) + up_proj(x_1) != up_proj(x_0 + x_1)``.
+    Forcing ``reduce_commutative = False`` ensures the routed latent sum is
+    all-reduced before dynamic quantization; under ``TP=1`` it is a no-op.
+    """
+    patched = 0
+    for mod in model.modules():
+        if type(mod).__name__ != "LatentUpProjection" and not hasattr(mod, "fc2_latent_proj"):
+            continue
+        if getattr(mod, "reduce_commutative", False) is not True:
+            continue
+        try:
+            mod.reduce_commutative = False
+        except AttributeError:
+            setattr(type(mod), "reduce_commutative", property(lambda self: False))
+        patched += 1
+    return patched
+
+
 def check_hy41_vllm_config(vllm_config: Any) -> None:
     """Validate speculative config & PP partition for Hy4.1-Flash on 2x A100 80GB."""
     spec = getattr(vllm_config, "speculative_config", None)
@@ -1062,7 +1169,9 @@ def check_hy41_vllm_config(vllm_config: Any) -> None:
             '--speculative-config \'{"method": "dfly", "num_speculative_tokens": 4}\''
         )
     env_part = os.environ.get("VLLM_PP_LAYER_PARTITION", "").strip()
-    if env_part and spec is not None:
+    parallel_cfg = getattr(vllm_config, "parallel_config", None)
+    pp_size = int(getattr(parallel_cfg, "pipeline_parallel_size", 0) or 0)
+    if env_part and spec is not None and pp_size != 1:
         part = parse_pp_layer_partition(env_part)
         validate_dfly_pp_stage_ownership(part)
 
@@ -1132,41 +1241,60 @@ def install_hy41_sm80_runtime() -> None:
             return
         return _stock_prepare_lookup(self, hashes, dtype)
 
-    _eager_break = getattr(engram, "eager_break_during_capture", lambda fn: fn)
+    # H2: Import eager_break_during_capture directly (fail loudly if missing in vLLM).
+    from vllm.models.hy_v4_flash.common.engram import eager_break_during_capture as _eager_break
 
     @_eager_break
-    def _offload_fetch_and_norm(mod, h_slice, hidden_dtype, hidden_device):
+    def _offload_fetch_into_persistent_buf(mod, h_slice, out_buf):
+        """H1: Write fetched Engram rows into a persistent GPU buffer inside the eager break."""
         local = mod.multi_head_embedding
         bridge = local._hy41_offload_bridge
         lid = int(local._hy41_offload_layer)
-        rows = bridge.wait_and_transfer_gpu(lid, h_slice, hidden_device)
-        t_len, h_len = int(h_slice.shape[0]), int(h_slice.shape[1])
-        valid = (h_slice >= local.vocab_start) & (h_slice < local.vocab_end)
-        flat_idx = torch.arange(
-            t_len * h_len, device=hidden_device, dtype=torch.int64
-        ).view(t_len, h_len)
-        flat_idx = torch.where(valid, flat_idx, -1)
-        return engram.lookup_norm(
-            rows.reshape(t_len * h_len, local.dim),
-            None,
-            flat_idx,
-            0,
-            t_len * h_len,
-            mod.lookup_norm_weight,
-            hidden_dtype,
-        )
+        rows = bridge.wait_and_transfer_gpu(lid, h_slice, out_buf.device)
+        out_buf.copy_(rows, non_blocking=True)
 
     def _offload_engram_forward(self, hidden, hashes):
         local = self.multi_head_embedding
         bridge = getattr(local, "_hy41_offload_bridge", None)
         if bridge is not None:
             h_slice = hashes[:, local.head_start : local.head_end]
-            x = _offload_fetch_and_norm(self, h_slice, hidden.dtype, hidden.device)
-            proj = torch.nn.functional.linear(
-                x, self.proj_weight.flatten(0, 1), self.proj_bias.flatten()
+            t_len, h_len = int(h_slice.shape[0]), int(h_slice.shape[1])
+            buf = getattr(self, "_hy41_offload_gpu_buf", None)
+            if buf is None or buf.shape[0] < t_len or buf.shape[1] != h_len or buf.device != hidden.device:
+                max_t = max(
+                    t_len,
+                    int(os.environ.get("HY41_ENGRAM_MAX_STAGED_TOKENS", "2048")),
+                )
+                buf = torch.empty(
+                    (max_t, h_len, local.dim),
+                    dtype=torch.bfloat16,
+                    device=hidden.device,
+                )
+                self._hy41_offload_gpu_buf = buf
+            rows_view = buf[:t_len]
+            _offload_fetch_into_persistent_buf(self, h_slice, rows_view)
+            valid = (h_slice >= local.vocab_start) & (h_slice < local.vocab_end)
+            flat_idx = torch.arange(
+                t_len * h_len, device=hidden.device, dtype=torch.int64
+            ).view(t_len, h_len)
+            flat_idx = torch.where(valid, flat_idx, -1)
+            x = engram.lookup_norm(
+                rows_view.reshape(t_len * h_len, local.dim),
+                None,
+                flat_idx,
+                0,
+                t_len * h_len,
+                self.lookup_norm_weight,
+                hidden.dtype,
             )
+            bias = self.proj_bias.flatten() if self.proj_bias is not None else None
             if local.tp_size > 1:
+                proj = torch.nn.functional.linear(x, self.proj_weight.flatten(0, 1))
                 proj = engram.tensor_model_parallel_all_reduce(proj)
+                if bias is not None:
+                    proj = proj + bias
+            else:
+                proj = torch.nn.functional.linear(x, self.proj_weight.flatten(0, 1), bias)
             return engram.gated_update(
                 hidden,
                 proj,
@@ -1213,7 +1341,7 @@ def install_hy41_sm80_runtime() -> None:
                 if m is not None and not name.startswith(("vit.", "visual.", "dfly.")):
                     lid = int(m.group(1))
                     return not (start_l <= lid < end_l)
-                if name.startswith(("vit.", "visual.", "model.embed_tokens", "language_model.model.embed_tokens")):
+                if name.startswith(("vit.", "visual.")):
                     return not is_first
                 if name.startswith(("lm_head", "language_model.lm_head", "model.norm", "language_model.model.norm", "dfly.")):
                     return not is_last
@@ -1308,6 +1436,7 @@ def _make_model_wrappers():
             prepare_hy41_vllm_config(vllm_config)
             install_hy41_sm80_runtime()
             super().__init__(vllm_config=vllm_config, prefix=prefix)
+            disable_latent_up_proj_commutative_reduce(self)
             if is_ampere():
                 no_dense_workspace(self)
 
@@ -1316,6 +1445,7 @@ def _make_model_wrappers():
             prepare_hy41_vllm_config(vllm_config)
             install_hy41_sm80_runtime()
             super().__init__(vllm_config=vllm_config, prefix=prefix)
+            disable_latent_up_proj_commutative_reduce(self)
             if is_ampere():
                 no_dense_workspace(self)
 
