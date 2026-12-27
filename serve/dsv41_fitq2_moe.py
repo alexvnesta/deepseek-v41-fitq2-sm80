@@ -1731,6 +1731,48 @@ def _dequantize_linear_to_bf16_tensor(
     num_rows, dim = int(rec["shape"][0]), int(rec["shape"][1])
     r0 = int(row_start)
     r1 = num_rows if row_end is None else int(row_end)
+
+    # Fast GPU dequantization via _fitq2_C.fitq2_linear_a8(eye(K), a8_block_size=0):
+    # decodes plain8/packed tensors (e.g. lm_head, kv_b_proj, engram_layer) in milliseconds
+    # instead of multi-minute CPU FP64 FWHT loops.
+    if (
+        torch.cuda.is_available()
+        and r0 == 0
+        and r1 == num_rows
+        and not return_full_with_slice
+        and num_rows >= 16
+        and dim >= 16
+        and num_rows % 16 == 0
+        and dim % 16 == 0
+        and rec["kind"] in ("plain8", "packed")
+    ):
+        try:
+            fitq2_ops = _load_fitq2_ops()
+            dev = torch.device("cuda", torch.cuda.current_device())
+            lp = ckpt.load_linear(logical_name, tile_plain8=False)
+            pt = lp.to_torch(dev)
+            eye = torch.eye(dim, dtype=torch.bfloat16, device=dev)
+            out_t = torch.empty((dim, num_rows), dtype=torch.bfloat16, device=dev)
+            fitq2_ops.fitq2_linear_a8(
+                eye,
+                pt["streams"],
+                pt["s_row"],
+                pt["sign_in"],
+                pt["out_signs"],
+                int(pt["code_id"]),
+                int(pt["rot_in"]),
+                int(pt["rot_out"]),
+                0,
+                float(pt["unit"]),
+                float(pt["centre"]),
+                out_t,
+            )
+            res = out_t.t().contiguous().cpu()
+            del eye, out_t, pt, lp
+            return res
+        except Exception:
+            pass
+
     if return_full_with_slice:
         out = torch.empty((num_rows, dim), dtype=torch.bfloat16, device="cpu")
         if r0 > 0:
@@ -1826,6 +1868,7 @@ def iter_fitq2_safetensors_shard(
     disk_engram_offload: bool = False,
     dequant_head: bool = True,
     dequant_vision: bool = True,
+    should_dequant: Any = None,
 ) -> Generator[tuple[str, torch.Tensor], None, None]:
     """Zero-mmap iterator over a FITQ 2.0 safetensors shard for vLLM's weight loader.
 
@@ -1894,8 +1937,10 @@ def iter_fitq2_safetensors_shard(
                             continue
                         assert ckpt is not None
                         yield logical_name, _dequantize_head_to_bf16_tensor(ckpt, logical_name)
-                    elif (dequant_vision and role == "vision") or _is_unquantized_mtp_head_tensor(
-                        logical_name, rec
+                    elif (
+                        (dequant_vision and role == "vision")
+                        or _is_unquantized_mtp_head_tensor(logical_name, rec)
+                        or (should_dequant is not None and should_dequant(logical_name))
                     ):
                         if logical_name in emitted_decoded:
                             continue

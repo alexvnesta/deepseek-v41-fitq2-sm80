@@ -337,7 +337,9 @@ class Fitq2Hy4FlashConfig(_Fitq2ConfigBase):  # type: ignore[misc]
 
     def get_quant_method(self, layer: Any, prefix: str) -> Any:
         role = classify_hy41_weight_role(prefix)
-        if role in ("unpack_bf16_kv_b_proj", "unpack_bf16_engram_proj"):
+        if role in ("unpack_bf16_kv_b_proj", "unpack_bf16_engram_proj") or prefix.startswith(
+            ("visual.", "vit.")
+        ):
             try:
                 from vllm.model_executor.layers.linear import UnquantizedLinearMethod
 
@@ -1113,6 +1115,152 @@ def install_hy41_sm80_runtime() -> None:
     engram.FlashEmbedding._load_shard = _offload_load_shard
     engram.FlashEmbedding._hy41_sm80_installed = True
 
+    # Hook FlashEngram.prepare_lookup & FlashEngram.forward to read rows from
+    # Hy41OffloadFlashEmbeddingBridge (0-byte GPU table) and feed vLLM's exact lookup_norm.
+    _stock_prepare_lookup = engram.FlashEngram.prepare_lookup
+    _stock_engram_forward = engram.FlashEngram.forward
+
+    def _offload_prepare_lookup(self, hashes, dtype):
+        local = self.multi_head_embedding
+        bridge = getattr(local, "_hy41_offload_bridge", None)
+        if bridge is not None:
+            lid = int(local._hy41_offload_layer)
+            h_slice = hashes[:, local.head_start : local.head_end]
+            h_np = h_slice.detach().to("cpu", non_blocking=False).numpy()
+            bridge.prefetch_step({lid: h_np})
+            self._prefetched_tokens = -1
+            return
+        return _stock_prepare_lookup(self, hashes, dtype)
+
+    _eager_break = getattr(engram, "eager_break_during_capture", lambda fn: fn)
+
+    @_eager_break
+    def _offload_fetch_and_norm(mod, h_slice, hidden_dtype, hidden_device):
+        local = mod.multi_head_embedding
+        bridge = local._hy41_offload_bridge
+        lid = int(local._hy41_offload_layer)
+        rows = bridge.wait_and_transfer_gpu(lid, h_slice, hidden_device)
+        t_len, h_len = int(h_slice.shape[0]), int(h_slice.shape[1])
+        valid = (h_slice >= local.vocab_start) & (h_slice < local.vocab_end)
+        flat_idx = torch.arange(
+            t_len * h_len, device=hidden_device, dtype=torch.int64
+        ).view(t_len, h_len)
+        flat_idx = torch.where(valid, flat_idx, -1)
+        return engram.lookup_norm(
+            rows.reshape(t_len * h_len, local.dim),
+            None,
+            flat_idx,
+            0,
+            t_len * h_len,
+            mod.lookup_norm_weight,
+            hidden_dtype,
+        )
+
+    def _offload_engram_forward(self, hidden, hashes):
+        local = self.multi_head_embedding
+        bridge = getattr(local, "_hy41_offload_bridge", None)
+        if bridge is not None:
+            h_slice = hashes[:, local.head_start : local.head_end]
+            x = _offload_fetch_and_norm(self, h_slice, hidden.dtype, hidden.device)
+            proj = torch.nn.functional.linear(
+                x, self.proj_weight.flatten(0, 1), self.proj_bias.flatten()
+            )
+            if local.tp_size > 1:
+                proj = engram.tensor_model_parallel_all_reduce(proj)
+            return engram.gated_update(
+                hidden,
+                proj,
+                hashes,
+                self.key_norm_weight,
+                self.query_norm_weight,
+                self.unified_pre_gamma,
+                self.hc_scale_weight,
+            )
+        return _stock_engram_forward(self, hidden, hashes)
+
+    engram.FlashEngram.prepare_lookup = _offload_prepare_lookup
+    engram.FlashEngram.forward = _offload_engram_forward
+
+    # Route FITQ 2.0 safetensors shards through iter_fitq2_safetensors_shard so vLLM never
+    # sees raw packed storage keys (L0, L1, ...) and offloads exact/int8row Engram tables.
+    from vllm.model_executor.model_loader import default_loader, weight_utils
+
+    if not getattr(weight_utils, "_hy41_fitq2_st_installed", False):
+        _stock_st_iter = weight_utils.safetensors_weights_iterator
+        _stock_mt_st_iter = weight_utils.multi_thread_safetensors_weights_iterator
+
+        def _make_pp_should_skip():
+            try:
+                from vllm.distributed import get_pp_group
+
+                pp_group = get_pp_group()
+                pp_size = int(pp_group.world_size)
+                pp_rank = int(pp_group.rank_in_group)
+            except Exception:
+                return None
+            if pp_size <= 1:
+                return None
+            part = parse_pp_layer_partition(os.environ.get("VLLM_PP_LAYER_PARTITION", "25,17"))
+            if len(part) != pp_size:
+                return None
+            start_l, end_l = stage_layer_range(part, pp_rank)
+            is_first = pp_rank == 0
+            is_last = pp_rank == pp_size - 1
+            layer_re = re.compile(r"(?:^|\.)layers\.(\d+)\.")
+
+            def _should_skip(name: str) -> bool:
+                m = layer_re.search(name)
+                if m is not None and not name.startswith(("vit.", "visual.", "dfly.")):
+                    lid = int(m.group(1))
+                    return not (start_l <= lid < end_l)
+                if name.startswith(("vit.", "visual.", "model.embed_tokens", "language_model.model.embed_tokens")):
+                    return not is_first
+                if name.startswith(("lm_head", "language_model.lm_head", "model.norm", "language_model.model.norm", "dfly.")):
+                    return not is_last
+                return False
+
+            return _should_skip
+
+        def _fitq2_aware_st_iter(hf_weights_files, *args, **kwargs):
+            from dsv41_fitq2_moe import (
+                is_fitq2_safetensors_shard,
+                iter_fitq2_safetensors_shard,
+            )
+
+            files = list(hf_weights_files)
+            if files and is_fitq2_safetensors_shard(files[0]):
+                pp_skip = _make_pp_should_skip()
+                for st_file in files:
+                    for name, tensor in iter_fitq2_safetensors_shard(
+                        st_file,
+                        should_skip=pp_skip,
+                        disk_engram_offload=True,
+                        dequant_head=True,
+                        dequant_vision=True,
+                        should_dequant=should_unpack_hy41_to_bf16,
+                    ):
+                        # Hy4.1 FlashEmbedding is BF16 and has no companion `.scale` weight.
+                        if name.endswith("multi_head_embedding.embedding.scale"):
+                            continue
+                        yield name, tensor
+                return
+            yield from _stock_st_iter(files, *args, **kwargs)
+
+        def _fitq2_aware_mt_st_iter(hf_weights_files, *args, **kwargs):
+            from dsv41_fitq2_moe import is_fitq2_safetensors_shard
+
+            files = list(hf_weights_files)
+            if files and is_fitq2_safetensors_shard(files[0]):
+                yield from _fitq2_aware_st_iter(files)
+                return
+            yield from _stock_mt_st_iter(files, *args, **kwargs)
+
+        weight_utils.safetensors_weights_iterator = _fitq2_aware_st_iter
+        default_loader.safetensors_weights_iterator = _fitq2_aware_st_iter
+        weight_utils.multi_thread_safetensors_weights_iterator = _fitq2_aware_mt_st_iter
+        default_loader.multi_thread_safetensors_weights_iterator = _fitq2_aware_mt_st_iter
+        weight_utils._hy41_fitq2_st_installed = True
+
     stock_session = HYV4FlashForCausalLM.weight_loading_session
 
     @contextmanager
@@ -1128,8 +1276,9 @@ def install_hy41_sm80_runtime() -> None:
     if not is_ampere():
         return
 
-    # Hopper-only fused iHC boundary kernel -> fall back to vLLM's Triton iHC kernels.
+    # Hopper-only fused iHC boundary kernel (launch_pdl) -> fall back to vLLM's Triton iHC kernels.
     vllm_ops.ihc_boundary_supported = lambda *_: False
+    vllm_ops.hy_v4_ihc_boundary_supported = lambda *_: False
     attention.current_platform = _NewerCardProxy(attention.current_platform)
     attention.FlashSparseBackend = SinkAttentionBackend
     attention.FlashSWABackend = SinkAttentionBackend

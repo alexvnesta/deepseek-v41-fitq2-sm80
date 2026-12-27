@@ -115,7 +115,7 @@ DOCKER_CMD=(
   -p "127.0.0.1:$PORT:$PORT"
   --ipc private --shm-size=32g
   --ulimit memlock=-1:-1 --ulimit nofile=1048576:1048576
-  --gpus "device=$GPU0,$GPU1"
+  --gpus "\"device=$GPU0,$GPU1\""
   --device "/dev/nvidia$M0" --device "/dev/nvidia$M1"
   --device /dev/nvidiactl --device /dev/nvidia-uvm --device /dev/nvidia-uvm-tools
   -v "$MODEL_DIR:$MODEL_DIR:ro"
