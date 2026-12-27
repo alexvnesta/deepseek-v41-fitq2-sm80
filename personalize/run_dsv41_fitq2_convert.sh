@@ -62,6 +62,17 @@ HF_CACHE_DIR="${HF_HOME:-/data/hf_cache}"
 PERSONAL_CALIB="/home/alex/work/fitq/personal/personal_calib.jsonl"
 PERSONAL_EVAL="/home/alex/work/fitq/personal/personal_eval.jsonl"
 EXPERIMENT_LOCK="/home/alex/strata-deepseek-test-20261024/experiment.lock"
+# Computer-use preservation gate (docs/audits/COMPUTER_USE_PRESERVATION.md). fitq calibration is text-only
+# and routes calibration tokens with ffn.gate.bias only (never bias_vl), so vision/computer-use quality is
+# NOT covered by fitq verify/eval or by the --heal general guard. The new build must be served and pass
+# tests/eval_computer_use.py gate against this baseline before it replaces production.
+CU_BASELINE="/data/fitq2_real_test/computer_use_eval/baseline_modcall_v2.json"
+# Routed-expert width floor (fitq --role-widths experts=...). Text-only calibration starves experts that text
+# rarely routes to but image tokens (routed with ffn.gate.bias_vl) still use; a floor bounds that damage.
+# Budget-neutral: fitq re-balances within --bpw (dry-run: text_gpu_vram_gib 128.297 with and without).
+EXPERT_FLOOR="fq1p5"
+CU_EVAL_PY="${CU_EVAL_PY:-/home/alex/work/fitq_cu_audit/eval_computer_use.py}"
+CU_DATA_DIR="/data/fitq2_real_test/computer_use_eval/screenspot_v2_subset"
 WORK_DIR=""
 SCRATCH_DIR=""
 OUT_DIR=""
@@ -90,6 +101,12 @@ Usage: run_dsv41_fitq2_convert.sh [options]
   --max-ram SIZE           Host RAM ceiling (default: 112G)
   --gpus IDS               GPU IDs (default: 0,1)
   --no-heal                Skip integrated +0 B post-quantization healing (heal is ON by default)
+  --expert-floor CODE      Minimum routed-expert width via fitq --role-widths experts=CODE..fq6
+                           (default: fq1p5; budget-neutral, VRAM unchanged; 'none' disables).
+                           Computer-use preservation: see docs/audits/COMPUTER_USE_PRESERVATION.md
+  --cu-baseline FILE       Computer-use eval baseline JSON for the post-serve ship gate
+                           (default: /data/fitq2_real_test/computer_use_eval/baseline_modcall_v2.json;
+                           see docs/audits/COMPUTER_USE_PRESERVATION.md)
   --run-eval               Run single-pass dual-suite fitq eval after verified conversion
   --dry-run                CPU-only preflight check (zero GPU/lock/service impact)
   --confirm-live           Required safety latch to stop live serving and run GPU conversion
@@ -117,6 +134,8 @@ while [[ $# -gt 0 ]]; do
     --max-ram) MAX_RAM="${2:?--max-ram requires a size}"; shift 2 ;;
     --gpus) GPUS="${2:?--gpus requires IDs}"; shift 2 ;;
     --no-heal) DO_HEAL=0; shift ;;
+    --expert-floor) EXPERT_FLOOR="${2:?--expert-floor requires a code or none}"; shift 2 ;;
+    --cu-baseline) CU_BASELINE="${2:?--cu-baseline requires a file}"; shift 2 ;;
     --run-eval) RUN_EVAL=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --confirm-live) CONFIRM_LIVE=1; shift ;;
@@ -145,6 +164,22 @@ if [[ -n "$BUDGET_OVERRIDE" ]]; then
 fi
 if [[ -n "$DRAFTER_OVERRIDE" ]]; then
   DRAFTER_MODE="$DRAFTER_OVERRIDE"
+fi
+
+# Expand --expert-floor CODE into the allowed routed-expert ladder CODE..fq6 for fitq --role-widths.
+EXPERT_LADDER=(fq0p5 fq0p75 fq1 fq1p25 fq1p5 fq1p75 fq2 fq2p5 fq3 fq3p5 fq4 fq4p5 fq5 fq5p5 fq6)
+EXPERT_ROLE_WIDTHS=""
+if [[ "$EXPERT_FLOOR" != "none" ]]; then
+  _found=0; _ws=()
+  for _w in "${EXPERT_LADDER[@]}"; do
+    [[ "$_w" == "$EXPERT_FLOOR" ]] && _found=1
+    (( _found == 1 )) && _ws+=("$_w")
+  done
+  if (( _found == 0 )); then
+    echo "ERROR: --expert-floor must be one of ${EXPERT_LADDER[*]} or none (got '$EXPERT_FLOOR')" >&2
+    exit 2
+  fi
+  EXPERT_ROLE_WIDTHS="experts=$(IFS=,; echo "${_ws[*]}")"
 fi
 
 if [[ -z "$WORK_DIR" ]]; then
@@ -469,6 +504,9 @@ PLAN_CMD=(
   --gpus "$GPUS"
   --json
 )
+if [[ -n "$EXPERT_ROLE_WIDTHS" ]]; then
+  PLAN_CMD+=(--role-widths "$EXPERT_ROLE_WIDTHS")
+fi
 PLAN_TMP="$(mktemp)"
 "${PLAN_CMD[@]}" > "$PLAN_TMP"
 python3 - "$PLAN_TMP" "$VISION_MODE" "$DRAFTER_MODE" <<'PY' | tee -a "$RUN_LOG"
@@ -515,12 +553,25 @@ CONVERT_CMD=(
   --gpus "$GPUS"
   -y
 )
+if [[ -n "$EXPERT_ROLE_WIDTHS" ]]; then
+  CONVERT_CMD+=(--role-widths "$EXPERT_ROLE_WIDTHS")
+fi
 if (( DO_HEAL == 1 )); then
   CONVERT_CMD+=(--heal)
 fi
 
 echo "[cmd] convert: ${CONVERT_CMD[*]}" | tee -a "$RUN_LOG"
 echo "[cmd] verify : $FITQ_BIN verify $OUT_DIR --json" | tee -a "$RUN_LOG"
+if [[ -f "$CU_BASELINE" ]]; then
+  echo "[cu-gate] baseline present: $CU_BASELINE" | tee -a "$RUN_LOG"
+else
+  echo "WARNING [cu-gate]: computer-use baseline missing ($CU_BASELINE); capture it from production BEFORE" | tee -a "$RUN_LOG" >&2
+  echo "                   conversion: python3 $CU_EVAL_PY run --base-url http://127.0.0.1:8012/v1 --model deepseek-v4.1-flash --data-dir $CU_DATA_DIR --out $CU_BASELINE" | tee -a "$RUN_LOG" >&2
+fi
+if (( DO_HEAL == 1 )); then
+  echo "[cu-gate] NOTE: --heal trains s_row on personal TEXT only (guard = general text KL <= +0.5%); the" | tee -a "$RUN_LOG"
+  echo "          pre-heal rollback ($OUT_DIR/pre_personal_heal_rollback.safetensors) is the fallback if the CU gate fails." | tee -a "$RUN_LOG"
+fi
 if (( RUN_EVAL == 1 )); then
   echo "[cmd] eval   : $FITQ_BIN eval $MODEL_ID $OUT_DIR --suite default_eval=default --suite personal=$PERSONAL_EVAL --gpus $GPUS --max-ram $MAX_RAM --out-dir $OUT_DIR/evals" | tee -a "$RUN_LOG"
 fi
@@ -802,4 +853,15 @@ if (( RUN_EVAL == 1 )); then
   ) 2>&1 | tee -a "$RUN_LOG"
 fi
 
-echo "[live] COMPLETE! Verified checkpoint at: $OUT_DIR" | tee -a "$RUN_LOG"
+# 10. Computer-use ship gate is PENDING until the build is served and evaluated (no GPU work here).
+cat > "$OUT_DIR/CU_GATE_PENDING.txt" <<CUEOF
+Computer-use ship gate NOT yet run for this build. fitq verify/eval are text-only.
+1) Serve this checkpoint on a non-production port (same vLLM image/flags as deepseek-hosted).
+2) python3 $CU_EVAL_PY run --base-url http://127.0.0.1:<port>/v1 --model <served-name> \\
+     --data-dir $CU_DATA_DIR --out $OUT_DIR/evals/computer_use_candidate.json
+3) python3 $CU_EVAL_PY gate --baseline $CU_BASELINE --candidate $OUT_DIR/evals/computer_use_candidate.json
+Delete this file only after step 3 prints 'SHIP GATE: PASS'.
+CUEOF
+echo "[live] computer-use gate pending -> $OUT_DIR/CU_GATE_PENDING.txt" | tee -a "$RUN_LOG"
+
+echo "[live] COMPLETE! Verified checkpoint at: $OUT_DIR (CU gate pending)" | tee -a "$RUN_LOG"
