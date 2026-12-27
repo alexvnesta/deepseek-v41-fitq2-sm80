@@ -1020,11 +1020,16 @@ class Hy41OffloadFlashEmbeddingBridge:
         self.head_ranges[lid] = (h_start, h_end)
 
         # Preallocate fixed persistent staging buffer (never resized inside forward()).
+        # FlashEmbedding with cpu_offload=True allocates `parameter` on CPU, so always
+        # place the staging buffer on the active CUDA device when CUDA is available.
         if torch is not None and hasattr(parameter, "device"):
+            target_dev = parameter.device
+            if target_dev.type == "cpu" and torch.cuda.is_available():
+                target_dev = torch.device("cuda", torch.cuda.current_device())
             self.gpu_rows[lid] = torch.zeros(
                 (self.max_rows, local_heads, spec.dim),
                 dtype=torch.bfloat16,
-                device=parameter.device,
+                device=target_dev,
             )
         else:
             self.gpu_rows[lid] = np.zeros(
