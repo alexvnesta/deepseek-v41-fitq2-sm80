@@ -26,6 +26,7 @@ streaming) with:
 """
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import re
@@ -66,6 +67,86 @@ _HY41_ENGRAM_TABLE_RE = re.compile(
 
 # Conservative per-entry metadata overhead (OrderedDict node + int key/val)
 _LRU_ENTRY_OVERHEAD_BYTES = 128
+
+# ---------------------------------------------------------------------------
+# Optional native C11 pread() FastIO loader (_hy41_engram_fastio.so)
+# ---------------------------------------------------------------------------
+
+_FASTIO_DEFAULT_SO = Path(__file__).resolve().parent / "_hy41_engram_fastio.so"
+_FASTIO_LOCK = threading.Lock()
+_FASTIO_CACHE: dict[str, ctypes.CDLL | None] = {}
+
+
+def _bind_fastio_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
+    lib.hy41_fastio_abi_version.argtypes = []
+    lib.hy41_fastio_abi_version.restype = ctypes.c_int
+
+    lib.hy41_gather_bf16_rows.argtypes = [
+        ctypes.c_int,                     # fd
+        ctypes.c_int64,                   # data_offset
+        ctypes.c_int64,                   # num_rows
+        ctypes.c_int32,                   # dim
+        ctypes.POINTER(ctypes.c_int64),   # hashes
+        ctypes.c_int32,                   # n_hashes
+        ctypes.POINTER(ctypes.c_uint16),  # dst_u16
+        ctypes.c_int32,                   # num_threads
+    ]
+    lib.hy41_gather_bf16_rows.restype = ctypes.c_int
+
+    lib.hy41_gather_bf16_rows_range.argtypes = [
+        ctypes.c_int,                     # fd
+        ctypes.c_int64,                   # data_offset
+        ctypes.c_int64,                   # num_rows
+        ctypes.c_int64,                   # vocab_start
+        ctypes.c_int64,                   # vocab_end
+        ctypes.c_int32,                   # dim
+        ctypes.POINTER(ctypes.c_int64),   # hashes
+        ctypes.c_int32,                   # n_hashes
+        ctypes.POINTER(ctypes.c_uint16),  # dst_u16
+        ctypes.c_int32,                   # num_threads
+        ctypes.POINTER(ctypes.c_int64),   # out_rows_read
+    ]
+    lib.hy41_gather_bf16_rows_range.restype = ctypes.c_int
+    return lib
+
+
+def load_hy41_engram_fastio(so_path: str | Path | None = None) -> ctypes.CDLL | None:
+    """Load ``_hy41_engram_fastio.so`` via ctypes, returning None if unavailable."""
+    if so_path is None:
+        env_so = os.environ.get("HY41_ENGRAM_FASTIO_SO", "").strip()
+        target = Path(env_so) if env_so else _FASTIO_DEFAULT_SO
+    else:
+        target = Path(so_path)
+    key = str(target)
+    with _FASTIO_LOCK:
+        if key in _FASTIO_CACHE:
+            return _FASTIO_CACHE[key]
+        if not target.is_file():
+            _FASTIO_CACHE[key] = None
+            return None
+        try:
+            lib = _bind_fastio_lib(ctypes.CDLL(key))
+        except OSError:
+            _FASTIO_CACHE[key] = None
+            return None
+        _FASTIO_CACHE[key] = lib
+        return lib
+
+
+def is_fastio_available(so_path: str | Path | None = None) -> bool:
+    """Return True if the compiled ``_hy41_engram_fastio.so`` library can be loaded."""
+    return load_hy41_engram_fastio(so_path) is not None
+
+
+def resolve_fastio_enabled(fastio: bool | None = None) -> bool:
+    """Resolve effective FastIO mode (default ON when ``.so`` exists, ``HY41_ENGRAM_FASTIO=1/0``)."""
+    if fastio is False:
+        return False
+    if fastio is None:
+        env = os.environ.get("HY41_ENGRAM_FASTIO", "1").strip().lower()
+        if env in ("0", "false", "no", "off"):
+            return False
+    return is_fastio_available()
 
 
 # ---------------------------------------------------------------------------
@@ -450,6 +531,96 @@ class PinnedStagingBuffer:
         return self._torch_tensor[:num_tokens, :cols, :]
 
 
+class DoubleBufferedStaging:
+    """Double-buffered pinned host staging (slot 0 / 1) with per-slot CUDA H2D events.
+
+    Alternating between two pinned staging buffers per layer prevents a background
+    CPU gather for step N+1 from overwriting pinned host memory while step N's
+    non-blocking H2D ``copy_(..., non_blocking=True)`` is still reading it.
+    """
+
+    def __init__(
+        self,
+        max_tokens: int,
+        n_hash_cols: int,
+        dim: int,
+        *,
+        pin_memory: bool = False,
+    ) -> None:
+        self.buffers: tuple[PinnedStagingBuffer, PinnedStagingBuffer] = (
+            PinnedStagingBuffer(max_tokens, n_hash_cols, dim, pin_memory=pin_memory),
+            PinnedStagingBuffer(max_tokens, n_hash_cols, dim, pin_memory=pin_memory),
+        )
+        self.max_tokens = int(max_tokens)
+        self.n_hash_cols = int(n_hash_cols)
+        self.dim = int(dim)
+        self.pinned = bool(self.buffers[0].pinned and self.buffers[1].pinned)
+        self.events: list[Any] = [None, None]
+        self.active_slot: int = 0
+        self._next_slot: int = 0
+        self._lock = threading.Lock()
+
+    @property
+    def nbytes(self) -> int:
+        return self.buffers[0].nbytes + self.buffers[1].nbytes
+
+    @property
+    def _torch_tensor(self) -> Any:
+        return self.buffers[self.active_slot]._torch_tensor
+
+    def acquire_slot(self) -> tuple[int, PinnedStagingBuffer]:
+        """Claim the next alternating slot (0 / 1) and wait on its H2D event before overwrite."""
+        with self._lock:
+            slot = self._next_slot
+            self._next_slot = 1 - slot
+            self.active_slot = slot
+            ev = self.events[slot]
+        if ev is not None:
+            ev.synchronize()
+        return slot, self.buffers[slot]
+
+    def wait_slot(self, slot: int) -> None:
+        """Wait until any recorded H2D copy reading from ``slot`` has finished."""
+        with self._lock:
+            ev = self.events[int(slot)]
+        if ev is not None:
+            ev.synchronize()
+
+    def record_h2d(self, slot: int, stream: Any = None) -> None:
+        """Record a CUDA event on ``slot`` right after issuing non-blocking H2D copy."""
+        idx = int(slot)
+        with self._lock:
+            ev = self.events[idx]
+            if ev is None and _torch is not None and _torch.cuda.is_available():
+                ev = _torch.cuda.Event()
+                self.events[idx] = ev
+        if ev is not None:
+            if stream is not None:
+                ev.record(stream)
+            else:
+                ev.record()
+
+    def slice_u16(
+        self,
+        num_tokens: int,
+        n_cols: int | None = None,
+        *,
+        slot: int | None = None,
+    ) -> np.ndarray:
+        idx = self.active_slot if slot is None else int(slot)
+        return self.buffers[idx].slice_u16(num_tokens, n_cols)
+
+    def slice_torch(
+        self,
+        num_tokens: int,
+        n_cols: int | None = None,
+        *,
+        slot: int | None = None,
+    ) -> Any:
+        idx = self.active_slot if slot is None else int(slot)
+        return self.buffers[idx].slice_torch(num_tokens, n_cols)
+
+
 # ---------------------------------------------------------------------------
 # Per-layer streaming reader + LRU + async prefetch
 # ---------------------------------------------------------------------------
@@ -463,13 +634,20 @@ class PrefetchHandle:
     n_cols: int
     future: Future[np.ndarray]
     staging: PinnedStagingBuffer | None = None
+    staging_slot: int = 0
+    double_buffer: DoubleBufferedStaging | None = None
+
+    def record_h2d(self, stream: Any = None) -> None:
+        """Record H2D completion event on this handle's double-buffer slot."""
+        if self.double_buffer is not None:
+            self.double_buffer.record_h2d(self.staging_slot, stream=stream)
 
 
 class Hy41EngramTableStream:
-    """On-demand ``os.pread`` + bounded LRU cache stream for one Hy4.1 Engram table.
+    """On-demand ``pread`` FastIO or bounded LRU cache stream for one Hy4.1 Engram table.
 
-    Supports ``exact`` BF16 (bit-exact zero-conversion path), ``exact`` F16/F32/FP8,
-    ``int8row``, and ``packedrow`` tables via ``Fitq2TableReader``.
+    Supports ``exact`` BF16 (zero-GIL C11 ``pread`` FastIO or bit-exact Python LRU),
+    ``exact`` F16/F32/FP8, ``int8row``, and ``packedrow`` tables via ``Fitq2TableReader``.
     """
 
     def __init__(
@@ -481,6 +659,8 @@ class Hy41EngramTableStream:
         account_cache_overhead: bool = True,
         vocab_start: int = 0,
         vocab_end: int | None = None,
+        fastio: bool | None = None,
+        fastio_threads: int | None = None,
     ) -> None:
         self.spec = spec
         self.reader = reader
@@ -494,16 +674,75 @@ class Hy41EngramTableStream:
                 f"Invalid vocab slice [{self.vocab_start}, {self.vocab_end}) "
                 f"for num_rows={self.num_rows}"
             )
-        self.cache = BoundedRowLRUCache(
-            self.dim,
-            cache_bytes,
-            account_overhead=account_cache_overhead,
-        )
         self._is_exact_bf16 = (
             reader.kind == "exact"
             and getattr(reader, "_exact_dtype", None) == "BF16"
             and getattr(reader, "_scale_off", None) is None
         )
+        self._fastio_lib = load_hy41_engram_fastio() if resolve_fastio_enabled(fastio) else None
+        self._fastio_enabled = bool(self._fastio_lib is not None and self._is_exact_bf16)
+        if fastio_threads is None:
+            raw_t = os.environ.get("HY41_ENGRAM_FASTIO_THREADS", "8").strip()
+            fastio_threads = int(raw_t) if raw_t else 8
+        self._fastio_threads = max(1, int(fastio_threads))
+        self._fastio_lock = threading.Lock()
+        self._fastio_disk_rows_read = 0
+
+        # When native C FastIO is active, rely on the OS NVMe page cache instead of
+        # allocating a multi-GiB Python LRU slab.
+        effective_cache_bytes = 0 if self._fastio_enabled else cache_bytes
+        self.cache = BoundedRowLRUCache(
+            self.dim,
+            effective_cache_bytes,
+            account_overhead=account_cache_overhead,
+        )
+
+    @property
+    def fastio_enabled(self) -> bool:
+        return self._fastio_enabled
+
+    def _lookup_fastio_bf16_u16(
+        self,
+        flat: np.ndarray,
+        orig_shape: tuple[int, ...],
+        out: np.ndarray,
+        v0: int,
+        v1: int,
+    ) -> np.ndarray:
+        assert self._fastio_lib is not None
+        total = int(flat.shape[0])
+        flat_c = np.ascontiguousarray(flat, dtype=np.int64)
+        fd = int(self.reader._ensure_fd())
+        data_off = int(self.reader._data_off)
+
+        if out.flags.c_contiguous:
+            target = out
+        else:
+            target = np.empty((total, self.dim), dtype="<u2")
+
+        rows_read_c = ctypes.c_int64(0)
+        rc = int(
+            self._fastio_lib.hy41_gather_bf16_rows_range(
+                fd,
+                data_off,
+                int(self.num_rows),
+                int(v0),
+                int(v1),
+                int(self.dim),
+                flat_c.ctypes.data_as(ctypes.POINTER(ctypes.c_int64)),
+                total,
+                target.ctypes.data_as(ctypes.POINTER(ctypes.c_uint16)),
+                self._fastio_threads,
+                ctypes.byref(rows_read_c),
+            )
+        )
+        if rc != 0:
+            raise OSError(rc, os.strerror(rc), str(self.reader.shard_path))
+        with self._fastio_lock:
+            self._fastio_disk_rows_read += int(rows_read_c.value)
+        if target is not out:
+            out[...] = target.reshape((*orig_shape, self.dim))
+        return out
 
     def _read_misses_bf16_u16(self, miss_ids: np.ndarray) -> np.ndarray:
         """Read ``miss_ids`` (valid 1D int64 global IDs) from disk -> ``[K, dim]`` uint16."""
@@ -552,12 +791,19 @@ class Hy41EngramTableStream:
 
         v0 = self.vocab_start if vocab_start is None else int(vocab_start)
         v1 = self.vocab_end if vocab_end is None else int(vocab_end)
-        flat_out = out.reshape(total, self.dim)
+
+        if self._fastio_enabled:
+            return self._lookup_fastio_bf16_u16(flat, orig_shape, out, v0, v1)
+
+        out_is_contig = out.flags.c_contiguous
+        flat_out = out.reshape(total, self.dim) if out_is_contig else np.empty((total, self.dim), dtype="<u2")
 
         valid_mask = (flat >= v0) & (flat < v1)
         if not np.all(valid_mask):
             flat_out[~valid_mask] = 0
         if not np.any(valid_mask):
+            if not out_is_contig:
+                out[...] = flat_out.reshape((*orig_shape, self.dim))
             return out
 
         valid_pos = np.nonzero(valid_mask)[0]
@@ -575,6 +821,8 @@ class Hy41EngramTableStream:
             self.cache.insert_batch(miss_ids, fetched)
 
         flat_out[valid_pos] = uniq_rows[inv]
+        if not out_is_contig:
+            out[...] = flat_out.reshape((*orig_shape, self.dim))
         return out
 
     def lookup_f32(
@@ -590,6 +838,19 @@ class Hy41EngramTableStream:
         )
 
     def stats(self) -> CacheStats:
+        if self._fastio_enabled:
+            with self._fastio_lock:
+                disk_read = self._fastio_disk_rows_read
+            return CacheStats(
+                capacity_rows=0,
+                resident_rows=0,
+                slab_bytes=0,
+                budget_bytes=0,
+                hits=0,
+                misses=0,
+                evictions=0,
+                disk_rows_read=disk_read,
+            )
         return self.cache.stats()
 
     def close(self) -> None:
@@ -650,6 +911,8 @@ class Hy41EngramOffloadManager:
         pin_memory: bool = False,
         allow_partial: bool = False,
         verify_hashes: str = "open",
+        fastio: bool | None = None,
+        fastio_threads: int | None = None,
     ) -> None:
         if total_cache_mib < 0:
             raise ValueError(f"total_cache_mib must be >= 0, got {total_cache_mib}")
@@ -679,7 +942,7 @@ class Hy41EngramOffloadManager:
         self.total_cache_budget_bytes = per_table_bytes * len(specs)
 
         self.streams: dict[int, Hy41EngramTableStream] = {}
-        self.staging_buffers: dict[int, PinnedStagingBuffer] = {}
+        self.staging_buffers: dict[int, DoubleBufferedStaging] = {}
         vr = vocab_ranges or {}
         for spec in specs:
             reader = self.ckpt.open_table(spec.tensor_name)
@@ -691,9 +954,11 @@ class Hy41EngramOffloadManager:
                 account_cache_overhead=account_cache_overhead,
                 vocab_start=v0,
                 vocab_end=v1,
+                fastio=fastio,
+                fastio_threads=fastio_threads,
             )
             if max_staged_tokens > 0:
-                self.staging_buffers[spec.layer_idx] = PinnedStagingBuffer(
+                self.staging_buffers[spec.layer_idx] = DoubleBufferedStaging(
                     max_staged_tokens,
                     n_hash_cols,
                     spec.dim,
@@ -705,7 +970,23 @@ class Hy41EngramOffloadManager:
             thread_name_prefix="hy41-engram-io",
         )
         self._inflight: dict[int, PrefetchHandle] = {}
+        self._inflight_slots: dict[tuple[int, int], PrefetchHandle] = {}
         self._closed = False
+
+    @property
+    def fastio_enabled(self) -> bool:
+        return bool(self.streams) and all(s.fastio_enabled for s in self.streams.values())
+
+    def record_h2d(
+        self,
+        layer_idx: int,
+        slot: int | None = None,
+        stream: Any = None,
+    ) -> None:
+        """Record an H2D completion event on ``layer_idx``'s double-buffered staging slot."""
+        staging = self.staging_buffers.get(int(layer_idx))
+        if staging is not None:
+            staging.record_h2d(staging.active_slot if slot is None else int(slot), stream=stream)
 
     def lookup_sync(
         self,
@@ -715,11 +996,17 @@ class Hy41EngramOffloadManager:
         use_staging: bool = False,
     ) -> np.ndarray:
         """Synchronously gather BF16 ``uint16`` rows for ``layer_idx``."""
-        stream = self.streams[int(layer_idx)]
+        lid = int(layer_idx)
+        stream = self.streams[lid]
         arr = np.asarray(hashes, dtype=np.int64)
         out_buf = None
-        if use_staging and layer_idx in self.staging_buffers and arr.ndim == 2:
-            out_buf = self.staging_buffers[layer_idx].slice_u16(arr.shape[0], arr.shape[1])
+        staging = self.staging_buffers.get(lid) if use_staging else None
+        if staging is not None and arr.ndim == 2 and arr.shape[0] <= staging.max_tokens:
+            slot, buf = staging.acquire_slot()
+            prev_slot = self._inflight_slots.get((lid, slot))
+            if prev_slot is not None and not prev_slot.future.done():
+                prev_slot.future.result()
+            out_buf = buf.slice_u16(arr.shape[0], arr.shape[1])
         return stream.lookup_bf16_u16(arr, out_u16=out_buf)
 
     def prefetch_async(
@@ -732,7 +1019,8 @@ class Hy41EngramOffloadManager:
         """Submit background I/O gather for ``layer_idx`` (overlaps decoder compute).
 
         Copies ``hashes`` into a private CPU NumPy array so the caller may safely
-        mutate or reuse its input buffer immediately.
+        mutate or reuse its input buffer immediately. Alternates between double-buffered
+        pinned staging slots (0 / 1) and waits on each slot's H2D CUDA event before reuse.
         """
         if self._closed:
             raise RuntimeError("Hy41EngramOffloadManager is closed")
@@ -747,16 +1035,19 @@ class Hy41EngramOffloadManager:
             raise ValueError(f"Expected 1D or 2D hashes, got shape {hashes_copy.shape}")
 
         staging = self.staging_buffers.get(lid) if use_staging else None
-        out_buf = (
-            staging.slice_u16(num_tokens, n_cols)
-            if (staging is not None and hashes_copy.ndim == 2 and num_tokens <= staging.max_tokens)
-            else None
-        )
-
-        # Ensure any previous prefetch into the same staging buffer finished first.
-        prev = self._inflight.get(lid)
-        if prev is not None and not prev.future.done():
-            prev.future.result()
+        slot = 0
+        slot_buf: PinnedStagingBuffer | None = None
+        out_buf = None
+        if staging is not None and hashes_copy.ndim == 2 and num_tokens <= staging.max_tokens:
+            slot, slot_buf = staging.acquire_slot()
+            prev_slot = self._inflight_slots.get((lid, slot))
+            if prev_slot is not None and not prev_slot.future.done():
+                prev_slot.future.result()
+            out_buf = slot_buf.slice_u16(num_tokens, n_cols)
+        else:
+            prev = self._inflight.get(lid)
+            if prev is not None and not prev.future.done():
+                prev.future.result()
 
         fut = self._executor.submit(stream.lookup_bf16_u16, hashes_copy, out_u16=out_buf)
         handle = PrefetchHandle(
@@ -764,9 +1055,13 @@ class Hy41EngramOffloadManager:
             num_tokens=num_tokens,
             n_cols=n_cols,
             future=fut,
-            staging=staging if out_buf is not None else None,
+            staging=slot_buf if out_buf is not None else None,
+            staging_slot=slot,
+            double_buffer=staging if out_buf is not None else None,
         )
         self._inflight[lid] = handle
+        if out_buf is not None:
+            self._inflight_slots[(lid, slot)] = handle
         return handle
 
     def prefetch_all_layers(
@@ -802,6 +1097,8 @@ class Hy41EngramOffloadManager:
         result = handle.future.result()
         if self._inflight.get(handle.layer_idx) is handle:
             del self._inflight[handle.layer_idx]
+        if self._inflight_slots.get((handle.layer_idx, handle.staging_slot)) is handle:
+            del self._inflight_slots[(handle.layer_idx, handle.staging_slot)]
         return result
 
     def total_cache_slab_bytes(self) -> int:
@@ -819,7 +1116,13 @@ class Hy41EngramOffloadManager:
                 h.future.result()
             except Exception:
                 pass
+        for h in list(self._inflight_slots.values()):
+            try:
+                h.future.result()
+            except Exception:
+                pass
         self._inflight.clear()
+        self._inflight_slots.clear()
         self._executor.shutdown(wait=True)
         for s in self.streams.values():
             s.close()

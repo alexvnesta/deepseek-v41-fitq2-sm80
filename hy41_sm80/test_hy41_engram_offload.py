@@ -342,12 +342,13 @@ def test_lru_hit_miss_eviction_and_bounded_memory(tmp_path: Path) -> None:
         reader = ckpt.open_table(
             "model.layers.1.engram_layer.multi_head_embedding.embedding.weight"
         )
-        # Attach through manager with small bounded cache (budget ~ 32 rows)
+        # Attach through manager with small bounded cache (budget ~ 32 rows, Python LRU path)
         with Hy41EngramOffloadManager(
             ckpt,
             total_cache_mib=(32 * (row_bytes + 128)) / (1024**2),
             local_layers=(1,),
             account_cache_overhead=True,
+            fastio=False,
         ) as mgr:
             st0 = mgr.stats()[1]
             assert st0.capacity_rows == 32

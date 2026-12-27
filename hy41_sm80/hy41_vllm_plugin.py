@@ -1019,7 +1019,9 @@ class Hy41OffloadFlashEmbeddingBridge:
             rows_u16 = self.manager.wait(handle)
             if handle.staging is not None and handle.staging._torch_tensor is not None:
                 cpu_bf16 = handle.staging.slice_torch(handle.num_tokens, handle.n_cols)
-                return cpu_bf16.to(device=device, non_blocking=True)
+                gpu_bf16 = cpu_bf16.to(device=device, non_blocking=True)
+                handle.record_h2d()
+                return gpu_bf16
             return torch.from_numpy(rows_u16).view(torch.bfloat16).to(device=device, non_blocking=True)
 
         hashes_np = (
@@ -1036,7 +1038,9 @@ class Hy41OffloadFlashEmbeddingBridge:
             and hashes_np.shape[0] <= staging.max_tokens
         ):
             cpu_bf16 = staging.slice_torch(hashes_np.shape[0], hashes_np.shape[1])
-            return cpu_bf16.to(device=device, non_blocking=True)
+            gpu_bf16 = cpu_bf16.to(device=device, non_blocking=True)
+            staging.record_h2d(staging.active_slot)
+            return gpu_bf16
         return torch.from_numpy(rows_u16).view(torch.bfloat16).to(device=device, non_blocking=True)
 
     def close(self) -> None:

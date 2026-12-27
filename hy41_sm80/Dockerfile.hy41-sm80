@@ -35,6 +35,13 @@ RUN bash -c 'set -euxo pipefail; \
     test -f /opt/hy41_sm80/_hy41_sm80_C.so; \
     rm -rf /opt/hy41_sm80/build'
 
+# 2b. Compile pure POSIX C11 Engram FastIO pread gather library (zero PyTorch/CUDA deps).
+RUN set -eux; \
+    gcc -O3 -shared -fPIC -pthread \
+        -o /opt/hy41_sm80/hy41_sm80/_hy41_engram_fastio.so \
+        /opt/hy41_sm80/hy41_sm80/csrc/hy41_engram_fastio.c; \
+    test -f /opt/hy41_sm80/hy41_sm80/_hy41_engram_fastio.so
+
 # 3. Register vLLM general plugin entry point so every API/worker process loads hy41_sm80 automatically,
 #    and byte-compile bundled Python modules + patched vLLM package.
 RUN set -eux; \
