@@ -46,6 +46,7 @@ PATCH_FILES: tuple[tuple[str, str], ...] = (
     ("#73388", "pr73388_null_block_guard.patch"),
     ("#74126", "pr74126_unpooled_streams.patch"),
     ("#74588", "pr74588_nan_draft_logits.patch"),
+    ("hy41-pp-split", "hy41_pp_decode_split.patch"),
 )
 
 
