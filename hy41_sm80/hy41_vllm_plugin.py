@@ -2130,14 +2130,17 @@ def install_hy41_residual_steering(
     mask_gpu = None
     for idx, layer in enumerate(layers):
         lid = int(getattr(layer, "layer_idx", idx))
-        if lid not in bases_by_layer:
+        if lid not in bases_by_layer or hasattr(layer, "_hy41_steer_basis"):
             continue
         try:
             first_p = next(layer.parameters())
         except StopIteration:
             continue
         dev = first_p.device
-        dtype = first_p.dtype if first_p.is_floating_point() else torch.bfloat16
+        # FITQ2 layers may expose FP32 scales/norms as first_p while activations are BF16
+        dtype = torch.bfloat16 if first_p.dtype in (torch.bfloat16, torch.float32) else first_p.dtype
+        if not dtype.is_floating_point:
+            dtype = torch.bfloat16
         if mask_gpu is None:
             if per_req:
                 mask_gpu = torch.zeros((max_tok,), device=dev, dtype=dtype)
@@ -2161,7 +2164,12 @@ def install_hy41_residual_steering(
             def _apply_tensor(x: Any, basis: Any, basis_t: Any, mask: Any):
                 if not isinstance(x, torch.Tensor) or x.shape[-1] != basis.shape[0]:
                     return x
+                if basis.dtype != x.dtype:
+                    basis = basis.to(x.dtype)
+                    basis_t = basis_t.to(x.dtype)
                 a = mask[: x.shape[0]]
+                if a.dtype != x.dtype:
+                    a = a.to(x.dtype)
                 if x.ndim == 3:
                     a = a.view(-1, 1, 1)
                 else:
