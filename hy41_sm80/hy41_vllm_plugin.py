@@ -1197,6 +1197,9 @@ class Hy41OffloadFlashEmbeddingBridge:
         layer_idx: int,
         hashes_slice: Any,
         rows_view: Any,
+        *,
+        vocab_start: int = 0,
+        vocab_end: int | None = None,
     ) -> int:
         """Spot-check staged rows against direct lookup (for ``HY41_ENGRAM_VERIFY=1``)."""
         lid = int(layer_idx)
@@ -1204,19 +1207,32 @@ class Hy41OffloadFlashEmbeddingBridge:
             h_np = hashes_slice.detach().to("cpu", non_blocking=False).numpy().astype(np.int64, copy=False)
         else:
             h_np = np.asarray(hashes_slice, dtype=np.int64)
+        valid_mask = h_np >= int(vocab_start)
+        if vocab_end is not None:
+            valid_mask = valid_mask & (h_np < int(vocab_end))
+        n_valid = int(np.count_nonzero(valid_mask))
+        if n_valid == 0:
+            # Dummy/profile_run step where prepare_hashes filled -1 (lookup_norm ignores rows_view).
+            return 0
         ref_u16 = self.manager.lookup_sync(lid, h_np, use_staging=False)
         if torch is not None and isinstance(rows_view, torch.Tensor):
             got_u16 = rows_view.detach().to("cpu", non_blocking=False).view(torch.uint16).numpy()
         else:
             got_u16 = np.asarray(rows_view, dtype="<u2")
         self._verify_steps_checked += 1
-        mismatch_mask = np.any(got_u16 != ref_u16, axis=-1)
+        mismatch_mask = valid_mask & np.any(got_u16 != ref_u16, axis=-1)
         mismatches = int(np.count_nonzero(mismatch_mask))
         if mismatches > 0:
             self._verify_mismatches += mismatches
             raise RuntimeError(
                 f"HY41_ENGRAM_VERIFY mismatch on layer {lid}: "
-                f"{mismatches} mismatched (token, head) rows out of {mismatch_mask.size}"
+                f"{mismatches} mismatched (token, head) rows out of {n_valid} valid"
+            )
+        if self._verify_steps_checked <= 4 or (self._verify_steps_checked % 50 == 0):
+            print(
+                f"[hy41_sm80] HY41_ENGRAM_VERIFY PASS pp_rank={self.pp_rank} "
+                f"layer={lid} steps_checked={self._verify_steps_checked} valid_rows={n_valid} mismatches=0",
+                flush=True,
             )
         return 0
 
@@ -1560,7 +1576,13 @@ def install_hy41_sm80_runtime() -> None:
             if _preload_on:
                 # 100% GPU-only, FULL-CUDA-graph capturable: rows were staged before replay.
                 if bridge._verify_enabled and not torch.cuda.is_current_stream_capturing():
-                    bridge.verify_staged_layer(lid, h_slice, rows_view)
+                    bridge.verify_staged_layer(
+                        lid,
+                        h_slice,
+                        rows_view,
+                        vocab_start=int(local.vocab_start),
+                        vocab_end=int(local.vocab_end),
+                    )
             else:
                 _offload_fetch_into_persistent_buf(self, h_slice, rows_view)
             valid = (h_slice >= local.vocab_start) & (h_slice < local.vocab_end)
