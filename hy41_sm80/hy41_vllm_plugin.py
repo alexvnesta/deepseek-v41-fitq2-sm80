@@ -1944,18 +1944,21 @@ def install_hy41_residual_steering(
         dev = first_p.device
         dtype = first_p.dtype if first_p.is_floating_point() else torch.bfloat16
         unit_vec = vecs_by_layer[lid].to(device=dev, dtype=dtype).contiguous()
+        alpha_buf = torch.tensor([alpha], device=dev, dtype=dtype)
         layer.register_buffer("_hy41_steer_vec", unit_vec, persistent=False)
+        layer.register_buffer("_hy41_steer_alpha", alpha_buf, persistent=False)
 
-        def _make_hook(a: float, m: str):
+        def _make_hook(m: str):
             def _hook(mod, _inp, out):
                 v = mod._hy41_steer_vec
+                a = mod._hy41_steer_alpha
                 if isinstance(out, tuple):
                     h = out[0]
                     if not isinstance(h, torch.Tensor) or h.shape[-1] != v.shape[0]:
                         return out
                     if m == "abliterate":
                         proj = torch.matmul(h, v)
-                        h_new = h - (a * proj).unsqueeze(-1) * v
+                        h_new = h - (proj * a).unsqueeze(-1) * v
                     else:
                         h_new = h + a * v
                     return (h_new, *out[1:])
@@ -1963,11 +1966,11 @@ def install_hy41_residual_steering(
                     return out
                 if m == "abliterate":
                     proj = torch.matmul(out, v)
-                    return out - (a * proj).unsqueeze(-1) * v
+                    return out - (proj * a).unsqueeze(-1) * v
                 return out + a * v
             return _hook
 
-        layer.register_forward_hook(_make_hook(alpha, steer_mode))
+        layer.register_forward_hook(_make_hook(steer_mode))
         hooked.append(lid)
 
     if hooked:
