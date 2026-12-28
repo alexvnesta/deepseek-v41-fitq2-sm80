@@ -1853,6 +1853,133 @@ def _make_model_state_cls():
     return Hy41EngramPreloadModelState
 
 
+def _parse_layer_filter(spec: str) -> set[int] | None:
+    """Parse optional layer filter like '12-30' or '14,16,20-24'."""
+    s = (spec or "").strip()
+    if not s:
+        return None
+    out: set[int] = set()
+    for part in s.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            lo_s, hi_s = part.split("-", 1)
+            lo, hi = int(lo_s.strip()), int(hi_s.strip())
+            out.update(range(min(lo, hi), max(lo, hi) + 1))
+        else:
+            out.add(int(part))
+    return out
+
+
+def install_hy41_residual_steering(
+    model: Any,
+    *,
+    vectors_path: str | None = None,
+    strength: float | None = None,
+    mode: str | None = None,
+    layers_spec: str | None = None,
+) -> list[int]:
+    """Install CUDA-graph-safe weightless residual steering / orthogonal projection hooks.
+
+    Controlled via env vars when arguments are omitted:
+      - ``HY41_STEER_VECTORS``: path to ``.pt`` dict mapping ``layer_idx -> Tensor[hidden_size]``
+      - ``HY41_STEER_STRENGTH``: float scalar ``alpha`` (default ``0.0`` = disabled)
+      - ``HY41_STEER_MODE``: ``abliterate`` (rank-1 orthogonal projection ``h - alpha*(h·v)*v``)
+        or ``add`` (``h + alpha*v``); default ``abliterate``
+      - ``HY41_STEER_LAYERS``: optional subset filter, e.g. ``12-30`` or ``14,16,18``
+
+    Handles both 2D ``[T, D]`` and Hy4.1 iHC multi-stream ``[T, S, D]`` residual tensors
+    with pure GPU tensor ops (zero CPU sync, 100% FULL_AND_PIECEWISE CUDA-graph capturable).
+    Returns sorted list of hooked local layer indices.
+    """
+    if torch is None:
+        return []
+    vpath = (vectors_path if vectors_path is not None else os.environ.get("HY41_STEER_VECTORS", "")).strip()
+    alpha = float(strength if strength is not None else os.environ.get("HY41_STEER_STRENGTH", "0.0"))
+    if not vpath or alpha == 0.0:
+        return []
+    steer_mode = (mode if mode is not None else os.environ.get("HY41_STEER_MODE", "abliterate")).strip().lower()
+    if steer_mode not in ("abliterate", "add"):
+        raise ValueError(f"HY41_STEER_MODE must be 'abliterate' or 'add', got {steer_mode!r}")
+    layer_filter = _parse_layer_filter(
+        layers_spec if layers_spec is not None else os.environ.get("HY41_STEER_LAYERS", "")
+    )
+
+    raw = torch.load(vpath, map_location="cpu", weights_only=True)
+    if not isinstance(raw, dict):
+        raise ValueError(f"Steering vectors file {vpath!r} must be a dict[layer_idx, Tensor]")
+    vecs_by_layer: dict[int, Any] = {}
+    for k, v in raw.items():
+        if not isinstance(v, torch.Tensor):
+            continue
+        lid = int(k)
+        if layer_filter is not None and lid not in layer_filter:
+            continue
+        vf = v.detach().to(dtype=torch.float32).reshape(-1)
+        norm = float(vf.norm().item())
+        if norm <= 1e-8:
+            continue
+        vecs_by_layer[lid] = vf / norm
+
+    if not vecs_by_layer:
+        return []
+
+    inner = getattr(model, "language_model", model)
+    backbone = getattr(inner, "model", inner)
+    layers = getattr(backbone, "layers", None)
+    if layers is None:
+        return []
+
+    hooked: list[int] = []
+    for idx, layer in enumerate(layers):
+        lid = int(getattr(layer, "layer_idx", idx))
+        if lid not in vecs_by_layer:
+            continue
+        # Skip PP placeholder layers (PPMissingLayer has no parameters on this rank).
+        try:
+            first_p = next(layer.parameters())
+        except StopIteration:
+            continue
+        dev = first_p.device
+        dtype = first_p.dtype if first_p.is_floating_point() else torch.bfloat16
+        unit_vec = vecs_by_layer[lid].to(device=dev, dtype=dtype).contiguous()
+        layer.register_buffer("_hy41_steer_vec", unit_vec, persistent=False)
+
+        def _make_hook(a: float, m: str):
+            def _hook(mod, _inp, out):
+                v = mod._hy41_steer_vec
+                if isinstance(out, tuple):
+                    h = out[0]
+                    if not isinstance(h, torch.Tensor) or h.shape[-1] != v.shape[0]:
+                        return out
+                    if m == "abliterate":
+                        proj = torch.matmul(h, v)
+                        h_new = h - (a * proj).unsqueeze(-1) * v
+                    else:
+                        h_new = h + a * v
+                    return (h_new, *out[1:])
+                if not isinstance(out, torch.Tensor) or out.shape[-1] != v.shape[0]:
+                    return out
+                if m == "abliterate":
+                    proj = torch.matmul(out, v)
+                    return out - (a * proj).unsqueeze(-1) * v
+                return out + a * v
+            return _hook
+
+        layer.register_forward_hook(_make_hook(alpha, steer_mode))
+        hooked.append(lid)
+
+    if hooked:
+        print(
+            f"[hy41_sm80] Weightless residual steering active: mode={steer_mode} "
+            f"strength={alpha:g} layers={hooked[0]}..{hooked[-1]} ({len(hooked)} local layers) "
+            f"from {vpath}",
+            flush=True,
+        )
+    return sorted(hooked)
+
+
 def _make_model_wrappers():
     from vllm.models.deepseek_v41.nvidia.specialized_decode.ampere import is_ampere
     from vllm.models.hy_v4_flash.common.vl_model import HYV4FlashVLForConditionalGeneration
@@ -1872,6 +1999,7 @@ def _make_model_wrappers():
             disable_latent_up_proj_commutative_reduce(self)
             if is_ampere():
                 no_dense_workspace(self)
+            install_hy41_residual_steering(self)
 
     class Fitq2HYV4FlashVLForConditionalGeneration(HYV4FlashVLForConditionalGeneration):
         @staticmethod
@@ -1885,6 +2013,7 @@ def _make_model_wrappers():
             disable_latent_up_proj_commutative_reduce(self)
             if is_ampere():
                 no_dense_workspace(self)
+            install_hy41_residual_steering(self)
 
     return Fitq2HYV4FlashForCausalLM, Fitq2HYV4FlashVLForConditionalGeneration
 
