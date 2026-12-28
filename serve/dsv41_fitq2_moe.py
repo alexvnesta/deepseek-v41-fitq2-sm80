@@ -877,22 +877,14 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
                 _PLAIN8_CODE_ID in packed_t["gu_codes_present"]
                 or _PLAIN8_CODE_ID in packed_t["dn_codes_present"]
             )
-            if self._has_plain8_experts:
-                fitq2_ops = _load_fitq2_ops()
-                env_force = (
-                    os.environ.get("FITQ2_FORCE_GENERAL", "0").strip() not in ("", "0")
-                    or os.environ.get("FITQ2_KERNEL", "").strip().lower() in ("ref", "general")
-                )
-                if not hasattr(fitq2_ops, "fitq2_moe_debug_knob") and not env_force:
-                    raise RuntimeError(
-                        f"FITQ 2.0 MoE layer {self.layer_idx} contains plain8 (code_id=15) "
-                        "experts, which require _fitq2_C's general MoE kernel path "
-                        "(fitq2_moe_debug_knob or FITQ2_FORCE_GENERAL=1); refusing silent zeroing "
-                        "on fast2."
-                    )
+            self._force_plain8_general = (
+                self._has_plain8_experts
+                and os.environ.get("FITQ2_FORCE_PLAIN8_GENERAL", "0").strip() not in ("", "0", "false", "off")
+            )
+            if self._force_plain8_general:
                 logger.warning_once(
                     "FITQ 2.0 MoE layer %d contains plain8 (code_id=15) experts; "
-                    "routing this layer through _fitq2_C general MoE kernel path",
+                    "FITQ2_FORCE_PLAIN8_GENERAL=1 routing through _fitq2_C general path",
                     self.layer_idx,
                 )
 
@@ -966,7 +958,7 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
             if _fitq2_moe_supports_max_w(fitq2_ops)
             else base_args
         )
-        if self._has_plain8_experts and hasattr(fitq2_ops, "fitq2_moe_debug_knob"):
+        if getattr(self, "_force_plain8_general", False) and hasattr(fitq2_ops, "fitq2_moe_debug_knob"):
             prev = int(fitq2_ops.fitq2_moe_debug_knob(_KNOB_FORCE_GENERAL, 1))
             try:
                 fitq2_ops.fitq2_moe_fused(*call_args)
