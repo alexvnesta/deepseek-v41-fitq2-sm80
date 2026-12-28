@@ -1920,6 +1920,132 @@ def set_hy41_steer_token_mask(
     _ACTIVE_STEER_MASK_GPU[:n_pad].copy_(cpu_buf, non_blocking=_ACTIVE_STEER_MASK_GPU.is_cuda)
 
 
+def _load_gguf_steering_vectors(path: str) -> dict[int, Any]:
+    """Read per-layer rank-1 or rank-k steering tensors from a GGUF control-vector / GLP file.
+
+    Supports FP32 (ggml_type=0), FP16 (ggml_type=1), and BF16 (ggml_type=30) tensors named
+    ``direction.<layer_idx>`` (or ``<prefix>.<layer_idx>``). In GGUF, ``dims=[D, R]`` stores
+    ``D`` innermost (``ne[0]``) and ``R`` outermost (``ne[1]``), so C-order reshape is ``(R, D)``.
+    """
+    import struct
+
+    with open(path, "rb") as f:
+        magic = f.read(4)
+        if magic != b"GGUF":
+            raise ValueError(f"{path!r} is not a valid GGUF file (magic={magic!r})")
+        _ver = struct.unpack("<I", f.read(4))[0]
+        ntensors = struct.unpack("<Q", f.read(8))[0]
+        nkv = struct.unpack("<Q", f.read(8))[0]
+
+        def _read_str() -> str:
+            n = struct.unpack("<Q", f.read(8))[0]
+            return f.read(n).decode("utf-8", errors="replace")
+
+        def _read_val(t: int):
+            if t == 0:
+                return struct.unpack("<B", f.read(1))[0]
+            if t == 1:
+                return struct.unpack("<b", f.read(1))[0]
+            if t == 2:
+                return struct.unpack("<H", f.read(2))[0]
+            if t == 3:
+                return struct.unpack("<h", f.read(2))[0]
+            if t == 4:
+                return struct.unpack("<I", f.read(4))[0]
+            if t == 5:
+                return struct.unpack("<i", f.read(4))[0]
+            if t == 6:
+                return struct.unpack("<f", f.read(4))[0]
+            if t == 7:
+                return bool(struct.unpack("<B", f.read(1))[0])
+            if t == 8:
+                return _read_str()
+            if t == 9:
+                et = struct.unpack("<I", f.read(4))[0]
+                cnt = struct.unpack("<Q", f.read(8))[0]
+                return [_read_val(et) for _ in range(cnt)]
+            if t == 10:
+                return struct.unpack("<Q", f.read(8))[0]
+            if t == 11:
+                return struct.unpack("<q", f.read(8))[0]
+            if t == 12:
+                return struct.unpack("<d", f.read(8))[0]
+            raise ValueError(f"Unsupported GGUF metadata value type {t}")
+
+        alignment = 32
+        for _ in range(nkv):
+            k = _read_str()
+            vt = struct.unpack("<I", f.read(4))[0]
+            v = _read_val(vt)
+            if k == "general.alignment" and isinstance(v, int) and v > 0:
+                alignment = v
+
+        infos: list[tuple[str, list[int], int, int]] = []
+        for _ in range(ntensors):
+            name = _read_str()
+            nd = struct.unpack("<I", f.read(4))[0]
+            dims = [int(struct.unpack("<Q", f.read(8))[0]) for _ in range(nd)]
+            tt = struct.unpack("<I", f.read(4))[0]
+            off = struct.unpack("<Q", f.read(8))[0]
+            infos.append((name, dims, tt, off))
+
+        pos = f.tell()
+        data_start = ((pos + alignment - 1) // alignment) * alignment
+
+        out: dict[int, Any] = {}
+        for name, dims, tt, off in infos:
+            parts = name.rsplit(".", 1)
+            if len(parts) != 2 or not parts[1].isdigit():
+                continue
+            lid = int(parts[1])
+            if len(dims) == 1:
+                shape = (1, dims[0])
+            elif len(dims) == 2:
+                shape = (dims[1], dims[0])
+            else:
+                continue
+            numel = shape[0] * shape[1]
+            if tt == 0:
+                tdtype, itemsize = torch.float32, 4
+            elif tt == 1:
+                tdtype, itemsize = torch.float16, 2
+            elif tt == 30:
+                tdtype, itemsize = torch.bfloat16, 2
+            else:
+                raise ValueError(f"Unsupported GGUF tensor type {tt} for {name!r}")
+            f.seek(data_start + off)
+            raw_bytes = f.read(numel * itemsize)
+            t = torch.frombuffer(bytearray(raw_bytes), dtype=tdtype).reshape(shape).to(torch.float32)
+            out[lid] = t
+        return out
+
+
+def _orthonormalize_basis(v: Any) -> Any | None:
+    """Convert a 1D ``[D]`` or 2D ``[R, D]`` tensor into a column-orthonormal ``[D, R_eff]`` basis."""
+    vf = v.detach().to(dtype=torch.float32)
+    if vf.ndim == 1:
+        norm = float(vf.norm().item())
+        if norm <= 1e-8:
+            return None
+        return (vf / norm).unsqueeze(1).contiguous()
+    if vf.ndim == 2:
+        row_norms = vf.norm(dim=1)
+        keep = row_norms > 1e-8
+        if not bool(keep.any().item()):
+            return None
+        vf = vf[keep]
+        if vf.shape[0] == 1:
+            return (vf[0] / vf[0].norm()).unsqueeze(1).contiguous()
+        # QR on [D, R] yields [D, R] with exact orthonormal columns even if input rows weren't orthogonal
+        q, r = torch.linalg.qr(vf.transpose(0, 1), mode="reduced")
+        diag = torch.diagonal(r).abs()
+        rank_keep = diag > 1e-6 * float(diag.max().item())
+        if not bool(rank_keep.any().item()):
+            return None
+        return q[:, rank_keep].contiguous()
+    raise ValueError(f"Steering tensor must be 1D [D] or 2D [R, D], got shape {tuple(vf.shape)}")
+
+
 def install_hy41_residual_steering(
     model: Any,
     *,
@@ -1933,10 +2059,11 @@ def install_hy41_residual_steering(
     """Install CUDA-graph-safe weightless residual steering / orthogonal projection hooks.
 
     Controlled via env vars when arguments are omitted:
-      - ``HY41_STEER_VECTORS``: path to ``.pt`` dict mapping ``layer_idx -> Tensor[hidden_size]``
+      - ``HY41_STEER_VECTORS``: path to ``.gguf`` (control-vector / GLP, rank-1 or rank-k)
+        or ``.pt`` dict mapping ``layer_idx -> Tensor[D]`` or ``Tensor[R, D]``
       - ``HY41_STEER_STRENGTH``: float scalar ``alpha`` (default ``0.0`` = disabled)
-      - ``HY41_STEER_MODE``: ``abliterate`` (rank-1 orthogonal projection ``h - alpha*(h·v)*v``)
-        or ``add`` (``h + alpha*v``); default ``abliterate``
+      - ``HY41_STEER_MODE``: ``abliterate`` (rank-k orthogonal projection
+        ``h - alpha * (h @ B) @ B.T``) or ``add`` (``h + alpha * sum(B)``); default ``abliterate``
       - ``HY41_STEER_LAYERS``: optional subset filter, e.g. ``12-30`` or ``14,16,18``
       - ``HY41_STEER_PER_REQUEST``: ``1`` (default) enables per-token GPU mask keyed by
         ``"steer-"`` in ``req_id`` (so normal and steered requests run concurrently in the
@@ -1969,23 +2096,28 @@ def install_hy41_residual_steering(
     )
     max_tok = int(max_tokens if max_tokens is not None else os.environ.get("HY41_ENGRAM_MAX_STAGED_TOKENS", "2048"))
 
-    raw = torch.load(vpath, map_location="cpu", weights_only=True)
-    if not isinstance(raw, dict):
-        raise ValueError(f"Steering vectors file {vpath!r} must be a dict[layer_idx, Tensor]")
-    vecs_by_layer: dict[int, Any] = {}
+    if vpath.lower().endswith(".gguf"):
+        raw = _load_gguf_steering_vectors(vpath)
+    else:
+        raw = torch.load(vpath, map_location="cpu", weights_only=True)
+        if not isinstance(raw, dict):
+            raise ValueError(f"Steering vectors file {vpath!r} must be a dict[layer_idx, Tensor]")
+
+    bases_by_layer: dict[int, Any] = {}
+    ranks_seen: set[int] = set()
     for k, v in raw.items():
         if not isinstance(v, torch.Tensor):
             continue
         lid = int(k)
         if layer_filter is not None and lid not in layer_filter:
             continue
-        vf = v.detach().to(dtype=torch.float32).reshape(-1)
-        norm = float(vf.norm().item())
-        if norm <= 1e-8:
+        basis = _orthonormalize_basis(v)
+        if basis is None:
             continue
-        vecs_by_layer[lid] = vf / norm
+        bases_by_layer[lid] = basis
+        ranks_seen.add(int(basis.shape[1]))
 
-    if not vecs_by_layer:
+    if not bases_by_layer:
         return []
 
     inner = getattr(model, "language_model", model)
@@ -1998,7 +2130,7 @@ def install_hy41_residual_steering(
     mask_gpu = None
     for idx, layer in enumerate(layers):
         lid = int(getattr(layer, "layer_idx", idx))
-        if lid not in vecs_by_layer:
+        if lid not in bases_by_layer:
             continue
         try:
             first_p = next(layer.parameters())
@@ -2019,44 +2151,52 @@ def install_hy41_residual_steering(
                 _ACTIVE_STEER_MASK_CPU = None
                 _ACTIVE_STEER_DEFAULT_ALPHA = alpha
                 _ACTIVE_STEER_PER_REQUEST = False
-        unit_vec = vecs_by_layer[lid].to(device=dev, dtype=dtype).contiguous()
-        layer.register_buffer("_hy41_steer_vec", unit_vec, persistent=False)
+        basis_gpu = bases_by_layer[lid].to(device=dev, dtype=dtype).contiguous()
+        basis_t_gpu = basis_gpu.transpose(0, 1).contiguous()
+        layer.register_buffer("_hy41_steer_basis", basis_gpu, persistent=False)
+        layer.register_buffer("_hy41_steer_basis_t", basis_t_gpu, persistent=False)
         layer.register_buffer("_hy41_steer_mask", mask_gpu, persistent=False)
 
         def _make_hook(m: str):
-            def _hook(mod, _inp, out):
-                v = mod._hy41_steer_vec
-                mask = mod._hy41_steer_mask
-                if isinstance(out, tuple):
-                    h = out[0]
-                    if not isinstance(h, torch.Tensor) or h.shape[-1] != v.shape[0]:
-                        return out
-                    a = mask[: h.shape[0]]
-                    if h.ndim == 3:
-                        a = a.view(-1, 1)
-                    if m == "abliterate":
-                        proj = torch.matmul(h, v)
-                        h_new = h - (proj * a).unsqueeze(-1) * v
-                    else:
-                        h_new = h + a.unsqueeze(-1) * v
-                    return (h_new, *out[1:])
-                if not isinstance(out, torch.Tensor) or out.shape[-1] != v.shape[0]:
-                    return out
-                a = mask[: out.shape[0]]
-                if out.ndim == 3:
+            def _apply_tensor(x: Any, basis: Any, basis_t: Any, mask: Any):
+                if not isinstance(x, torch.Tensor) or x.shape[-1] != basis.shape[0]:
+                    return x
+                a = mask[: x.shape[0]]
+                if x.ndim == 3:
+                    a = a.view(-1, 1, 1)
+                else:
                     a = a.view(-1, 1)
                 if m == "abliterate":
-                    proj = torch.matmul(out, v)
-                    return out - (proj * a).unsqueeze(-1) * v
-                return out + a.unsqueeze(-1) * v
+                    proj = torch.matmul(x, basis)
+                    return x - torch.matmul(proj * a, basis_t)
+                return x + a * basis_t.sum(dim=0)
+
+            def _hook(mod, _inp, out):
+                basis = mod._hy41_steer_basis
+                basis_t = mod._hy41_steer_basis_t
+                mask = mod._hy41_steer_mask
+                if isinstance(out, tuple):
+                    h_new = _apply_tensor(out[0], basis, basis_t, mask)
+                    if (
+                        m == "abliterate"
+                        and len(out) >= 2
+                        and isinstance(out[1], torch.Tensor)
+                        and out[1].shape[-1] == basis.shape[0]
+                    ):
+                        r_new = _apply_tensor(out[1], basis, basis_t, mask)
+                        return (h_new, r_new, *out[2:])
+                    return (h_new, *out[1:])
+                return _apply_tensor(out, basis, basis_t, mask)
+
             return _hook
 
         layer.register_forward_hook(_make_hook(steer_mode))
         hooked.append(lid)
 
     if hooked:
+        rank_desc = ",".join(str(r) for r in sorted(ranks_seen))
         print(
-            f"[hy41_sm80] Weightless residual steering active: mode={steer_mode} "
+            f"[hy41_sm80] Weightless residual steering active: mode={steer_mode} rank={rank_desc} "
             f"per_request={per_req} strength={alpha:g} layers={hooked[0]}..{hooked[-1]} "
             f"({len(hooked)} local layers) from {vpath}",
             flush=True,

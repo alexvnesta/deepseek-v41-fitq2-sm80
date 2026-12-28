@@ -114,3 +114,69 @@ def test_per_request_mixed_batch_isolation(tmp_path):
     # Req 1 (tokens 2..5) must be orthogonally projected (~0 along v_unit)
     dots = torch.matmul(h_out[2:5].float(), v_unit.float())
     assert dots.abs().max().item() < 0.05
+
+
+def _write_test_gguf(path, tensors: dict[int, torch.Tensor]) -> None:
+    """Write a minimal valid GGUF v3 control-vector file with FP32 direction.<L> tensors."""
+    import struct
+
+    def _w_str(buf: bytearray, s: str) -> None:
+        b = s.encode("utf-8")
+        buf += struct.pack("<Q", len(b)) + b
+
+    hdr = bytearray(b"GGUF")
+    hdr += struct.pack("<I", 3)
+    hdr += struct.pack("<Q", len(tensors))
+    hdr += struct.pack("<Q", 1)  # 1 KV: general.architecture
+    _w_str(hdr, "general.architecture")
+    hdr += struct.pack("<I", 8)
+    _w_str(hdr, "controlvector")
+
+    payload = bytearray()
+    for lid, t in sorted(tensors.items()):
+        t32 = t.detach().to(torch.float32).contiguous()
+        _w_str(hdr, f"direction.{lid}")
+        if t32.ndim == 1:
+            hdr += struct.pack("<I", 1)
+            hdr += struct.pack("<Q", t32.shape[0])
+        else:
+            # GGUF ne[0]=D (innermost), ne[1]=R (outermost)
+            hdr += struct.pack("<I", 2)
+            hdr += struct.pack("<Q", t32.shape[1])
+            hdr += struct.pack("<Q", t32.shape[0])
+        hdr += struct.pack("<I", 0)  # FP32
+        hdr += struct.pack("<Q", len(payload))
+        payload += t32.numpy().tobytes()
+
+    pad = (-len(hdr)) % 32
+    hdr += b"\x00" * pad
+    path.write_bytes(bytes(hdr) + bytes(payload))
+
+
+def test_rank3_gguf_per_request_projection(tmp_path):
+    torch.manual_seed(42)
+    D, R = 32, 3
+    # Deliberately non-orthogonal rank-3 matrix to test QR orthonormalization + GGUF loading
+    raw_basis = torch.randn(R, D)
+    gguf_path = tmp_path / "refusal_r3.gguf"
+    _write_test_gguf(gguf_path, {2: raw_basis, 3: raw_basis})
+
+    model = _DummyModel(n_layers=5, hidden_size=D)
+    hooked = install_hy41_residual_steering(
+        model, vectors_path=str(gguf_path), strength=1.0, mode="abliterate", per_request=True, max_tokens=16
+    )
+    assert hooked == [2, 3]
+
+    # Mixed batch: req 0 normal (0..2), req 1 steered (2..6), pad (6..8)
+    set_hy41_steer_token_mask(["chatcmpl-ok", "steer-r3-test"], [0, 2, 6], n_actual=6, n_padded=8)
+    h_in = torch.randn(8, 4, D, dtype=torch.bfloat16)
+    h_out, _ = model.model.layers[2](h_in)
+
+    # Unsteered tokens and padding untouched
+    assert torch.equal(h_out[:2], h_in[:2])
+    assert torch.equal(h_out[6:], h_in[6:])
+
+    # Steered tokens must have ~0 projection onto EVERY vector in the rank-3 span
+    q, _ = torch.linalg.qr(raw_basis.T, mode="reduced")
+    dots = torch.matmul(h_out[2:6].float(), q)
+    assert dots.abs().max().item() < 0.05
