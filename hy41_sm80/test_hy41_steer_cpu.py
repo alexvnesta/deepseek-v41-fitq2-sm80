@@ -4,7 +4,10 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 
-from hy41_sm80.hy41_vllm_plugin import install_hy41_residual_steering
+from hy41_sm80.hy41_vllm_plugin import (
+    install_hy41_residual_steering,
+    set_hy41_steer_token_mask,
+)
 
 
 class _DummyDecoderLayer(nn.Module):
@@ -47,7 +50,7 @@ def test_abliterate_orthogonal_projection_ihc_3d(tmp_path):
 
     model = _DummyModel(n_layers=6, hidden_size=D)
     hooked = install_hy41_residual_steering(
-        model, vectors_path=str(v_path), strength=1.0, mode="abliterate", layers_spec="2-4"
+        model, vectors_path=str(v_path), strength=1.0, mode="abliterate", layers_spec="2-4", per_request=False
     )
     # Layer 0 is PPMissingLayer, Layer 5 filtered out -> only [2, 3] hooked
     assert hooked == [2, 3]
@@ -79,9 +82,35 @@ def test_additive_mode(tmp_path):
     v_path = tmp_path / "add.pt"
     torch.save({2: v}, v_path)
     model = _DummyModel(n_layers=4, hidden_size=D)
-    assert install_hy41_residual_steering(model, vectors_path=str(v_path), strength=2.5, mode="add") == [2]
+    assert install_hy41_residual_steering(model, vectors_path=str(v_path), strength=2.5, mode="add", per_request=False) == [2]
 
     h_in = torch.zeros(3, 4, D, dtype=torch.bfloat16)
     h_out, _ = model.model.layers[2](h_in)
     assert abs(h_out[..., 0].float().mean().item() - 2.5) < 0.02
     assert h_out[..., 1:].abs().max().item() == 0.0
+
+
+def test_per_request_mixed_batch_isolation(tmp_path):
+    torch.manual_seed(1)
+    D = 32
+    v = torch.randn(D)
+    v_path = tmp_path / "steer_pr.pt"
+    torch.save({2: v}, v_path)
+
+    model = _DummyModel(n_layers=4, hidden_size=D)
+    assert install_hy41_residual_steering(
+        model, vectors_path=str(v_path), strength=1.0, mode="abliterate", per_request=True, max_tokens=16
+    ) == [2]
+
+    # Mixed batch: req 0 normal (tokens 0..2), req 1 steered (tokens 2..5), pad token 5..6
+    set_hy41_steer_token_mask(["chatcmpl-normal", "steer-123456"], [0, 2, 5], n_actual=5, n_padded=6)
+    h_in = torch.randn(6, 4, D, dtype=torch.bfloat16)
+    h_out, _ = model.model.layers[2](h_in)
+    v_unit = (v / v.norm()).to(torch.bfloat16)
+
+    # Req 0 (tokens 0..2) and pad (token 5) must be 100% untouched
+    assert torch.equal(h_out[:2], h_in[:2])
+    assert torch.equal(h_out[5:], h_in[5:])
+    # Req 1 (tokens 2..5) must be orthogonally projected (~0 along v_unit)
+    dots = torch.matmul(h_out[2:5].float(), v_unit.float())
+    assert dots.abs().max().item() < 0.05

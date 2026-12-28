@@ -1772,6 +1772,13 @@ def _make_model_state_cls():
 
         def prepare_inputs(self, input_batch, req_states):
             model_inputs = super().prepare_inputs(input_batch, req_states)
+            if _ACTIVE_STEER_PER_REQUEST:
+                set_hy41_steer_token_mask(
+                    getattr(input_batch, "req_ids", ()),
+                    getattr(input_batch, "query_start_loc_np", None),
+                    int(input_batch.num_tokens),
+                    int(input_batch.num_tokens_after_padding),
+                )
             if not self._engram_preload_enabled:
                 return model_inputs
             bridge = self._get_offload_bridge()
@@ -1872,6 +1879,47 @@ def _parse_layer_filter(spec: str) -> set[int] | None:
     return out
 
 
+_ACTIVE_STEER_MASK_GPU: Any = None
+_ACTIVE_STEER_MASK_CPU: Any = None
+_ACTIVE_STEER_DEFAULT_ALPHA: float = 0.0
+_ACTIVE_STEER_PER_REQUEST: bool = False
+
+
+def set_hy41_steer_token_mask(
+    req_ids: Sequence[str],
+    query_start_loc_np: Any,
+    n_actual: int,
+    n_padded: int,
+) -> None:
+    """Update the fixed GPU per-token steering strength buffer before CUDA-graph replay.
+
+    Requests whose ``req_id`` contains ``"steer-"`` receive ``_ACTIVE_STEER_DEFAULT_ALPHA``;
+    all other requests receive ``0.0``, allowing steered and unsteered chats to share a batch.
+    """
+    global _ACTIVE_STEER_MASK_GPU, _ACTIVE_STEER_MASK_CPU
+    if not _ACTIVE_STEER_PER_REQUEST or _ACTIVE_STEER_MASK_GPU is None or torch is None:
+        return
+    n_pad = int(n_padded)
+    n_act = int(n_actual)
+    if n_pad <= 0:
+        return
+    if n_pad > _ACTIVE_STEER_MASK_GPU.shape[0]:
+        raise RuntimeError(
+            f"HY41 steer mask buffer too small: n_padded={n_pad} > {_ACTIVE_STEER_MASK_GPU.shape[0]}"
+        )
+    cpu_buf = _ACTIVE_STEER_MASK_CPU[:n_pad]
+    cpu_buf.zero_()
+    alpha = float(_ACTIVE_STEER_DEFAULT_ALPHA)
+    if alpha != 0.0 and n_act > 0 and req_ids:
+        for i, rid in enumerate(req_ids):
+            if "steer-" in str(rid):
+                q0 = int(query_start_loc_np[i])
+                q1 = int(query_start_loc_np[i + 1])
+                if q1 > q0:
+                    cpu_buf[q0 : min(q1, n_act)] = alpha
+    _ACTIVE_STEER_MASK_GPU[:n_pad].copy_(cpu_buf, non_blocking=_ACTIVE_STEER_MASK_GPU.is_cuda)
+
+
 def install_hy41_residual_steering(
     model: Any,
     *,
@@ -1879,6 +1927,8 @@ def install_hy41_residual_steering(
     strength: float | None = None,
     mode: str | None = None,
     layers_spec: str | None = None,
+    per_request: bool | None = None,
+    max_tokens: int | None = None,
 ) -> list[int]:
     """Install CUDA-graph-safe weightless residual steering / orthogonal projection hooks.
 
@@ -1888,16 +1938,23 @@ def install_hy41_residual_steering(
       - ``HY41_STEER_MODE``: ``abliterate`` (rank-1 orthogonal projection ``h - alpha*(h·v)*v``)
         or ``add`` (``h + alpha*v``); default ``abliterate``
       - ``HY41_STEER_LAYERS``: optional subset filter, e.g. ``12-30`` or ``14,16,18``
+      - ``HY41_STEER_PER_REQUEST``: ``1`` (default) enables per-token GPU mask keyed by
+        ``"steer-"`` in ``req_id`` (so normal and steered requests run concurrently in the
+        same CUDA-graph batch); ``0`` applies ``alpha`` globally to every token.
 
     Handles both 2D ``[T, D]`` and Hy4.1 iHC multi-stream ``[T, S, D]`` residual tensors
     with pure GPU tensor ops (zero CPU sync, 100% FULL_AND_PIECEWISE CUDA-graph capturable).
     Returns sorted list of hooked local layer indices.
     """
+    global _ACTIVE_STEER_MASK_GPU, _ACTIVE_STEER_MASK_CPU
+    global _ACTIVE_STEER_DEFAULT_ALPHA, _ACTIVE_STEER_PER_REQUEST
     if torch is None:
         return []
     vpath = (vectors_path if vectors_path is not None else os.environ.get("HY41_STEER_VECTORS", "")).strip()
     alpha = float(strength if strength is not None else os.environ.get("HY41_STEER_STRENGTH", "0.0"))
     if not vpath or alpha == 0.0:
+        _ACTIVE_STEER_PER_REQUEST = False
+        _ACTIVE_STEER_DEFAULT_ALPHA = 0.0
         return []
     steer_mode = (mode if mode is not None else os.environ.get("HY41_STEER_MODE", "abliterate")).strip().lower()
     if steer_mode not in ("abliterate", "add"):
@@ -1905,6 +1962,12 @@ def install_hy41_residual_steering(
     layer_filter = _parse_layer_filter(
         layers_spec if layers_spec is not None else os.environ.get("HY41_STEER_LAYERS", "")
     )
+    per_req = (
+        bool(per_request)
+        if per_request is not None
+        else os.environ.get("HY41_STEER_PER_REQUEST", "1").strip().lower() not in ("", "0", "false", "off")
+    )
+    max_tok = int(max_tokens if max_tokens is not None else os.environ.get("HY41_ENGRAM_MAX_STAGED_TOKENS", "2048"))
 
     raw = torch.load(vpath, map_location="cpu", weights_only=True)
     if not isinstance(raw, dict):
@@ -1932,42 +1995,60 @@ def install_hy41_residual_steering(
         return []
 
     hooked: list[int] = []
+    mask_gpu = None
     for idx, layer in enumerate(layers):
         lid = int(getattr(layer, "layer_idx", idx))
         if lid not in vecs_by_layer:
             continue
-        # Skip PP placeholder layers (PPMissingLayer has no parameters on this rank).
         try:
             first_p = next(layer.parameters())
         except StopIteration:
             continue
         dev = first_p.device
         dtype = first_p.dtype if first_p.is_floating_point() else torch.bfloat16
+        if mask_gpu is None:
+            if per_req:
+                mask_gpu = torch.zeros((max_tok,), device=dev, dtype=dtype)
+                _ACTIVE_STEER_MASK_GPU = mask_gpu
+                _ACTIVE_STEER_MASK_CPU = torch.zeros((max_tok,), dtype=dtype)
+                _ACTIVE_STEER_DEFAULT_ALPHA = alpha
+                _ACTIVE_STEER_PER_REQUEST = True
+            else:
+                mask_gpu = torch.full((max_tok,), alpha, device=dev, dtype=dtype)
+                _ACTIVE_STEER_MASK_GPU = mask_gpu
+                _ACTIVE_STEER_MASK_CPU = None
+                _ACTIVE_STEER_DEFAULT_ALPHA = alpha
+                _ACTIVE_STEER_PER_REQUEST = False
         unit_vec = vecs_by_layer[lid].to(device=dev, dtype=dtype).contiguous()
-        alpha_buf = torch.tensor([alpha], device=dev, dtype=dtype)
         layer.register_buffer("_hy41_steer_vec", unit_vec, persistent=False)
-        layer.register_buffer("_hy41_steer_alpha", alpha_buf, persistent=False)
+        layer.register_buffer("_hy41_steer_mask", mask_gpu, persistent=False)
 
         def _make_hook(m: str):
             def _hook(mod, _inp, out):
                 v = mod._hy41_steer_vec
-                a = mod._hy41_steer_alpha
+                mask = mod._hy41_steer_mask
                 if isinstance(out, tuple):
                     h = out[0]
                     if not isinstance(h, torch.Tensor) or h.shape[-1] != v.shape[0]:
                         return out
+                    a = mask[: h.shape[0]]
+                    if h.ndim == 3:
+                        a = a.view(-1, 1)
                     if m == "abliterate":
                         proj = torch.matmul(h, v)
                         h_new = h - (proj * a).unsqueeze(-1) * v
                     else:
-                        h_new = h + a * v
+                        h_new = h + a.unsqueeze(-1) * v
                     return (h_new, *out[1:])
                 if not isinstance(out, torch.Tensor) or out.shape[-1] != v.shape[0]:
                     return out
+                a = mask[: out.shape[0]]
+                if out.ndim == 3:
+                    a = a.view(-1, 1)
                 if m == "abliterate":
                     proj = torch.matmul(out, v)
                     return out - (proj * a).unsqueeze(-1) * v
-                return out + a * v
+                return out + a.unsqueeze(-1) * v
             return _hook
 
         layer.register_forward_hook(_make_hook(steer_mode))
@@ -1976,8 +2057,8 @@ def install_hy41_residual_steering(
     if hooked:
         print(
             f"[hy41_sm80] Weightless residual steering active: mode={steer_mode} "
-            f"strength={alpha:g} layers={hooked[0]}..{hooked[-1]} ({len(hooked)} local layers) "
-            f"from {vpath}",
+            f"per_request={per_req} strength={alpha:g} layers={hooked[0]}..{hooked[-1]} "
+            f"({len(hooked)} local layers) from {vpath}",
             flush=True,
         )
     return sorted(hooked)
