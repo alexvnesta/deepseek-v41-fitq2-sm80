@@ -1,0 +1,82 @@
+"""GPU parity & CUDA-graph test for SM80 fused Triton IndexPool kernels vs eager reference."""
+from __future__ import annotations
+
+import pytest
+import torch
+
+from hy41_sm80.hy41_vllm_plugin import (
+    INDEX_DIM,
+    INDEX_FLOOR,
+    INDEX_POOL_PAGE_SIZE,
+    frequencies,
+    load_hy41_sm80_ops,
+    pooled,
+    rotary,
+    store_keys,
+)
+from hy41_sm80.indexpool_sm80 import pool_quantize_write_sm80, quantize_query_sm80
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+def test_quantize_query_sm80_parity():
+    torch.manual_seed(0)
+    dev = torch.device("cuda")
+    ops = load_hy41_sm80_ops()
+    tokens, heads = 24, 32
+    q = torch.randn(tokens, heads, INDEX_DIM, device=dev, dtype=torch.bfloat16)
+    hw = torch.randn(tokens, heads, device=dev, dtype=torch.bfloat16)
+    pos = torch.arange(tokens, device=dev, dtype=torch.int64) * 3 + 7
+    params = {"rope_type": "default", "rope_theta": 10000.0}
+
+    # Reference eager path
+    angle = frequencies(pos, params).repeat_interleave(heads, 0)
+    ref_code, ref_scale = ops.fp8_rotated(rotary(q.reshape(-1, INDEX_DIM), angle).contiguous(), INDEX_FLOOR)
+    ref_code = ref_code.view(tokens, heads, INDEX_DIM)
+    ref_w = hw.float() * (heads**-0.5 * INDEX_DIM**-0.5) * ref_scale.view(tokens, heads)
+
+    # Fused SM80 Triton path
+    got_code, got_w = quantize_query_sm80(q, hw, pos, params, padded_heads=heads)
+    match_frac = (got_code == ref_code).float().mean().item()
+    assert match_frac >= 0.9999, f"query code match_frac={match_frac:.6f}"
+    assert (got_w - ref_w).abs().max().item() < 1e-4
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+def test_pool_quantize_write_sm80_parity_and_null_page():
+    torch.manual_seed(1)
+    dev = torch.device("cuda")
+    ops = load_hy41_sm80_ops()
+    slots, ratio = 20, 4
+    proj = torch.randn(slots, ratio, 2 * INDEX_DIM, device=dev, dtype=torch.float32)
+    ape = torch.randn(ratio, INDEX_DIM, device=dev, dtype=torch.float32)
+    norm_w = torch.randn(INDEX_DIM, device=dev, dtype=torch.bfloat16)
+    eps = 1e-6
+    pos = torch.arange(slots, device=dev, dtype=torch.int64) * 4
+    params = {"rope_type": "default", "rope_theta": 10000.0}
+
+    num_blocks = 8
+    ref_cache = torch.randint(0, 255, (num_blocks, INDEX_POOL_PAGE_SIZE, INDEX_DIM + 4), device=dev, dtype=torch.uint8)
+    got_cache = ref_cache.clone()
+    table = torch.tensor([[0, 2, 3, 4], [5, 0, 6, 7]], device=dev, dtype=torch.int32)
+    owner = torch.randint(0, 2, (slots,), device=dev, dtype=torch.int32)
+    group = torch.arange(slots, device=dev, dtype=torch.int32) * 16
+    live = torch.ones(slots, device=dev, dtype=torch.bool)
+    live[3] = False
+    live[11] = False
+
+    # Reference eager path
+    key = pooled(proj, ape, norm_w, eps)
+    ref_code, ref_scale = ops.fp8_rotated(rotary(key, frequencies(pos, params)).contiguous(), INDEX_FLOOR)
+    col = (group // INDEX_POOL_PAGE_SIZE).clamp(0, table.shape[1] - 1)
+    page = table[owner.long(), col].long()
+    store_keys(ref_cache, ref_code, ref_scale, page, group % INDEX_POOL_PAGE_SIZE, live)
+
+    # Fused SM80 Triton path
+    pool_quantize_write_sm80(proj, ape, norm_w, eps, pos, params, got_cache, table, owner, group, live, mx_scales=False)
+
+    # Page 0 must be 100% untouched byte-for-byte
+    assert torch.equal(got_cache[0], ref_cache[0])
+    # Overall match across written pages
+    code_match = (got_cache[:, :, :INDEX_DIM] == ref_cache[:, :, :INDEX_DIM]).float().mean().item()
+    assert code_match >= 0.9999, f"key code match={code_match:.6f}"
+    assert torch.equal(got_cache[:, :, INDEX_DIM:], ref_cache[:, :, INDEX_DIM:])

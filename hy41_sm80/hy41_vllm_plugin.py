@@ -735,28 +735,64 @@ def _make_ampere_index_pool_cls():
                     self.ratio,
                 )
             )
+            fused_idx = os.environ.get("HY41_INDEXER_FUSED", "0").strip().lower() in (
+                "1",
+                "true",
+                "yes",
+                "on",
+            )
+            if fused_idx:
+                from .indexpool_sm80 import pool_quantize_write_sm80, quantize_query_sm80
+
             if raw.shape[0]:
-                key = pooled(self.key_projection(raw), self.intra_group_ape, self.key_norm.weight, self.eps)
-                code, scale = ops.fp8_rotated(
-                    rotary(key, frequencies(group_positions, self.rope_parameters)).contiguous(),
-                    INDEX_FLOOR,
-                )
-                column = (group // INDEX_POOL_PAGE_SIZE).clamp(0, km.block_table.shape[1] - 1)
-                page = km.block_table[owner.long(), column].long()
-                store_keys(cache, code, scale, page, group % INDEX_POOL_PAGE_SIZE, live)
+                if fused_idx:
+                    pool_quantize_write_sm80(
+                        self.key_projection(raw).contiguous(),
+                        self.intra_group_ape,
+                        self.key_norm.weight,
+                        self.eps,
+                        group_positions,
+                        self.rope_parameters,
+                        cache,
+                        km.block_table,
+                        owner,
+                        group,
+                        live,
+                        mx_scales=False,
+                    )
+                else:
+                    key = pooled(self.key_projection(raw), self.intra_group_ape, self.key_norm.weight, self.eps)
+                    code, scale = ops.fp8_rotated(
+                        rotary(key, frequencies(group_positions, self.rope_parameters)).contiguous(),
+                        INDEX_FLOOR,
+                    )
+                    column = (group // INDEX_POOL_PAGE_SIZE).clamp(0, km.block_table.shape[1] - 1)
+                    page = km.block_table[owner.long(), column].long()
+                    store_keys(cache, code, scale, page, group % INDEX_POOL_PAGE_SIZE, live)
             write_tails(keys, positions, tail, tm.block_table, km.query_start_loc, km.seq_lens)
 
-            query = self.query_projection(q_c)[0][:tokens].reshape(-1, INDEX_DIM)
-            angle = frequencies(positions[..., :tokens], self.rope_parameters).repeat_interleave(
-                self.num_heads, 0
-            )
-            code, scale = ops.fp8_rotated(rotary(query, angle).contiguous(), INDEX_FLOOR)
-            code = code.view(tokens, self.num_heads, INDEX_DIM)
-            weight = (
-                self.head_weight_projection(hidden_states)[0][:tokens].float()
-                * (self.num_heads**-0.5 * INDEX_DIM**-0.5)
-                * scale.view(tokens, -1)
-            )
+            if fused_idx:
+                q_in = self.query_projection(q_c)[0][:tokens].reshape(tokens, self.num_heads, INDEX_DIM)
+                hw_in = self.head_weight_projection(hidden_states)[0][:tokens]
+                code, weight = quantize_query_sm80(
+                    q_in.contiguous(),
+                    hw_in.contiguous(),
+                    positions[..., :tokens],
+                    self.rope_parameters,
+                    padded_heads=self.num_heads,
+                )
+            else:
+                query = self.query_projection(q_c)[0][:tokens].reshape(-1, INDEX_DIM)
+                angle = frequencies(positions[..., :tokens], self.rope_parameters).repeat_interleave(
+                    self.num_heads, 0
+                )
+                code, scale = ops.fp8_rotated(rotary(query, angle).contiguous(), INDEX_FLOOR)
+                code = code.view(tokens, self.num_heads, INDEX_DIM)
+                weight = (
+                    self.head_weight_projection(hidden_states)[0][:tokens].float()
+                    * (self.num_heads**-0.5 * INDEX_DIM**-0.5)
+                    * scale.view(tokens, -1)
+                )
 
             capturing = bool(torch.cuda.is_current_stream_capturing())
             recorded = (
@@ -803,11 +839,15 @@ def _make_ampere_index_pool_cls():
             )
 
             pages = max(1, -(-longest // (self.ratio * INDEX_POOL_PAGE_SIZE)))
-            every = (
-                torch.arange(pages, dtype=torch.int32, device=out.device)
-                .expand(code.shape[0], -1)
-                .contiguous()
-            )
+            every_buf = getattr(self, "_hy41_every_buf", None)
+            if every_buf is None or every_buf.device != out.device or every_buf.shape[0] < code.shape[0] or every_buf.shape[1] < pages:
+                every_buf = (
+                    torch.arange(pages, dtype=torch.int32, device=out.device)
+                    .expand(max(code.shape[0], 64), -1)
+                    .contiguous()
+                )
+                self._hy41_every_buf = every_buf
+            every = every_buf[: code.shape[0], :pages]
             step = max(1, logits_budget() // (4 * pages * INDEX_POOL_PAGE_SIZE))
             for at in range(0, code.shape[0], step):
                 s = slice(at, at + step)
@@ -2120,8 +2160,19 @@ def install_hy41_residual_steering(
     if not bases_by_layer:
         return []
 
+    if steer_mode == "add" and any(r > 1 for r in ranks_seen):
+        raise ValueError(
+            f"HY41_STEER_MODE='add' requires rank-1 vectors (got ranks {sorted(ranks_seen)}; "
+            "QR basis signs are arbitrary for additive steering)"
+        )
+
     inner = getattr(model, "language_model", model)
     backbone = getattr(inner, "model", inner)
+    uses_fused_ihc = getattr(backbone, "uses_fused_ihc", None)
+    if callable(uses_fused_ihc) and uses_fused_ihc():
+        raise RuntimeError(
+            "Weightless residual steering hooks cannot run with fused iHC (forward_ihc_fused skips layer hooks)"
+        )
     layers = getattr(backbone, "layers", None)
     if layers is None:
         return []
