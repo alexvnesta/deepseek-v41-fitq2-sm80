@@ -1,12 +1,22 @@
-"""CPU unit tests for Hy4.1-Flash weightless residual steering / orthogonal projection."""
+"""CPU unit tests for Hy4.1-Flash weightless residual steering / orthogonal projection.
+
+The Triton steering-kernel tests at the end need CUDA and are skipped without it.
+"""
 from __future__ import annotations
 
+import hashlib
+import sys
+import types
+
+import pytest
 import torch
 import torch.nn as nn
 
+from hy41_sm80 import hy41_vllm_plugin as plugin
 from hy41_sm80.hy41_vllm_plugin import (
     install_hy41_residual_steering,
     set_hy41_steer_token_mask,
+    steer_project_inplace,
 )
 
 
@@ -180,3 +190,234 @@ def test_rank3_gguf_per_request_projection(tmp_path):
     q, _ = torch.linalg.qr(raw_basis.T, mode="reduced")
     dots = torch.matmul(h_out[2:6].float(), q)
     assert dots.abs().max().item() < 0.05
+
+
+# ---------------------------------------------------------------------------
+# KV-cache isolation of steered requests (vLLM stubbed out)
+# ---------------------------------------------------------------------------
+
+_PROMPT = list(range(12))
+
+
+def _stub_module(monkeypatch, name: str, **attrs) -> None:
+    module = types.ModuleType(name)
+    vars(module).update(attrs)
+    monkeypatch.setitem(sys.modules, name, module)
+
+
+def _hash_blocks(cache_salt: str | None) -> list[str]:
+    """vLLM's scheme in miniature: 4-token blocks, chained hashes, the salt in the first block only."""
+    hashes: list[str] = []
+    for start in range(0, len(_PROMPT), 4):
+        parent, salt = (hashes[-1], None) if hashes else (None, cache_salt)
+        block = (parent, _PROMPT[start : start + 4], salt)
+        hashes.append(hashlib.sha256(repr(block).encode()).hexdigest())
+    return hashes
+
+
+def _stub_engine_core(monkeypatch) -> type:
+    class EngineCore:
+        def preprocess_add_request(self, request):
+            # Like vLLM: hashes precomputed by the frontend win, otherwise the prompt is hashed here
+            hashes = getattr(request, "block_hashes", None)
+            if hashes is None:
+                hashes = _hash_blocks(request.cache_salt)
+            return types.SimpleNamespace(cache_salt=request.cache_salt, block_hashes=hashes), 0
+
+    _stub_module(monkeypatch, "vllm.v1.engine.core", EngineCore=EngineCore)
+    return EngineCore
+
+
+@pytest.mark.parametrize("frontend_hashes", [False, True])
+def test_steered_requests_never_share_kv_blocks_with_normal_ones(monkeypatch, frontend_hashes):
+    engine = _stub_engine_core(monkeypatch)()
+    plugin._isolate_steered_kv("tag0")
+    plugin._isolate_steered_kv("tag0")  # idempotent: the salt must not be applied twice
+
+    def preprocess(request_id: str, cache_salt: str | None = None):
+        request = types.SimpleNamespace(
+            request_id=request_id,
+            cache_salt=cache_salt,
+            block_hashes=_hash_blocks(cache_salt) if frontend_hashes else None,
+        )
+        out, _ = engine.preprocess_add_request(request)
+        return out.cache_salt, out.block_hashes
+
+    # Normal requests are untouched, so they keep sharing cached prefixes
+    normal = preprocess("chatcmpl-1")
+    tenant = preprocess("chatcmpl-2", "tenant-a")
+    assert normal == (None, _hash_blocks(None))
+    assert tenant == ("tenant-a", _hash_blocks("tenant-a"))
+
+    # Steered requests are salted and rehashed; the same steering setup still shares its own prefixes
+    steered = preprocess("chatcmpl-steer-1")
+    assert steered == ("hy41-steer:tag0", _hash_blocks("hy41-steer:tag0"))
+    assert preprocess("steer-2") == steered
+    # A caller's own salt keeps separating tenants
+    steered_tenant = preprocess("steer-3", "tenant-a")
+    assert steered_tenant[0] == "tenant-a|hy41-steer:tag0"
+
+    blocks = [h for _, hashes in (normal, tenant, steered, steered_tenant) for h in hashes]
+    assert len(set(blocks)) == len(blocks)
+
+
+def test_isolation_supports_requests_without_block_hashes_field(monkeypatch):
+    class _OldRequest:
+        __slots__ = ("request_id", "cache_salt")  # setting block_hashes would raise
+
+    engine = _stub_engine_core(monkeypatch)()
+    plugin._isolate_steered_kv("tag0")
+    request = _OldRequest()
+    request.request_id, request.cache_salt = "steer-1", None
+    out, _ = engine.preprocess_add_request(request)
+    assert out.block_hashes == _hash_blocks("hy41-steer:tag0")
+
+
+def test_steer_kv_tag_tracks_every_setting_that_changes_the_kv(tmp_path, monkeypatch):
+    for name, content in (("a", b"vectors-a"), ("a_copy", b"vectors-a"), ("b", b"vectors-b")):
+        (tmp_path / name).write_bytes(content)
+
+    def tag(name: str = "a", mode: str = "abliterate", strength: str = "1.0", layers: str = "") -> str | None:
+        monkeypatch.setenv("HY41_STEER_VECTORS", str(tmp_path / name))
+        monkeypatch.setenv("HY41_STEER_MODE", mode)
+        monkeypatch.setenv("HY41_STEER_STRENGTH", strength)
+        monkeypatch.setenv("HY41_STEER_LAYERS", layers)
+        return plugin._steer_kv_tag()
+
+    base = tag()
+    assert base == tag() == tag("a_copy")  # deterministic, and keyed by file content rather than path
+    assert len({base, tag("b"), tag(mode="add"), tag(strength="0.5"), tag(layers="12-30")}) == 5
+    assert tag(layers="12-14") == tag(layers="12,13,14")
+    assert tag(strength="0.0") is None
+    monkeypatch.delenv("HY41_STEER_VECTORS")
+    assert plugin._steer_kv_tag() is None
+
+
+@pytest.mark.parametrize("strength, isolated", [("1.0", True), ("0.0", False)])
+def test_register_isolates_kv_only_when_steering_is_on(tmp_path, monkeypatch, strength, isolated):
+    engine_core = _stub_engine_core(monkeypatch)
+    stock = engine_core.preprocess_add_request
+    _stub_module(
+        monkeypatch,
+        "vllm.model_executor.layers.quantization",
+        register_quantization_config=lambda _name: lambda cls: cls,
+    )
+    _stub_module(
+        monkeypatch,
+        "vllm.model_executor.models",
+        ModelRegistry=types.SimpleNamespace(register_model=lambda *_args: None),
+    )
+    _stub_module(
+        monkeypatch,
+        "vllm.v1.worker.gpu.spec_decode",
+        speculator_config=types.SimpleNamespace(_CONFIG_BY_TARGET_MODEL_TYPE={"dfly": {}}),
+    )
+    vectors = tmp_path / "steer.pt"
+    vectors.write_bytes(b"vectors")
+    monkeypatch.setenv("HY41_STEER_VECTORS", str(vectors))
+    monkeypatch.setenv("HY41_STEER_STRENGTH", strength)
+    monkeypatch.setattr(plugin, "_PLUGIN_REGISTERED", False)
+
+    plugin.register()
+    assert (engine_core.preprocess_add_request is not stock) == isolated
+
+
+# ---------------------------------------------------------------------------
+# Triton steering kernel (CUDA)
+# ---------------------------------------------------------------------------
+
+_needs_cuda_triton = pytest.mark.skipif(
+    not torch.cuda.is_available() or plugin._steer_project_kernel is None,
+    reason="CUDA and Triton required",
+)
+
+
+def _random_basis_t(rank: int, dim: int) -> torch.Tensor:
+    basis = plugin._orthonormalize_basis(torch.randn(rank, dim))
+    return basis.T.contiguous().to("cuda", torch.bfloat16)
+
+
+def _reference_projection(x: torch.Tensor, basis_t: torch.Tensor, alpha: torch.Tensor) -> torch.Tensor:
+    """PyTorch ``bf16(x - alpha * (x @ B) @ B.T)`` with the projection in FP32."""
+    xf, bt = x.float(), basis_t.float()
+    a = alpha.float().view(-1, *[1] * (x.ndim - 1))
+    return (xf - a * ((xf @ bt.T) @ bt)).bfloat16()
+
+
+def _assert_close(got: torch.Tensor, ref: torch.Tensor, ulps: int = 1, atol: float = 1e-5) -> None:
+    got, ref = got.float(), ref.float()
+    assert ((got - ref).abs() <= ulps * 2**-7 * ref.abs() + atol).all()  # 2**-7: BF16 ulp
+
+
+@_needs_cuda_triton
+@pytest.mark.parametrize("streams", [None, 4])
+@pytest.mark.parametrize("rank", [1, 3, 8])
+def test_cuda_steer_kernel_matches_pytorch_reference(rank, streams):
+    torch.manual_seed(rank)
+    T, D = 37, 3072  # Hy4.1-Flash hidden size, not a power of two
+    basis_t = _random_basis_t(rank, D)
+    mask = torch.tensor([0.0, 1.0, 0.5, -0.75, 0.0], device="cuda", dtype=torch.bfloat16).repeat(8)
+    x = torch.randn((T, D) if streams is None else (T, streams, D), device="cuda").bfloat16()
+    before = x.clone()
+
+    assert steer_project_inplace(x, basis_t, mask)
+    alpha = mask[:T]
+    assert torch.equal(x[alpha == 0], before[alpha == 0])  # unsteered tokens stay bit-identical
+    _assert_close(x, _reference_projection(before, basis_t, alpha))
+
+    with pytest.raises(RuntimeError, match="mask buffer too small"):
+        steer_project_inplace(x, basis_t, mask[: T - 1])
+
+
+@_needs_cuda_triton
+def test_cuda_steer_kernel_replays_with_a_new_mask():
+    """One captured CUDA graph must serve normal and steered batches as the mask is rewritten."""
+    torch.manual_seed(0)
+    basis_t = _random_basis_t(3, 3072)
+    fresh = torch.randn(6, 4, 3072, device="cuda").bfloat16()
+    x, mask = fresh.clone(), torch.zeros(6, device="cuda", dtype=torch.bfloat16)
+    steer_project_inplace(x, basis_t, mask)  # compile outside the capture
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        steer_project_inplace(x, basis_t, mask)
+
+    graph.replay()
+    assert torch.equal(x, fresh)
+    mask[2:4] = 1.0
+    graph.replay()
+    assert torch.equal(x[[0, 1, 4, 5]], fresh[[0, 1, 4, 5]])
+    _assert_close(x, _reference_projection(fresh, basis_t, mask))
+
+
+class _RepeatedOutputLayer(_DummyDecoderLayer):
+    def forward(self, x: torch.Tensor):
+        return (x, x)
+
+
+@_needs_cuda_triton
+@pytest.mark.parametrize("rank, in_place", [(8, True), (9, False)])
+def test_cuda_hook_uses_kernel_up_to_rank_8_and_projects_once(tmp_path, rank, in_place):
+    torch.manual_seed(rank)
+    D = 32
+    vectors = torch.randn(rank, D)
+    v_path = tmp_path / "steer.pt"
+    torch.save({2: vectors, 3: vectors}, v_path)
+    model = _DummyModel(n_layers=4, hidden_size=D)
+    model.model.layers[3] = _RepeatedOutputLayer(3, D)
+    model.cuda()
+    # strength != 1: projecting twice would remove (1 - 0.5**2) instead of 0.5 of the component
+    assert install_hy41_residual_steering(
+        model, vectors_path=str(v_path), strength=0.5, mode="abliterate", per_request=True, max_tokens=16
+    ) == [2, 3]
+    set_hy41_steer_token_mask(["chatcmpl-ok", "steer-1"], [0, 2, 5], n_actual=5, n_padded=6)
+
+    fresh = torch.randn(6, 4, D, device="cuda").bfloat16()
+    layer = model.model.layers[2]
+    ref = _reference_projection(fresh, layer._hy41_steer_basis_t, layer._hy41_steer_mask[:6])
+    for lid in (2, 3):
+        h_in = fresh.clone()
+        h_out, residual = model.model.layers[lid](h_in)
+        assert (h_out is h_in) == in_place
+        assert torch.equal(h_out[[0, 1, 5]], fresh[[0, 1, 5]])
+        _assert_close(h_out, ref, ulps=2, atol=0.02)  # the rank-9 fallback projects in BF16
+    assert residual is h_out

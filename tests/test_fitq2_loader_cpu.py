@@ -24,6 +24,7 @@ Verifies:
 from __future__ import annotations
 
 import ast
+import dataclasses
 import hashlib
 import importlib.util
 import json
@@ -88,6 +89,15 @@ def _decode_input_major_packed(
     )
     orig = ref_codec.unrotate(rot, sig_in, rot_in, sig_out, rot_out)
     return rot, orig
+
+
+def _plain8_expert_matrix(streams_i32: np.ndarray, n: int, k: int) -> np.ndarray:
+    """Read ``[n, k]`` uint8 back from a tiled plain8 expert with csrc_v2's byte formula."""
+    rows, cols = np.indices((n, k))
+    tile_w = np.minimum(64, k - 64 * (cols // 64))  # < 64 only in the last tile when k % 64 != 0
+    off = (rows // 16) * 16 * k + (cols // 64) * 1024 + (rows % 16) * tile_w + cols % 64
+    assert np.array_equal(np.sort(off, axis=None), np.arange(n * k))  # every byte used exactly once
+    return np.ascontiguousarray(streams_i32).view(np.uint8)[off]
 
 
 def _fwht_f32(x: np.ndarray, b: int) -> np.ndarray:
@@ -896,6 +906,112 @@ def test_shared_dn_sign_and_unrotated_moe_experts(tmp_path: Path):
         assert p.gu_out_signs_i32.shape == (0,)
         assert p.dn_out_signs_i32.shape == (0,)
         assert p.expert_meta_i64[1, 0] == 15 and p.expert_meta_i64[1, 1] == 15
+
+
+@pytest.mark.parametrize("n, k", [(16, 16), (16, 64), (48, 80), (64, 208), (256, 384)])
+def test_tile_plain8_expert_matches_kernel_byte_formula(n: int, k: int):
+    q = np.random.default_rng(1000 * n + k).integers(0, 256, size=(n, k), dtype=np.uint8)
+    streams = fl.tile_plain8_expert(q)
+    assert streams.dtype == np.int32 and streams.shape == (n * k // 4,)
+    assert np.array_equal(_plain8_expert_matrix(streams, n, k), q)
+    if k % 64 == 0:
+        tiles = q.reshape(n // 16, 16, k // 64, 64).transpose(0, 2, 1, 3)  # [N/16][K/64][16][64]
+        assert np.array_equal(streams.view(np.uint8), tiles.reshape(-1))
+    with pytest.raises(ValueError, match="multiples of 16"):
+        fl.tile_plain8_expert(q[:, :8])
+
+
+@pytest.mark.parametrize("tp_size", [1, 2])
+@pytest.mark.parametrize("D, I_full, rot", [(256, 256, 128), (80, 96, 1)])
+def test_plain8_experts_are_tiled_after_tp_slicing(tmp_path: Path, D: int, I_full: int, rot: int, tp_size: int):
+    """The tiles cover the TP-local matrix; D=80 and I_loc=96/48 also exercise the partial last tile."""
+    ckpt_dir = _build_synthetic_moe_checkpoint(
+        tmp_path / "moe_plain8",
+        hidden=D,
+        inter_full=I_full,
+        expert_specs=[(0, "plain8", "plain8"), (1, "fq3", "plain8"), (2, "plain8", "fq3")],
+        gu_rot_in=rot,
+        gu_rot_out=rot,
+        dn_rot_in=rot,
+        dn_rot_out=rot,
+        a8_block_size=128 if rot > 1 else None,
+        include_plain8_linear=False,
+    )
+    I_loc = I_full // tp_size
+    with fl.Fitq2Checkpoint(ckpt_dir) as ckpt:
+
+        def _raw(eid: int, part: str, n: int, k: int) -> np.ndarray:
+            name = f"model.layers.3.ffn.experts.{eid}.{part}"
+            return ckpt.read_part_array(name, "u8", np.uint8).reshape(n, k)
+
+        for rank in range(tp_size):
+            p = ckpt.pack_moe_layer(3, tp_rank=rank, tp_size=tp_size)
+            loc = slice(rank * I_loc, (rank + 1) * I_loc)
+            for e in (0, 2):
+                gate, up = np.split(_raw(e, "gate_up", 2 * I_full, D), 2)
+                off = int(p.expert_meta_i64[e, 2])
+                got = _plain8_expert_matrix(p.gu_streams_i32[off : off + 2 * I_loc * D // 4], 2 * I_loc, D)
+                assert np.array_equal(got, np.concatenate([gate[loc], up[loc]]))
+            for e in (0, 1):
+                off = int(p.expert_meta_i64[e, 3])
+                got = _plain8_expert_matrix(p.dn_streams_i32[off : off + D * I_loc // 4], D, I_loc)
+                assert np.array_equal(got, _raw(e, "down", D, I_full)[:, loc])
+
+
+def test_unfused_plain8_experts_are_tiled(tmp_path: Path):
+    # With hidden == inter, three plain8 `down` tensors that share one sign_in can stand in for
+    # an unfused expert's w1 [I, D], w3 [I, D] and w2 [D, I].
+    ckpt_dir = _build_synthetic_moe_checkpoint(
+        tmp_path / "moe_plain8_unfused",
+        hidden=256,
+        inter_full=256,
+        expert_specs=[(e, "fq3", "plain8") for e in range(3)],
+        shared_dn_sign=True,
+        include_plain8_linear=False,
+    )
+    names = tuple(f"model.layers.3.ffn.experts.{e}.down" for e in range(3))
+    with fl.Fitq2Checkpoint(ckpt_dir) as ckpt:
+        w1, w3, w2 = (ckpt.read_part_array(nm, "u8", np.uint8).reshape(256, 256) for nm in names)
+        for rank in range(2):
+            loc = slice(128 * rank, 128 * (rank + 1))
+            p = ckpt._pack_expert_pairs(layer_idx=3, pairs={0: names}, label="unfused", tp_rank=rank, tp_size=2)
+            got_gu = _plain8_expert_matrix(p.gu_streams_i32, 256, 256)
+            assert np.array_equal(got_gu, np.concatenate([w1[loc], w3[loc]]))
+            assert np.array_equal(_plain8_expert_matrix(p.dn_streams_i32, 256, 128), w2[:, loc])
+
+
+def test_prepack_cache_of_older_layout_is_never_loaded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A layout-1 cache (row-major plain8 experts) has identical sizes, so only the version can reject it."""
+    ckpt_dir = _build_synthetic_moe_checkpoint(
+        tmp_path / "moe_plain8_cache",
+        expert_specs=[(0, "plain8", "plain8"), (1, "fq3", "fq3")],
+        include_plain8_linear=False,
+    )
+    cache = tmp_path / "prepack_cache"
+    with fl.Fitq2Checkpoint(ckpt_dir) as ckpt:
+        fresh = ckpt.pack_moe_layer(3, tp_rank=0, tp_size=2)
+        q_gu = _plain8_expert_matrix(fresh.gu_streams_i32[: 256 * 256 // 4], 256, 256)
+        row_major = fresh.gu_streams_i32.copy()
+        row_major[: 256 * 256 // 4] = q_gu.reshape(-1).view(np.int32)
+        assert not np.array_equal(row_major, fresh.gu_streams_i32)
+        with monkeypatch.context() as mp:
+            mp.setattr(fl, "_PREPACK_LAYOUT", 1)
+            mp.setattr(fl, "_PREPACK_FORMAT", "fitq2-prepack/1")
+            old_bin = fl.save_prepacked_moe_layer(cache, dataclasses.replace(fresh, gu_streams_i32=row_major))
+        key = (cache, fresh.weights_sha256, 3, 0, 2)
+        assert fl.load_prepacked_moe_layer(*key) is None
+
+        # The .json format key rejects old files on its own, even if they sit at the current path.
+        new_bin, new_meta = fl._prepack_paths(*key)
+        new_bin.parent.mkdir(parents=True)
+        shutil.copyfile(old_bin, new_bin)
+        shutil.copyfile(old_bin.with_suffix(".json"), new_meta)
+        assert fl.load_prepacked_moe_layer(*key) is None
+
+        got = ckpt.pack_moe_layer(3, tp_rank=0, tp_size=2, prepack_cache_dir=cache)
+        assert np.array_equal(got.gu_streams_i32, fresh.gu_streams_i32)
+        cached = fl.load_prepacked_moe_layer(*key)
+        assert cached is not None and np.array_equal(cached.gu_streams_i32, fresh.gu_streams_i32)
 
 
 # ---------------------------------------------------------------------------

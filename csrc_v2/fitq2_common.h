@@ -90,8 +90,11 @@ inline int64_t general_h_slots_v2(int64_t R, int64_t A, int64_t D, int64_t I) {
 //     for SM80 cp.async.cg 16-byte transfers on the fast path.
 //   gu_srow / dn_srow hold FP32 s_row; MoE kernels multiply by canonical code_unit(code_id) (loader pre-scales
 //     s_row by rec_unit / code_unit(code_id) if a checkpoint overrides the default manifest unit, P1-8).
-//   gu_streams / dn_streams store input_major [K/16, N/16, W] tiles per packed expert (or row-major uint8
-//     [N, K] for plain8 code_id == 15).
+//   gu_streams / dn_streams store input_major [K/16, N/16, W] tiles per packed expert. plain8 experts
+//     (code_id == 15) are tiled uint8 [N/16][K/64][16][64], written by fitq2_loader.py::tile_plain8_expert:
+//       byte(n, k) = (n / 16) * 16 * K + (k / 64) * 1024 + (n % 16) * 64 + (k % 64)
+//     (if K % 64 != 0, the last tile of each band is [16][K % 64]; general path only).
+//     fitq2_linear_a8 plain8 streams are NOT tiled: they stay row-major uint8 [N, K].
 struct CallV2 {
   const __nv_bfloat16* x;
   const int* ids;

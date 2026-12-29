@@ -542,10 +542,14 @@ __global__ void __launch_bounds__(256) moe_gemm_a8_kernel(
             qa = static_cast<int>(fitq2::decode_quad(tj, code, lane) ^ xor_mask);
             qb = static_cast<int>(fitq2::decode_quad(tj, code, lane + 32) ^ xor_mask);
           } else {
-            const int64_t off_a = int64_t(r0 + wr * 16 + ra) * K + int64_t(ki) * 16 + 4 * cg;
-            const int64_t off_b = int64_t(r0 + wr * 16 + rb) * K + int64_t(ki) * 16 + 4 * cg;
-            qa = static_cast<int>(*reinterpret_cast<const uint32_t*>(streams_u8 + off_a) ^ 0x80808080u);
-            qb = static_cast<int>(*reinterpret_cast<const uint32_t*>(streams_u8 + off_b) ^ 0x80808080u);
+            // Expert plain8 is tiled [N/16][K/64][16][64] (fitq2_common.h). When K % 64 != 0 the last tile of each
+            // 16-row band is K % 64 bytes wide, so a band always holds exactly 16 * K bytes.
+            const int kt64 = ki >> 2;
+            const int tile_w = min(64, K - 64 * kt64);
+            const uint8_t* tile =
+                streams_u8 + int64_t(ni) * 16 * K + int64_t(kt64) * 1024 + 16 * (ki & 3) + 4 * cg;
+            qa = static_cast<int>(*reinterpret_cast<const uint32_t*>(tile + ra * tile_w) ^ 0x80808080u);
+            qb = static_cast<int>(*reinterpret_cast<const uint32_t*>(tile + rb * tile_w) ^ 0x80808080u);
           }
 #pragma unroll
           for (int t = 0; t < kTokP; ++t) {

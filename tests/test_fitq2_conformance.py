@@ -29,6 +29,7 @@ Gates:
                   - swiglu_limit clamping (limit=1.0 vs limit=10.0 vs limit=0.0)
                   - Shared vs per-expert dn_sign_in, unrotated (rot=1) empty sign tensors, bf16/fp32 topk_w
                   - Determinism & CUDA Graph capture + replay (including mutated input buffers)
+                  - plain8 experts in the tiled [N/16][K/64][16][64] layout, uniform and mixed with fq4
 """
 from __future__ import annotations
 
@@ -215,6 +216,19 @@ def decode_input_major_tiles(streams_u32: np.ndarray, N: int, K: int, code: str)
     arr = np.ascontiguousarray(streams_u32, dtype=np.uint32).reshape(K // 16, N // 16, ct.W)
     q_tiles = decode_rings(arr.reshape(-1, ct.W), 256, ct).reshape(K // 16, N // 16, 16, 16)
     return np.ascontiguousarray(q_tiles.transpose(1, 2, 0, 3).reshape(N, K))
+
+
+def tile_plain8_expert_stream(q_u8: np.ndarray) -> np.ndarray:
+    """Tile a plain8 expert [N, K] as [N/16][K/64][16][64], from the byte formula in fitq2_common.h.
+
+    Written independently of serve/fitq2_loader.py::tile_plain8_expert so a layout mistake cannot cancel out.
+    """
+    N, K = q_u8.shape
+    n, k = np.indices((N, K))
+    tile_w = np.minimum(64, K - 64 * (k // 64))  # < 64 only in the last tile of a band when K % 64 != 0
+    out = np.empty(N * K, dtype=np.uint8)
+    out[(n // 16) * 16 * K + (k // 64) * 1024 + (n % 16) * tile_w + k % 64] = q_u8
+    return out.view(np.uint32)
 
 
 def metrics(got: np.ndarray, ref: np.ndarray) -> dict[str, float]:
@@ -843,13 +857,10 @@ class SynFitq2MoELayer:
         for e in range(self.Kl):
             gc, dc = gu_codes[e], dn_codes[e]
             gc_id, dc_id = CODE_IDS[gc], CODE_IDS[dc]
-            Wg, Wd = CODE_TYPES_V2[gc].W, CODE_TYPES_V2[dc].W
 
-            # Input-major streams: gate_up [D/16, 2*I/16, Wg], down [I/16, D/16, Wd]
-            gu_w = rng.integers(0, 2**32, size=(D // 16, (2 * I) // 16, Wg), dtype=np.uint64).astype(np.uint32)
-            dn_w = rng.integers(0, 2**32, size=(I // 16, D // 16, Wd), dtype=np.uint64).astype(np.uint32)
-            if e == 0:
-                gu_w[:2, :2, :] = 0  # legal all-zero tiles (q == 0)
+            # Input-major streams: gate_up [D/16, 2*I/16, Wg], down [I/16, D/16, Wd]; plain8 experts are tiled bytes
+            gu_w, q_gu = self._random_weight(rng, 2 * I, D, gc, zero_corner=(e == 0))  # legal all-zero tiles (q == 0)
+            dn_w, q_dn = self._random_weight(rng, D, I, dc)
 
             # Raw manifest FP32 s_row; scale ~ 2/sqrt(K) keeps activations O(1) after multiplying by canonical unit
             gu_sr = (rng.uniform(0.5, 1.5, size=2 * I) * (2.0 * scale_mult / math.sqrt(D))).astype(np.float32)
@@ -859,9 +870,7 @@ class SynFitq2MoELayer:
             dn_os = rng.integers(0, 2**32, size=(D + 31) // 32, dtype=np.uint64).astype(np.uint32)
             dn_is = rng.integers(0, 2**32, size=(I + 31) // 32, dtype=np.uint64).astype(np.uint32)
 
-            # Decode rotated weights in exact FORMAT.md §2 FP32 chain (stored on CPU as FP32 to cap GPU VRAM)
-            q_gu = decode_input_major_tiles(gu_w, 2 * I, D, gc)
-            q_dn = decode_input_major_tiles(dn_w, D, I, dc)
+            # Rotated weights in exact FORMAT.md §2 FP32 chain (stored on CPU as FP32 to cap GPU VRAM)
             wt_gu = ((q_gu.astype(np.float32) - np.float32(code_centre_f32(gc))) * np.float32(code_unit_f32(gc))) * gu_sr[:, None]
             wt_dn = ((q_dn.astype(np.float32) - np.float32(code_centre_f32(dc))) * np.float32(code_unit_f32(dc))) * dn_sr[:, None]
 
@@ -900,6 +909,17 @@ class SynFitq2MoELayer:
             gu_stream_parts, dn_stream_parts, gu_srow_parts, dn_srow_parts,
             gu_os_list, dn_os_list, dn_is_list, meta, gu_sign_in_u32,
         )
+
+    @staticmethod
+    def _random_weight(rng, N: int, K: int, code: str, zero_corner: bool = False) -> tuple[np.ndarray, np.ndarray]:
+        """Random expert matrix as (u32 stream words in fitq2_moe_fused layout, decoded uint8 [N, K])."""
+        if code == "plain8":
+            q = rng.integers(0, 256, size=(N, K), dtype=np.uint8)
+            return tile_plain8_expert_stream(q), q
+        w = rng.integers(0, 2**32, size=(K // 16, N // 16, CODE_TYPES_V2[code].W), dtype=np.uint64).astype(np.uint32)
+        if zero_corner:
+            w[:2, :2, :] = 0
+        return w, decode_input_major_tiles(w, N, K, code)
 
     def _init_from_prebuilt(self, pb: dict[str, Any]) -> None:
         self._raw_experts = pb["raw_experts"]
@@ -1603,6 +1623,29 @@ def run_gate3_moe_parity(ops, dev, verbose: bool = False) -> list[str]:
             ops.fitq2_moe_debug_knob(k, v)
     print(f"    -- Fast-kernel optimization checks (ctas=3, split_dn=2 odd-nbK, split_gu=4 parity-mix, prefill A=480): "
           f"{'PASS' if len(fails) == before else 'FAIL'} --")
+
+    # 3H. plain8 experts: known weights in the tiled [N/16][K/64][16][64] layout against the FP64 reference, on both
+    #     paths. Random-byte parity tests cannot see a wrong stride; this can.
+    before = len(fails)
+    for p_idx, (tag, D, I, top_k, Kl, n_miss, g_pal, d_pal) in enumerate((
+        ("DSV4.1 plain8 (odd nb_K=9)", 5120, 1152, 6, 9, 3, ["plain8"], ["plain8"]),
+        ("Hy4.1F plain8+fq4 mix", 1536, 768, 16, 20, 4, ["plain8", "fq4"], ["fq4", "plain8", "plain8"]),
+        ("Hy4.1F plain8 I=1536", 1536, 1536, 16, 20, 4, ["plain8"], ["plain8"]),
+    )):
+        layer = SynFitq2MoELayer(
+            dev, D, I, [g_pal[e % len(g_pal)] for e in range(Kl)], [d_pal[e % len(d_pal)] for e in range(Kl)],
+            n_miss=n_miss, seed=9000 + p_idx * 31,
+        )
+        for M in MOE_BATCH_SIZES:  # A = M * top_k up to 1024 on Hy4.1: decode (TR=8) and prefill (TR=32) tiles
+            verify_case(layer, top_k, M, tag, seed=9100 + p_idx * 100 + M)
+        del layer
+        torch.cuda.empty_cache()
+    # D % 64 and I % 64 != 0 (partial last tile) is only reachable on the general path.
+    layer = SynFitq2MoELayer(dev, 208, 80, ["plain8"] * 6, ["plain8"] * 6, n_miss=2, seed=9400)
+    verify_case(layer, 4, 16, "plain8 partial tile (D=208, I=80)", rot=(1, 1, 1, 1), a8_block_size=16, seed=9401,
+                expect_fast=False)
+    del layer
+    print(f"    -- plain8 experts, tiled layout (fast + general vs FP64): {'PASS' if len(fails) == before else 'FAIL'} --")
     print(f"    Gate 3 summary: {'PASS' if not fails else f'FAIL ({len(fails)} issues)'}")
     return fails
 

@@ -34,6 +34,8 @@ Bridges four subsystems cleanly for ``wrldsuksgo2mars/Hy4.1-flash-FITQ2-4bpw``:
 """
 from __future__ import annotations
 
+import functools
+import hashlib
 import os
 import re
 import sys
@@ -122,6 +124,12 @@ def is_engram_preload_enabled() -> bool:
 def is_engram_verify_enabled() -> bool:
     """Return True iff eager-mode staged-vs-direct Engram verification is enabled."""
     raw = os.environ.get("HY41_ENGRAM_VERIFY", "0").strip().lower()
+    return raw in ("1", "true", "yes", "on")
+
+
+def is_indexer_fused_enabled() -> bool:
+    """Return True iff the fused SM80 Triton IndexPool kernels (``indexpool_sm80.py``) are enabled."""
+    raw = os.environ.get("HY41_INDEXER_FUSED", "0").strip().lower()
     return raw in ("1", "true", "yes", "on")
 
 # Latent MoE geometry (layers 1..41, TP=1 under PP=2)
@@ -686,6 +694,22 @@ class PickGroupsWriting(PickGroups):
         out.copy_(best)
 
 
+class PickGroupsFused(PickGroupsWriting):
+    """``PickGroupsWriting`` with every eager op after ``decode_topk`` fused into one Triton launch."""
+
+    def forward(self, scores, upper, _, out, count, width):
+        from vllm.models.deepseek_v41.nvidia.specialized_decode.ampere.topk import decode_topk
+
+        from .indexpool_sm80 import trim_groups_sm80
+
+        wanted = -(-count // 4) * 4
+        if wanted == count:  # nothing to trim
+            return super().forward(scores, upper, _, out, count, width)
+        best = out.new_full((out.shape[0], wanted), -1)
+        decode_topk(scores, upper, best)
+        trim_groups_sm80(scores, best, out)
+
+
 def _make_ampere_index_pool_cls():
     from vllm.config import CUDAGraphMode
     from vllm.forward_context import get_forward_context
@@ -704,6 +728,7 @@ def _make_ampere_index_pool_cls():
             if self.num_heads != 16:
                 raise NotImplementedError("Hy4.1-Flash on SM80: 16 scoring heads expected")
             self.picks = (PickGroups(), PickGroupsWriting())
+            self.fused_pick = PickGroupsFused()  # replaces picks[1] under HY41_INDEXER_FUSED
 
         def forward(self, hidden_states, q_c, positions, rope=None):
             out = self.topk_indices_buffer[: hidden_states.shape[0]]
@@ -735,12 +760,7 @@ def _make_ampere_index_pool_cls():
                     self.ratio,
                 )
             )
-            fused_idx = os.environ.get("HY41_INDEXER_FUSED", "0").strip().lower() in (
-                "1",
-                "true",
-                "yes",
-                "on",
-            )
+            fused_idx = is_indexer_fused_enabled()
             if fused_idx:
                 from .indexpool_sm80 import pool_quantize_write_sm80, quantize_query_sm80
 
@@ -848,6 +868,7 @@ def _make_ampere_index_pool_cls():
                 )
                 self._hy41_every_buf = every_buf
             every = every_buf[: code.shape[0], :pages]
+            pick = self.fused_pick if is_indexer_fused_enabled() else self.picks[1]
             step = max(1, logits_budget() // (4 * pages * INDEX_POOL_PAGE_SIZE))
             for at in range(0, code.shape[0], step):
                 s = slice(at, at + step)
@@ -870,7 +891,7 @@ def _make_ampere_index_pool_cls():
                     alive[s],
                     self.ratio,
                     out[s],
-                    self.picks[1],
+                    pick,
                 )
 
         def _gathered(self, cache, table, count, code, weight, upper, logical, alive, out):
@@ -1925,6 +1946,11 @@ _ACTIVE_STEER_DEFAULT_ALPHA: float = 0.0
 _ACTIVE_STEER_PER_REQUEST: bool = False
 
 
+def _is_steered_request(req_id: Any) -> bool:
+    """Single test for a steered request, shared by the token mask and the KV-cache isolation."""
+    return "steer-" in str(req_id)
+
+
 def set_hy41_steer_token_mask(
     req_ids: Sequence[str],
     query_start_loc_np: Any,
@@ -1952,7 +1978,7 @@ def set_hy41_steer_token_mask(
     alpha = float(_ACTIVE_STEER_DEFAULT_ALPHA)
     if alpha != 0.0 and n_act > 0 and req_ids:
         for i, rid in enumerate(req_ids):
-            if "steer-" in str(rid):
+            if _is_steered_request(rid):
                 q0 = int(query_start_loc_np[i])
                 q1 = int(query_start_loc_np[i + 1])
                 if q1 > q0:
@@ -2086,6 +2112,74 @@ def _orthonormalize_basis(v: Any) -> Any | None:
     raise ValueError(f"Steering tensor must be 1D [D] or 2D [R, D], got shape {tuple(vf.shape)}")
 
 
+STEER_KERNEL_MAX_RANK: int = 8
+
+if triton is not None and tl is not None:
+
+    @triton.jit
+    def _steer_project_kernel(
+        X,
+        BasisT,
+        Mask,
+        STREAMS,
+        D,
+        RANK: tl.constexpr,
+        BD: tl.constexpr,
+    ):
+        # One program per residual row; a [T, S, D] residual has S rows per token
+        row = tl.program_id(0)
+        alpha = tl.load(Mask + row // STREAMS).to(tl.float32)
+        if alpha == 0.0:
+            return
+        d = tl.arange(0, BD)
+        live = d < D
+        here = X + row.to(tl.int64) * D + d
+        x = tl.load(here, live, 0.0).to(tl.float32)
+        removed = tl.zeros((BD,), dtype=tl.float32)  # (x @ B) @ B.T
+        for r in tl.static_range(RANK):
+            b = tl.load(BasisT + r * D + d, live, 0.0).to(tl.float32)
+            removed += tl.sum(x * b, 0) * b
+        tl.store(here, (x - alpha * removed).to(tl.bfloat16), live)
+
+else:  # pragma: no cover
+    _steer_project_kernel = None
+
+
+def steer_project_inplace(x: Any, basis_t: Any, mask: Any) -> bool:
+    """Apply ``x[t] -= mask[t] * (x[t] @ B) @ B.T`` in place with one Triton launch.
+
+    ``x`` is a BF16 ``[T, D]`` or ``[T, S, D]`` residual and ``basis_t`` the contiguous ``B.T [R, D]``. The
+    projection runs in FP32, and tokens whose ``mask`` entry is 0 are never written. Returns False with
+    ``x`` untouched when the caller must use the PyTorch path (CPU, rank > 8, other dtypes or layouts).
+    """
+    rank, dim = basis_t.shape
+    if (
+        _steer_project_kernel is None
+        or not x.is_cuda
+        or x.dtype != torch.bfloat16
+        or x.ndim not in (2, 3)
+        or not x.is_contiguous()
+        or rank > STEER_KERNEL_MAX_RANK
+    ):
+        return False
+    if x.shape[0] > mask.shape[0]:  # the kernel would read alpha past the end of the buffer
+        raise RuntimeError(f"HY41 steer mask buffer too small: {x.shape[0]} tokens > {mask.shape[0]}")
+    rows = x.numel() // dim
+    if rows:
+        block = triton.next_power_of_2(dim)
+        _steer_project_kernel[(rows,)](
+            x,
+            basis_t,
+            mask,
+            rows // x.shape[0],
+            dim,
+            RANK=rank,
+            BD=block,
+            num_warps=4 if block <= 4096 else 8,
+        )
+    return True
+
+
 def install_hy41_residual_steering(
     model: Any,
     *,
@@ -2111,6 +2205,8 @@ def install_hy41_residual_steering(
 
     Handles both 2D ``[T, D]`` and Hy4.1 iHC multi-stream ``[T, S, D]`` residual tensors
     with pure GPU tensor ops (zero CPU sync, 100% FULL_AND_PIECEWISE CUDA-graph capturable).
+    ``abliterate`` up to rank 8 on CUDA updates the layer output in place with one Triton
+    launch (``steer_project_inplace``); every other case uses the PyTorch expressions above.
     Returns sorted list of hooked local layer indices.
     """
     global _ACTIVE_STEER_MASK_GPU, _ACTIVE_STEER_MASK_CPU
@@ -2215,6 +2311,8 @@ def install_hy41_residual_steering(
             def _apply_tensor(x: Any, basis: Any, basis_t: Any, mask: Any):
                 if not isinstance(x, torch.Tensor) or x.shape[-1] != basis.shape[0]:
                     return x
+                if m == "abliterate" and steer_project_inplace(x, basis_t, mask):
+                    return x
                 if basis.dtype != x.dtype:
                     basis = basis.to(x.dtype)
                     basis_t = basis_t.to(x.dtype)
@@ -2242,7 +2340,8 @@ def install_hy41_residual_steering(
                         and isinstance(out[1], torch.Tensor)
                         and out[1].shape[-1] == basis.shape[0]
                     ):
-                        r_new = _apply_tensor(out[1], basis, basis_t, mask)
+                        # The same tensor returned twice must not be projected twice in place
+                        r_new = h_new if out[1] is out[0] else _apply_tensor(out[1], basis, basis_t, mask)
                         return (h_new, r_new, *out[2:])
                     return (h_new, *out[1:])
                 return _apply_tensor(out, basis, basis_t, mask)
@@ -2301,6 +2400,47 @@ def _make_model_wrappers():
     return Fitq2HYV4FlashForCausalLM, Fitq2HYV4FlashVLForConditionalGeneration
 
 
+def _steer_kv_tag() -> str | None:
+    """Digest of every setting that changes steered KV contents, or None when steering is off."""
+    vpath = os.environ.get("HY41_STEER_VECTORS", "").strip()
+    alpha = float(os.environ.get("HY41_STEER_STRENGTH", "0.0"))
+    if not vpath or alpha == 0.0:
+        return None
+    mode = os.environ.get("HY41_STEER_MODE", "abliterate").strip().lower()
+    layers = _parse_layer_filter(os.environ.get("HY41_STEER_LAYERS", ""))
+    digest = hashlib.sha256(Path(vpath).read_bytes())
+    digest.update(repr((mode, alpha, None if layers is None else sorted(layers))).encode())
+    return digest.hexdigest()[:16]
+
+
+def _isolate_steered_kv(tag: str) -> None:
+    """Keep KV written by ``steer-`` requests out of every other request's prefix cache.
+
+    Steering changes the hidden states and so the KV, but nothing in vLLM's block hashes knows about it: a
+    normal chat with the same prompt would reuse steered KV, and the reverse. ``cache_salt`` enters the
+    first block hash and every later block chains from it, so salting the request before EngineCore builds
+    its ``Request`` separates the two. ``block_hashes`` precomputed by the frontend lack the salt; clearing
+    them makes EngineCore hash the prompt itself.
+    """
+    from vllm.v1.engine.core import EngineCore
+
+    stock = EngineCore.preprocess_add_request
+    if getattr(stock, "_hy41_steer_isolated", False):
+        return
+
+    @functools.wraps(stock)
+    def preprocess_add_request(self, request, *args, **kwargs):
+        if _is_steered_request(request.request_id):
+            salt = f"hy41-steer:{tag}"
+            request.cache_salt = f"{request.cache_salt}|{salt}" if request.cache_salt else salt
+            if getattr(request, "block_hashes", None) is not None:
+                request.block_hashes = None
+        return stock(self, request, *args, **kwargs)
+
+    preprocess_add_request._hy41_steer_isolated = True
+    EngineCore.preprocess_add_request = preprocess_add_request
+
+
 _PLUGIN_REGISTERED = False
 
 
@@ -2321,6 +2461,9 @@ def register() -> None:
     speculator_config._CONFIG_BY_TARGET_MODEL_TYPE["dfly"]["hy_v4_flash"] = (
         f"{Fitq2Hy4DFlyConfig.__module__}.{Fitq2Hy4DFlyConfig.__name__}"
     )
+    steer_tag = _steer_kv_tag()
+    if steer_tag is not None:
+        _isolate_steered_kv(steer_tag)
 
 
 def __getattr__(name: str) -> Any:

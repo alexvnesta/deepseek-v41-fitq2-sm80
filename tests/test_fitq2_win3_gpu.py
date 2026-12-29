@@ -104,7 +104,7 @@ def allocate_layer_gpu(dev, D: int, I_loc: int, expert_codes: list[str], seed: i
 
     for e, cname in enumerate(expert_codes):
         cid = CODE_IDS[cname]
-        if cid == 15:  # plain8: row-major uint8 [N, K] packed as u32 words (16B aligned)
+        if cid == 15:  # plain8: tiled uint8 [N/16][K/64][16][64] as u32 words (random bytes, 16B aligned)
             gu_words = ((2 * I_loc * D) // 4 + 3) & ~3
             dn_words = ((D * I_loc) // 4 + 3) & ~3
         else:

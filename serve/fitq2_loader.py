@@ -411,6 +411,25 @@ def untile_plain8_input_major(streams_i32: np.ndarray, n: int, k: int) -> np.nda
     return np.ascontiguousarray(arr.transpose(1, 2, 0, 3).reshape(n, k))
 
 
+def tile_plain8_expert(q_u8: np.ndarray) -> np.ndarray:
+    """Pack a ``plain8`` MoE expert ``[N, K]`` uint8 into ``fitq2_moe_fused``'s tiled layout.
+
+    The layout is uint8 ``[N/16][K/64][16][64]`` (``csrc_v2/fitq2_common.h``), returned as 1D
+    ``int32`` words: every 16-row band stores its 64-column tiles one after another, so the
+    kernel reads each 64-element K-stage of a band as one contiguous 1 KiB run. If
+    ``K % 64 != 0`` the last tile of a band is ``[16][K % 64]`` (general path only); the size
+    is always ``N * K`` bytes. ``fitq2_linear_a8`` does not use this layout (row-major).
+    """
+    if q_u8.ndim != 2 or q_u8.dtype != np.uint8:
+        raise ValueError(f"expected 2D uint8 array, got shape={q_u8.shape}, dtype={q_u8.dtype}")
+    N, K = q_u8.shape
+    if N <= 0 or K <= 0 or (N % 16) != 0 or (K % 16) != 0:
+        raise ValueError(f"plain8 tiling requires positive multiples of 16, got [{N}, {K}]")
+    bands = q_u8.reshape(N // 16, 16, K)
+    tiles = [bands[:, :, k0 : k0 + 64].reshape(N // 16, -1) for k0 in range(0, K, 64)]
+    return np.concatenate(tiles, axis=1).reshape(-1).view(np.int32)
+
+
 def validate_tp_linear(
     shape: tuple[int, int],
     rot_in: int,
@@ -675,6 +694,7 @@ class PackedMoELayer:
       * ``gu_streams_i32`` / ``dn_streams_i32`` are 1D contiguous ``int32`` holding
         per-expert ``input_major`` ``[K/16, N/16, W]`` blocks starting at
         ``expert_meta_i64[e, 2]`` / ``expert_meta_i64[e, 3]`` (16-byte aligned).
+        ``plain8`` experts are tiled ``[N/16][K/64][16][64]`` instead (``tile_plain8_expert``).
       * ``gu_srow_f32`` / ``dn_srow_f32`` are 1D contiguous raw manifest FP32 ``s_row``
         starting at ``expert_meta_i64[e, 4]`` / ``expert_meta_i64[e, 5]``; the kernel
         multiplies by ``code_unit(code_id)`` and subtracts ``code_centre(code_id)``.
@@ -3093,19 +3113,15 @@ class Fitq2Checkpoint:
                             half_t = I_loc // 16
                             dst[:, :half_t, :] = src[:, g_t0:g_t1, :]
                             dst[:, half_t:, :] = src[:, u_t0:u_t1, :]
-                    else:  # plain8 u8 [2*I_full, D] stored row-major as i32 words
+                    else:  # plain8 u8 [2*I_full, D] row-major on disk; tiled after the TP row slice
                         sc = _get_scratch(gu_st_nb)
                         _pread_full(gu_fd, memoryview(sc), gu_st_off)
-                        q_full = sc.reshape(2 * I_full, D)
-                        if tp_size == 1:
-                            q_loc = np.ascontiguousarray(q_full)
-                        else:
-                            q_loc = np.ascontiguousarray(
-                                np.concatenate(
-                                    [q_full[i0:i1], q_full[I_full + i0 : I_full + i1]], axis=0
-                                )
+                        q_loc = sc.reshape(2 * I_full, D)
+                        if tp_size > 1:
+                            q_loc = np.concatenate(
+                                [q_loc[i0:i1], q_loc[I_full + i0 : I_full + i1]], axis=0
                             )
-                        gu_dst[...] = q_loc.view("<i4").reshape(-1)
+                        gu_dst[...] = tile_plain8_expert(q_loc)
                 else:
                     w3_fd = fds[ent["w3_sh"]]
                     w3_st_off, w3_st_nb = ent["w3_st_loc"]
@@ -3122,7 +3138,7 @@ class Fitq2Checkpoint:
                         dst[:, half_t:, :] = sc3.view("<u4").reshape(k_slabs, I_full // 16, gu_w)[
                             :, g_t0:g_t1, :
                         ]
-                    else:  # plain8 unfused w1 [I_full, D] + w3 [I_full, D]
+                    else:  # plain8 unfused w1 [I_full, D] + w3 [I_full, D], tiled as one [2*I_loc, D]
                         q_loc = np.empty((2 * I_loc, D), dtype=np.uint8)
                         sc1 = _get_scratch(gu_st_nb)
                         _pread_full(gu_fd, memoryview(sc1), gu_st_off)
@@ -3130,7 +3146,7 @@ class Fitq2Checkpoint:
                         sc3 = _get_scratch(w3_st_nb)
                         _pread_full(w3_fd, memoryview(sc3), w3_st_off)
                         q_loc[I_loc:] = sc3.reshape(I_full, D)[i0:i1]
-                        gu_dst[...] = q_loc.view("<i4").reshape(-1)
+                        gu_dst[...] = tile_plain8_expert(q_loc)
 
                 # --- gate_up s_row (raw FP32; scaled only if custom unit != default_unit) ---
                 gu_sr_off_f, gu_sr_nb = ent["gu_sr_loc"]
@@ -3206,11 +3222,10 @@ class Fitq2Checkpoint:
                     byte_off = dn_st_off + (i0 // 16) * slab_bytes
                     assert dn_dst.nbytes == dn_k_slabs * slab_bytes
                     _pread_full(dn_fd, memoryview(dn_dst.view(np.uint8)), byte_off)
-                else:  # plain8 u8 [D, I_full] stored row-major as i32 words
+                else:  # plain8 u8 [D, I_full] row-major on disk; tiled after the TP column slice
                     sc = _get_scratch(dn_st_nb)
                     _pread_full(dn_fd, memoryview(sc), dn_st_off)
-                    q_loc = np.ascontiguousarray(sc.reshape(D, I_full)[:, i0:i1])
-                    dn_dst[...] = q_loc.view("<i4").reshape(-1)
+                    dn_dst[...] = tile_plain8_expert(sc.reshape(D, I_full)[:, i0:i1])
 
                 # --- down s_row (raw FP32, full D; scaled only if custom unit != default_unit) ---
                 dn_sr_off_f, _ = ent["dn_sr_loc"]
@@ -3405,7 +3420,14 @@ class Fitq2Checkpoint:
 # Optional fast TP=2 prepack cache (analogous to fitq_fastpack.py)
 # ---------------------------------------------------------------------------
 
-_PREPACK_FORMAT = "fitq2-prepack/1"
+# Byte-layout version of the packed arrays. It is part of the cache directory name as well as
+# the ``.json`` ``format`` key, because the sizes do not change between layouts: files of two
+# versions never share a path, so not even an interrupted or concurrent rewrite can pair one
+# version's ``.json`` with the other's ``.fitq2pack``. Bump it when any packed bytes change.
+#   1: plain8 experts row-major [N, K]
+#   2: plain8 experts tiled [N/16][K/64][16][64]
+_PREPACK_LAYOUT = 2
+_PREPACK_FORMAT = f"fitq2-prepack/{_PREPACK_LAYOUT}"
 _PREPACK_ARRAYS: tuple[tuple[str, str], ...] = (
     ("gu_streams_i32", "<i4"),
     ("dn_streams_i32", "<i4"),
@@ -3429,7 +3451,7 @@ def _prepack_paths(
     tp_rank: int,
     tp_size: int,
 ) -> tuple[Path, Path]:
-    sub = Path(cache_dir) / weights_sha256[:16] / f"tp{tp_size}_r{tp_rank}"
+    sub = Path(cache_dir) / weights_sha256[:16] / f"tp{tp_size}_r{tp_rank}_v{_PREPACK_LAYOUT}"
     stem = sub / f"layer_{layer_idx:03d}"
     return stem.with_suffix(".fitq2pack"), stem.with_suffix(".json")
 

@@ -10,6 +10,9 @@ E4M3FN encoder matching ``csrc/fp8_index.cu:21-25``, preserving:
   - BF16 rounding of FWHT outputs prior to ``amax`` (``fp8_index.cu:106``)
   - exact integer power-of-two scale calculation
   - null-page-0 guard (``live = live & (block != 0)``) before cache stores
+
+``trim_groups_sm80`` additionally fuses the eager trim that follows ``decode_topk``
+in ``PickGroupsWriting``.
 """
 from __future__ import annotations
 
@@ -285,6 +288,79 @@ def _pool_quantize_write_sm80_kernel(
         CacheWords + (base + PAGE * 128 + page_row * 4) // 4,
         _encoded_scale(scale, MX),
         write_live,
+    )
+
+
+@triton.jit
+def _trim_groups_sm80_kernel(
+    Scores,
+    Best,
+    Out,
+    SCORES_ROW,
+    SCORES_COL,
+    BEST_ROW,
+    OUT_ROW,
+    OUT_COL,
+    WANTED: tl.constexpr,
+    DROP: tl.constexpr,
+    BN: tl.constexpr,
+):
+    row = tl.program_id(0).to(tl.int64)
+    position = tl.arange(0, BN)
+    real = position < WANTED
+    best = tl.load(Best + row * BEST_ROW + position, real, -1)
+    score = tl.load(
+        Scores + row * SCORES_ROW + tl.maximum(best, 0) * SCORES_COL,
+        real & (best >= 0),
+        float("-inf"),
+    )
+    # Compare scores as order-preserving int32 keys, the total order torch.topk's radix select uses
+    bits = score.to(tl.float32).to(tl.int32, bitcast=True)
+    key = tl.where(real, bits ^ ((bits >> 31) & 0x7FFFFFFF), 0x7FFFFFFF)
+
+    # cut: the lowest key that survives, i.e. the (DROP + 1)-th smallest counting duplicates
+    cut = tl.min(key, 0)
+    for step in tl.static_range(DROP):
+        at_or_below = tl.sum((key <= cut).to(tl.int32), 0)
+        following = tl.min(tl.where(key > cut, key, 0x7FFFFFFF), 0)
+        cut = tl.where(at_or_below <= DROP, following, cut)
+
+    # Everything above the cut in position order, then ties at the cut from the lowest position up
+    above = real & (key > cut)
+    tied = real & (key == cut)
+    above_rank = tl.cumsum(above.to(tl.int32), 0)
+    tied_rank = tl.sum(above.to(tl.int32), 0) + tl.cumsum(tied.to(tl.int32), 0)
+    slot = tl.where(above, above_rank, tied_rank) - 1
+    keep = above | (tied & (slot < WANTED - DROP))
+    tl.store(Out + row * OUT_ROW + slot * OUT_COL, best, keep)
+
+
+def trim_groups_sm80(scores: torch.Tensor, best: torch.Tensor, out: torch.Tensor) -> None:
+    """Trim every row of ``best [rows, wanted]`` to the ``out.shape[1]`` best-scoring groups.
+
+    ``best`` holds column indices into ``scores``, with ``-1`` in unused slots (scored ``-inf``). The lowest
+    scores are dropped and ties drop the highest position in ``best``. Survivors are written in the order of
+    ``torch.topk(..., sorted=False)`` on CUDA, so ``out`` matches the eager ``gather``/``masked_fill``/
+    ``topk``/``gather``/``copy_`` chain of ``PickGroupsWriting`` element for element.
+    """
+    rows, wanted = best.shape
+    count = out.shape[1]
+    assert best.dtype == out.dtype and best.stride(1) == 1
+    assert out.shape[0] == rows and 0 < count <= wanted
+    if rows == 0:
+        return
+    _trim_groups_sm80_kernel[(rows,)](
+        scores,
+        best,
+        out,
+        SCORES_ROW=scores.stride(0),
+        SCORES_COL=scores.stride(1),
+        BEST_ROW=best.stride(0),
+        OUT_ROW=out.stride(0),
+        OUT_COL=out.stride(1),
+        WANTED=wanted,
+        DROP=wanted - count,
+        BN=triton.next_power_of_2(wanted),
     )
 
 

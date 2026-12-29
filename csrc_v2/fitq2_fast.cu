@@ -801,8 +801,10 @@ __device__ __forceinline__ void run_kloop(const GemmParams& p, const uint32_t sm
   }
 }
 
-// Native SM80 Tensor-Core plain8 (code_id == 15, row-major uint8 [N, K]) inner K-loop (P0-2).
+// Native SM80 Tensor-Core plain8 (code_id == 15, tiled uint8 [N/16][K/64][16][64]) inner K-loop (P0-2).
 // Uses NST_P8=3 (TR=8: 50,688 B <= 51,200 B) / NST_P8=2 (TR=32: 36,864 B <= 43,008 B) inside existing SMEM!
+// Layout: byte(n, k) = (n / 16) * 16 * K + (k / 64) * 1024 + (n % 16) * 64 + (k % 64), so one ring stage (64 K-bytes)
+// of 16 output rows is a single contiguous 1 KiB run. fast2_supported() guarantees K % 64 == 0 (D % 256, I % 128).
 template <bool GU, int TR, int NST, int G>
 __device__ __forceinline__ void run_kloop_plain8(const GemmParams& p, const uint32_t sm, const uint32_t* streams_e,
                                                  const char* a_src, uint32_t a_dst, uint32_t offA_g0, uint32_t offB_g0,
@@ -824,11 +826,14 @@ __device__ __forceinline__ void run_kloop_plain8(const GemmParams& p, const uint
   const int nchunk = b_cnt * 2;
   const int k0 = b_lo * 128;
 
+  // Every row base below is a multiple of 128 rows, so only r_sub (0..63) selects the row inside a 16-row band.
   const int r_sub = tid >> 2, c = tid & 3;
-  const char* wbase = reinterpret_cast<const char*>(streams_e);
-  const int64_t r64_bytes = int64_t(64) * K;
-  const char* w_src0 = wbase + int64_t((GU ? 128 : 256) * blk + r_sub) * K + k0 + c * 16;
-  const char* w_src2 = wbase + int64_t((GU ? (p.I + 128 * blk) : (256 * blk + 128)) + r_sub) * K + k0 + c * 16;
+  const int64_t band_bytes = int64_t(16) * K;  // one 16-row band: K/64 tiles x 1024 B
+  const int64_t r64_bytes = 4 * band_bytes;    // +64 output rows = +4 bands
+  const char* wbase = reinterpret_cast<const char*>(streams_e) + (r_sub >> 4) * band_bytes +
+                      int64_t(k0 >> 6) * 1024 + (r_sub & 15) * 64 + c * 16;
+  const char* w_src0 = wbase + int64_t((GU ? 8 : 16) * blk) * band_bytes;
+  const char* w_src2 = wbase + int64_t(GU ? ((p.I >> 4) + 8 * blk) : (16 * blk + 8)) * band_bytes;
   const uint32_t w_dst0 = sm + AST + uint32_t(r_sub * 64 + ((c ^ ((r_sub >> 1) & 3)) * 16));
 
   uint32_t ld_off = 0;
@@ -841,8 +846,8 @@ __device__ __forceinline__ void run_kloop_plain8(const GemmParams& p, const uint
     cp16_full(w_dst0 + 4096u + ld_off, w_src0 + r64_bytes);
     cp16_full(w_dst0 + 8192u + ld_off, w_src2);
     cp16_full(w_dst0 + 12288u + ld_off, w_src2 + r64_bytes);
-    w_src0 += 64;
-    w_src2 += 64;
+    w_src0 += 1024;  // next 64 K-elements = next tile of the same band
+    w_src2 += 1024;
     ld_off = (ld_off + STG == RING) ? 0u : ld_off + STG;
   };
 
