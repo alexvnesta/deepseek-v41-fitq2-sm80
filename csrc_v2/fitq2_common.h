@@ -28,7 +28,8 @@ enum KnobV2 {
   kKnobStages = 5,      // 0 or >=5 = all 5 stages; 1..4 = stop after stage k
   kKnobDup = 6,         // launch stage k twice when k in 1..5 (default 0; CUDA-graph delta timing)
   kKnobKernelInfo = 7,  // read-only: value = gu + 2*decode + 4*(ctas==3) + 8*what (0=occ,1=regs,2=dyn_smem,3=static_smem)
-  kKnobCount = 8,
+  kKnobHeavyFirst = 8,  // 1 = hand out MoE tiles widest code first (env FITQ2_HEAVY_FIRST); 0 = expert order (default)
+  kKnobCount = 9,
 };
 int* knobs_v2();
 

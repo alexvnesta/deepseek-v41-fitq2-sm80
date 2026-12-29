@@ -325,9 +325,11 @@ def test_sparse_attention_cu_has_h16_and_no_fast_math():
 def test_split_sparse_attention_dispatch_and_workspace_reuse(monkeypatch):
     monkeypatch.delenv("HY41_ATTN_FALLBACK", raising=False)
     assert "sparse_attention_split" in REQUIRED_HY41_SM80_OPS
-    assert split_count_for_width(2048) == SPLIT_DSA_SPLITS == 8
-    assert split_count_for_width(1024) == SPLIT_DSA_SPLITS == 8
-    assert split_count_for_width(512) == SPLIT_SWA_SPLITS == 4
+    assert split_count_for_width(2048) == SPLIT_DSA_SPLITS == 7
+    assert split_count_for_width(1024) == SPLIT_DSA_SPLITS == 7
+    assert split_count_for_width(512) == SPLIT_SWA_SPLITS == 6
+    # A 16-row decode step must fit one wave (one CTA per SM) on the 124-SM A100.
+    assert 16 * max(SPLIT_DSA_SPLITS, SPLIT_SWA_SPLITS) <= 124
 
     for heads in (16, 32, 64):
         for dim in (512, 576):
@@ -419,12 +421,12 @@ def test_split_sparse_attention_dispatch_and_workspace_reuse(monkeypatch):
         _ = attend_rows(_FakeTensor((16, 32, 576)), rows_dsa, _FakeTensor((16, 2048)), 0.125, values=512)
         assert len(sparse_mla._SPLIT_WORKSPACES) == 2
 
-        assert calls[0]["splits"] == 8
-        assert calls[0]["po_shape"] == (8, 8, 32, 512)
-        assert calls[1]["splits"] == 4
-        assert calls[1]["po_shape"] == (8, 4, 64, 512)
-        assert calls[2]["splits"] == 8
-        assert calls[2]["po_shape"] == (16, 8, 32, 512)
+        assert calls[0]["splits"] == 7
+        assert calls[0]["po_shape"] == (8, 7, 32, 512)
+        assert calls[1]["splits"] == 6
+        assert calls[1]["po_shape"] == (8, 6, 64, 512)
+        assert calls[2]["splits"] == 7
+        assert calls[2]["po_shape"] == (16, 7, 32, 512)
     finally:
         set_hy41_sm80_ops_for_testing(None)
         clear_split_workspaces_for_testing()

@@ -1072,11 +1072,13 @@ int linear_fast2_split_k(const LinearCallV2& c) {
   const int sms = std::max(1, c.sms);
   if (base_u >= sms || nb_K < 4) return 1;
 
-  // Target ~2 waves when GPU is underfilled; keep >= 3 block-128 iterations per split for clean pipelining.
+  // Fill at most two CTAs per SM when the GPU is underfilled; keep >= 3 block-128 iterations per split for
+  // clean pipelining. Round down: rounding up left a few CTAs over for a third turn on their SMs (o_proj,
+  // N = 3072: 24 x 11 = 264 CTAs for 2 x 124 = 248 places; now 24 x 10 = 240). base_u < sms, so want_s >= 2.
   const int max_s_k = (nb_K >= 6) ? (nb_K / 3) : 2;
   const int64_t row_bytes = int64_t(c.M) * c.N * 4;
   const int max_s_mem = row_bytes > 0 ? int(std::min<int64_t>(kMaxSplitK, kMaxPartialBytes / row_bytes)) : 1;
-  const int want_s = (2 * sms + base_u - 1) / base_u;
+  const int want_s = (2 * sms) / base_u;
   const int s = std::min({want_s, max_s_k, max_s_mem, kMaxSplitK});
   return std::max(1, s);
 }

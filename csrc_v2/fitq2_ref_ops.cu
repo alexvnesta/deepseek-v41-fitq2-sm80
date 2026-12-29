@@ -966,6 +966,8 @@ int* knobs_v2() {
     const char* st = std::getenv("FITQ2_STAGES");
     k[kKnobStages] = (st != nullptr) ? std::atoi(st) : 0;  // 0 = all 5 stages
     k[kKnobDup] = 0;
+    const char* hf = std::getenv("FITQ2_HEAVY_FIRST");
+    k[kKnobHeavyFirst] = (hf != nullptr) ? std::atoi(hf) : 0;  // opt-in: same outputs, only the schedule changes
     return true;
   }();
   (void)init;

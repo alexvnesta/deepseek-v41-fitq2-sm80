@@ -20,7 +20,7 @@ capability >= 9.0 (Hopper/Blackwell). On A100 (`sm_80`), this module provides:
   2. ``attend_rows()``: dispatches to ``_hy41_sm80_C.sparse_attention`` for
      ``tokens >= FUSED`` (`heads in (16, 32, 64)`, `dim in (512, 576)`, `values == 512`),
      to ``_hy41_sm80_C.sparse_attention_split`` for small batches ``1 <= tokens < FUSED``
-     (fixed `S=8` for DSA `width >= 1024`, `S=4` for SWA `width < 1024`, using preallocated
+     (fixed `S=7` for DSA `width >= 1024`, `S=6` for SWA `width < 1024`, using preallocated
      static FP32 partial buffers safe for FULL CUDA graphs), and keeps the Triton
      two-part BF16 softmax + FP32-accumulated ``torch.bmm`` fallback behind
      ``HY41_ATTN_FALLBACK=1``.
@@ -65,10 +65,13 @@ FUSED = 64
 # Small-batch split-K settings (`1 <= tokens < FUSED`): fixed split count per
 # attention width class so outputs are batch-size invariant and FULL CUDA graph
 # capture reuses preallocated static partial workspaces with zero allocation.
+# One split is one CTA and one CTA fills an SM, so a 16-row decode step runs in a
+# single wave on both A100s (124 / 128 SMs): DSA 16 x 7 = 112 CTAs (S=8 needed 128
+# and spilled on the 124-SM card), SWA 16 x 6 = 96 CTAs (at most 3 rounds each, was 4).
 SPLIT_MAX_TOKENS = FUSED
 SPLIT_DSA_WIDTH_THRESHOLD = 1024
-SPLIT_DSA_SPLITS = 8
-SPLIT_SWA_SPLITS = 4
+SPLIT_DSA_SPLITS = 7
+SPLIT_SWA_SPLITS = 6
 SPLIT_MAX_SPLITS = max(SPLIT_DSA_SPLITS, SPLIT_SWA_SPLITS)
 # Chunk size for the small-batch gather + bmm fallback (~2.2 MB gathered rows/token).
 AT_ONCE = 64

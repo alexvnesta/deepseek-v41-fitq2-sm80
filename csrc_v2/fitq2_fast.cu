@@ -227,6 +227,7 @@ struct PrepParams {
   const __nv_bfloat16* x;
   const int* ids;
   const int* emap;
+  const int64_t* emeta;  // expert_meta [Kl, 6] for heaviest-first tile order, nullptr = expert order
   const uint32_t* gsign;
   int* hdr;
   int* kcnt;
@@ -267,11 +268,21 @@ __device__ __forceinline__ void block_scan(int v, int& before, int& total, int* 
 
 __device__ __forceinline__ int tile_take(int r, int n, int TR, int ycap) { return min(n, min(TR, ycap - r % ycap)); }
 
+// Weight class of expert e's tiles, 0 = heaviest. Code ids rise with the tile width W, and gate_up and down share
+// one tile list, so the class is taken from the sum of both codes (0..30, fits 32 counters).
+__device__ __forceinline__ int tile_class(const int64_t* emeta, int e) {
+  static_assert(2 * kPlain8CodeId < 32, "tile classes must fit 32 counters");
+  const int gu = min(kPlain8CodeId, max(0, int(emeta[int64_t(e) * 6 + 0])));
+  const int dn = min(kPlain8CodeId, max(0, int(emeta[int64_t(e) * 6 + 1])));
+  return 2 * kPlain8CodeId - (gu + dn);
+}
+
 __device__ __forceinline__ void route_block(const PrepParams& p, int* sm) {
   const int Kl = p.Kl, E = p.E, MT = p.M * p.T, BD = blockDim.x, tid = threadIdx.x;
   int* cnt = sm;
   int* rbeg = sm + Kl;
   int* wsum = sm + 2 * Kl;
+  int* cls = wsum + 32;  // route_smem reserves 64 words from wsum on; block_scan uses the first 32
   for (int e = tid; e < Kl; e += BD) cnt[e] = 0;
   for (int i = tid; i < 2 * kSplitUnits; i += BD) p.kcnt[i] = 0;
   for (int i = tid; i < kHdrWords - kHdrQueueBase; i += BD) p.hdr[kHdrQueueBase + i] = 0;
@@ -307,13 +318,41 @@ __device__ __forceinline__ void route_block(const PrepParams& p, int* sm) {
   }
   for (int i = tid; i <= kMaxPasses; i += BD)
     if (int64_t(i) * p.ycap >= rtotal) p.hdr[kPassBase + i] = ttotal;
+
+  // Optional heaviest-first order: a counting sort of the experts' tiles by weight class, so the GEMM work queue
+  // starts on the widest tiles and ends on the lightest (shorter tail for mixed codes). Results cannot change:
+  // outputs are addressed by the tile's expert and rows, and split-K partials merge per unit in split order,
+  // whatever index the tile has. Pass offsets assume row order, so this needs a single pass (ycap is INT_MAX / 2
+  // today). With one pass every tile but an expert's last holds TR rows: ceil(n / TR) tiles per expert.
+  const bool heavy_first = p.emeta != nullptr && rtotal <= p.ycap;
+  if (heavy_first) {
+    for (int i = tid; i < 32; i += BD) cls[i] = 0;
+    __syncthreads();
+    for (int e = e0; e < e1; ++e)
+      if (cnt[e] > 0) atomicAdd(&cls[tile_class(p.emeta, e)], (cnt[e] + p.TR - 1) / p.TR);
+    __syncthreads();
+    if (tid < 32) {  // tiles per class -> first tile index of the class (exclusive scan, one class per lane)
+      const int own = cls[tid];
+      int x = own;
+#pragma unroll
+      for (int d = 1; d < 32; d <<= 1) {
+        const int u = __shfl_up_sync(0xffffffffu, x, d);
+        if (tid >= d) x += u;
+      }
+      cls[tid] = x - own;
+    }
+    __syncthreads();
+  }
+
   int t = tbefore;
   for (int e = e0; e < e1; ++e) {
     int n = cnt[e], rr = rbeg[e];
+    if (heavy_first && n > 0) t = atomicAdd(&cls[tile_class(p.emeta, e)], (n + p.TR - 1) / p.TR);
     while (n > 0) {
       const int take = tile_take(rr, n, p.TR, p.ycap);
       p.tiles[t] = make_int4(e, rr, take, 0);
-      if (rr % p.ycap == 0) p.hdr[kPassBase + rr / p.ycap] = t;
+      // Pass 0 starts at tile 0; heaviest-first moves the tile that holds row 0 elsewhere.
+      if (rr % p.ycap == 0) p.hdr[kPassBase + rr / p.ycap] = heavy_first ? 0 : t;
       ++t;
       rr += take;
       n -= take;
@@ -1574,6 +1613,7 @@ void run_fast2(const CallV2& c, cudaStream_t st) {
   pp.x = c.x;
   pp.ids = c.ids;
   pp.emap = c.emap;
+  pp.emeta = kn[kKnobHeavyFirst] != 0 ? c.expert_meta : nullptr;  // baked into a CUDA graph at capture
   pp.gsign = c.gu_sign_in;
   pp.hdr = hdr;
   pp.kcnt = w + L.kcnt;

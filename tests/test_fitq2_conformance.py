@@ -30,6 +30,7 @@ Gates:
                   - Shared vs per-expert dn_sign_in, unrotated (rot=1) empty sign tensors, bf16/fp32 topk_w
                   - Determinism & CUDA Graph capture + replay (including mutated input buffers)
                   - plain8 experts in the tiled [N/16][K/64][16][64] layout, uniform and mixed with fq4
+                  - Heaviest-first tile order (knob 8 / FITQ2_HEAVY_FIRST) bit-identical to expert order
 """
 from __future__ import annotations
 
@@ -102,6 +103,7 @@ KNOB_SPLIT_MAX_GU = 3
 KNOB_SPLIT_MAX_DN = 4
 KNOB_STAGES = 5
 KNOB_DUP = 6
+KNOB_HEAVY_FIRST = 8  # "bad knob index 8" means the loaded .so predates this knob: rebuild it
 
 PATH_FAST = 1
 PATH_GENERAL = 2
@@ -1646,6 +1648,63 @@ def run_gate3_moe_parity(ops, dev, verbose: bool = False) -> list[str]:
                 expect_fast=False)
     del layer
     print(f"    -- plain8 experts, tiled layout (fast + general vs FP64): {'PASS' if len(fails) == before else 'FAIL'} --")
+
+    # 3I. kKnobHeavyFirst (widest tiles first) may only change the schedule: outputs must be bit-identical to expert
+    #     order, eager and replayed from a CUDA graph. Ascending codes are the hard case: expert 0 is the lightest,
+    #     so the tile that holds row 0 goes last while the down pass still has to start at tile 0.
+    before = len(fails)
+    saved_heavy = int(ops.fitq2_moe_debug_knob(KNOB_HEAVY_FIRST, -1))
+    mix5 = ["fq4", "plain8", "fq4p5", "fq6", "fq5p5"]
+    asc9 = ["fq0p5", "fq1", "fq2", "fq2p5", "fq3", "fq4", "fq5", "fq6", "plain8"]
+    try:
+        ops.fitq2_moe_debug_knob(KNOB_FORCE_GENERAL, 0)
+        for h_idx, (tag, D, I, top_k, n_miss, g_codes, d_codes) in enumerate((
+            ("Hy4.1F heavy-first mix", 1536, 768, 16, 3,
+             [mix5[e % 5] for e in range(21)], [mix5[(3 * e + 2) % 5] for e in range(21)]),
+            ("DSV4.1 heavy-first ascending", 5120, 1152, 6, 3, asc9, asc9),
+        )):
+            layer = SynFitq2MoELayer(dev, D, I, g_codes, d_codes, n_miss=n_miss, seed=9500 + h_idx)
+            for M in (1, 6, 24, 64):  # split-K, a single wave, work stealing, and TR=32 prefill tiles (Hy4.1F M=64)
+                x, ids, w = _make_moe_inputs(M, D, layer.E_global, top_k, n_miss, dev, seed=9600 + 10 * M + h_idx)
+                x2, ids2, w2 = _make_moe_inputs(M, D, layer.E_global, top_k, n_miss, dev, seed=9700 + 10 * M + h_idx)
+                ws = torch.empty((int(ops.fitq2_moe_workspace_size(M, D, I, top_k, layer.Kl, 128)),),
+                                 dtype=torch.int32, device=dev)
+                ops.fitq2_moe_debug_knob(KNOB_HEAVY_FIRST, 0)
+                off1 = layer.run_fused(ops, x, ids, w, ws=ws).clone()
+                off2 = layer.run_fused(ops, x2, ids2, w2, ws=ws).clone()
+
+                ops.fitq2_moe_debug_knob(KNOB_HEAVY_FIRST, 1)
+                on1 = layer.run_fused(ops, x, ids, w, ws=ws).clone()
+                path = int(ops.fitq2_moe_debug_knob(KNOB_LAST_PATH, 0))
+                out_g = torch.full_like(x, 5.5)
+                g = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(g):  # the graph keeps the order that is set at capture
+                    layer.run_fused(ops, x, ids, w, out=out_g, ws=ws)
+                ops.fitq2_moe_debug_knob(KNOB_HEAVY_FIRST, 0)
+
+                g.replay()
+                replay1 = out_g.clone()
+                x.copy_(x2)
+                ids.copy_(ids2)
+                w.copy_(w2)
+                out_g.fill_(-2.5)
+                g.replay()
+                torch.cuda.synchronize()
+
+                eager_eq = bool(torch.equal(on1, off1))
+                replay_eq = bool(torch.equal(replay1, off1))
+                mutated_eq = bool(torch.equal(out_g, off2))
+                ok = path == PATH_FAST and eager_eq and replay_eq and mutated_eq
+                if verbose or not ok:
+                    print(f"      {tag:30s} M={M:2d} | p={path} eager={eager_eq} replay={replay_eq} "
+                          f"mutated_replay={mutated_eq} | {'PASS' if ok else 'FAIL'}")
+                record(ok, f"{tag} M={M}: p={path} heavy-first vs expert order bit-equal: "
+                           f"eager={eager_eq} replay={replay_eq} mutated_replay={mutated_eq}")
+            del layer
+            torch.cuda.empty_cache()
+    finally:
+        ops.fitq2_moe_debug_knob(KNOB_HEAVY_FIRST, saved_heavy)
+    print(f"    -- Heaviest-first tile order bit-identical to expert order: {'PASS' if len(fails) == before else 'FAIL'} --")
     print(f"    Gate 3 summary: {'PASS' if not fails else f'FAIL ({len(fails)} issues)'}")
     return fails
 
