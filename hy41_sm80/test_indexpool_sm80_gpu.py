@@ -59,7 +59,8 @@ def test_pool_quantize_write_sm80_parity_and_null_page():
     got_cache = ref_cache.clone()
     table = torch.tensor([[0, 2, 3, 4], [5, 0, 6, 7]], device=dev, dtype=torch.int32)
     owner = torch.randint(0, 2, (slots,), device=dev, dtype=torch.int32)
-    group = torch.arange(slots, device=dev, dtype=torch.int32) * 16
+    # Unique (page, row) per slot, spanning both page 0 (guarded) and non-zero pages
+    group = torch.arange(slots, device=dev, dtype=torch.int32) * 10
     live = torch.ones(slots, device=dev, dtype=torch.bool)
     live[3] = False
     live[11] = False
@@ -76,7 +77,10 @@ def test_pool_quantize_write_sm80_parity_and_null_page():
 
     # Page 0 must be 100% untouched byte-for-byte
     assert torch.equal(got_cache[0], ref_cache[0])
-    # Overall match across written pages
-    code_match = (got_cache[:, :, :INDEX_DIM] == ref_cache[:, :, :INDEX_DIM]).float().mean().item()
+    # Planar layout: [blocks, PAGE*128] codes + [blocks, PAGE*4] scales
+    ref_flat = ref_cache.reshape(num_blocks, -1)
+    got_flat = got_cache.reshape(num_blocks, -1)
+    code_bytes = INDEX_POOL_PAGE_SIZE * INDEX_DIM
+    code_match = (got_flat[:, :code_bytes] == ref_flat[:, :code_bytes]).float().mean().item()
     assert code_match >= 0.9999, f"key code match={code_match:.6f}"
-    assert torch.equal(got_cache[:, :, INDEX_DIM:], ref_cache[:, :, INDEX_DIM:])
+    assert torch.equal(got_flat[:, code_bytes:], ref_flat[:, code_bytes:])
