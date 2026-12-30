@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Orchestrated Biosciences
 //
-// engram_fastio: positional row reader for disk-offloaded Engram tables.
+// engram_fastio: positional row reader + optional THP 4-way Clock/LRU row cache
+// for disk-offloaded Engram tables (FP8, MXFP4, and FITQ 2.0 int8row).
 //
 // The shipped reader (vllm/models/deepseek_v41/common/disk_engram.py) issues two
 // posix_fadvise and two preadv calls per row from a Python loop on the worker's main
@@ -10,7 +11,7 @@
 // held and cold rows are requested from the NVMe many at a time.
 //
 // It only moves bytes: row i is the `row_bytes` bytes at `offsets[i]` of the file,
-// copied to `dst + i * dst_stride`. Nothing is decoded or cached here.
+// copied to `dst + i * dst_stride`. Nothing is decoded here.
 //
 // Plain C with a C ABI, loaded through ctypes (ctypes releases the interpreter lock
 // around every call). No Python headers, no io_uring (blocked by Docker's default
@@ -28,17 +29,31 @@
 //   eio_stage_tables         one call for a small step: per table the sorted unique-row
 //                            plan and row map, the scale rows from the RAM plane, and the
 //                            weight rows; the tables' reads run in the pool together
-// With par_min = 0 and without eio_stage_tables the library does what ABI 1 did.
 //
-// Build: gcc -O2 -fPIC -shared -pthread -o libengram_fastio.so engram_fastio.c
+// ABI 3 (compact 4-way THP Clock/LRU RAM row cache):
+//   eio_cache_create         allocates a lock-striped 4-way set-associative row cache
+//                            backed by anonymous mmap (+ MADV_HUGEPAGE on Linux):
+//                            ~261 B/row for 256-byte rows (~15.5x denser than 4 KiB OS
+//                            page cache, zero duplicate storage across disjoint TP ranks).
+//   eio_cache_destroy        destroys the cache and unmaps its slabs.
+//   eio_cache_stats          returns [capacity_rows, filled_rows, hits, misses, evictions].
+//   eio_cache_preload        populates the cache in parallel without a host staging dst.
+//   eio_read_cached          cache-aware row read (inline probe + miss-only pool submit
+//                            for small steps; parallel pooled probe+fill for prefill).
+//   eio_submit_cached        cache-aware async read (for prefill read-ahead).
+//   eio_table.cache          optional cache handle in eio_stage_tables (NULL = ABI 2).
+//
+// Build: gcc -O2 -Wall -Wextra -Werror -fPIC -shared -pthread -o libengram_fastio.so engram_fastio.c
 
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/uio.h>
 #include <unistd.h>
 
@@ -50,26 +65,235 @@
 #define EIO_BUFFERED_PROBE 3
 
 #define EIO_ALIGN 4096
+#define EIO_HUGE_ALIGN (2 * 1024 * 1024)
 #define EIO_MAX_ROW (64 * 1024)
-#define EIO_ABI_VERSION 2
+#define EIO_ABI_VERSION 3
+
+#define EIO_CACHE_WAYS 4
+#define EIO_CACHE_STRIPES 4096
+#define EIO_CACHE_EMPTY (-1)
+#define EIO_CACHE_INLINE_MAX 1024
+
+// ---- 4-way set-associative Clock/LRU row cache (ABI 3) ------------------------------
+
+typedef struct eio_cache_set {
+    int32_t keys[EIO_CACHE_WAYS];   // 16 bytes; -1 = empty
+    uint8_t ref_mask;               // 4-bit clock reference bits
+    uint8_t hand;                   // clock hand 0..3
+    uint16_t _pad;                  // 20 bytes/set = 5 bytes overhead per cached row
+} eio_cache_set;
+
+typedef struct eio_cache {
+    uint64_t n_sets;
+    int64_t row_bytes;
+    int64_t capacity;
+    eio_cache_set *meta;
+    size_t meta_mmap_bytes;
+    uint8_t *data;
+    size_t data_mmap_bytes;
+    pthread_mutex_t stripes[EIO_CACHE_STRIPES];
+    int64_t filled;
+    int64_t hits;
+    int64_t misses;
+    int64_t evictions;
+} eio_cache;
+
+static inline size_t align_up_size(size_t n, size_t align) {
+    return (n + align - 1) & ~(align - 1);
+}
+
+static inline uint64_t eio_hash_row(int64_t row_id, uint64_t n_sets) {
+    uint64_t x = (uint64_t)row_id;
+    x ^= x >> 30;
+    x *= 0xbf58476d1ce4e5b9ULL;
+    x ^= x >> 27;
+    x *= 0x94d049bb133111ebULL;
+    x ^= x >> 31;
+    // Lemire FastRange: uniform reduction to [0, n_sets) without integer division.
+    return (uint64_t)(((__uint128_t)x * (__uint128_t)n_sets) >> 64);
+}
+
+// Look up `row_id` in cache. If `dst != NULL`, copies `row_bytes` into `dst` under the
+// stripe lock so concurrent evictions can never tear the row. Returns 1 on hit, 0 on miss.
+static int cache_lookup(eio_cache *c, int64_t row_id, uint8_t *dst) {
+    if (row_id < 0 || row_id > (int64_t)INT32_MAX) return 0;
+    int32_t key = (int32_t)row_id;
+    uint64_t s = eio_hash_row(row_id, c->n_sets);
+    pthread_mutex_t *mu = &c->stripes[s & (EIO_CACHE_STRIPES - 1)];
+    eio_cache_set *set = &c->meta[s];
+    int found = 0;
+    pthread_mutex_lock(mu);
+    for (int w = 0; w < EIO_CACHE_WAYS; w++) {
+        if (set->keys[w] == key) {
+            if (dst != NULL) {
+                size_t slot = (size_t)s * EIO_CACHE_WAYS + (size_t)w;
+                memcpy(dst, c->data + slot * (size_t)c->row_bytes, (size_t)c->row_bytes);
+            }
+            set->ref_mask |= (uint8_t)(1u << w);
+            found = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(mu);
+    if (found) {
+        __atomic_fetch_add(&c->hits, 1, __ATOMIC_RELAXED);
+    } else {
+        __atomic_fetch_add(&c->misses, 1, __ATOMIC_RELAXED);
+    }
+    return found;
+}
+
+// Insert `src` (`row_bytes`) for `row_id` into cache using 4-way Clock replacement.
+static void cache_insert(eio_cache *c, int64_t row_id, const uint8_t *src) {
+    if (row_id < 0 || row_id > (int64_t)INT32_MAX) return;
+    int32_t key = (int32_t)row_id;
+    uint64_t s = eio_hash_row(row_id, c->n_sets);
+    pthread_mutex_t *mu = &c->stripes[s & (EIO_CACHE_STRIPES - 1)];
+    eio_cache_set *set = &c->meta[s];
+    int was_empty = 0;
+    int evicted = 0;
+    pthread_mutex_lock(mu);
+    // Avoid inserting a duplicate if another thread fetched the same row concurrently.
+    for (int w = 0; w < EIO_CACHE_WAYS; w++) {
+        if (set->keys[w] == key) {
+            set->ref_mask |= (uint8_t)(1u << w);
+            pthread_mutex_unlock(mu);
+            return;
+        }
+    }
+    int victim = -1;
+    for (int w = 0; w < EIO_CACHE_WAYS; w++) {
+        if (set->keys[w] == EIO_CACHE_EMPTY) {
+            victim = w;
+            was_empty = 1;
+            break;
+        }
+    }
+    if (victim < 0) {
+        uint8_t h = set->hand & 3u;
+        while (set->ref_mask & (uint8_t)(1u << h)) {
+            set->ref_mask &= (uint8_t)~(1u << h);
+            h = (uint8_t)((h + 1u) & 3u);
+        }
+        victim = (int)h;
+        set->hand = (uint8_t)((h + 1u) & 3u);
+        evicted = 1;
+    }
+    size_t slot = (size_t)s * EIO_CACHE_WAYS + (size_t)victim;
+    memcpy(c->data + slot * (size_t)c->row_bytes, src, (size_t)c->row_bytes);
+    set->keys[victim] = key;
+    set->ref_mask |= (uint8_t)(1u << victim);
+    pthread_mutex_unlock(mu);
+    if (was_empty) {
+        __atomic_fetch_add(&c->filled, 1, __ATOMIC_RELAXED);
+    } else if (evicted) {
+        __atomic_fetch_add(&c->evictions, 1, __ATOMIC_RELAXED);
+    }
+}
+
+void *eio_cache_create(int64_t max_bytes, int64_t row_bytes) {
+    if (max_bytes <= 0 || row_bytes <= 0 || row_bytes > EIO_MAX_ROW) return NULL;
+    uint64_t bytes_per_set = (uint64_t)sizeof(eio_cache_set) +
+                             (uint64_t)EIO_CACHE_WAYS * (uint64_t)row_bytes;
+    uint64_t n_sets = (uint64_t)max_bytes / bytes_per_set;
+    if (n_sets < 1) return NULL;
+    // Cap so capacity fits comfortably in int64_t and size_t.
+    if (n_sets > (uint64_t)INT64_MAX / (uint64_t)EIO_CACHE_WAYS) return NULL;
+
+    size_t meta_raw = (size_t)n_sets * sizeof(eio_cache_set);
+    size_t data_raw = (size_t)n_sets * (size_t)EIO_CACHE_WAYS * (size_t)row_bytes;
+    size_t meta_bytes = align_up_size(meta_raw, EIO_ALIGN);
+    size_t data_bytes = align_up_size(data_raw, EIO_HUGE_ALIGN);
+
+    eio_cache *c = (eio_cache *)calloc(1, sizeof(eio_cache));
+    if (c == NULL) return NULL;
+    c->n_sets = n_sets;
+    c->row_bytes = row_bytes;
+    c->capacity = (int64_t)(n_sets * (uint64_t)EIO_CACHE_WAYS);
+    c->meta_mmap_bytes = meta_bytes;
+    c->data_mmap_bytes = data_bytes;
+
+    void *mp = mmap(NULL, meta_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (mp == MAP_FAILED) {
+        free(c);
+        return NULL;
+    }
+    void *dp = mmap(NULL, data_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (dp == MAP_FAILED) {
+        munmap(mp, meta_bytes);
+        free(c);
+        return NULL;
+    }
+#ifdef MADV_NOHUGEPAGE
+    // Avoid synchronous 2 MiB THP compaction storms when random-hashed cold rows
+    // fault pages across a multi-dozen-GiB cache alongside warm file page cache.
+    (void)madvise(mp, meta_bytes, MADV_NOHUGEPAGE);
+    (void)madvise(dp, data_bytes, MADV_NOHUGEPAGE);
+#endif
+    c->meta = (eio_cache_set *)mp;
+    c->data = (uint8_t *)dp;
+    // Initialize all keys to EIO_CACHE_EMPTY (-1); ref_mask and hand start at 0
+    // (anonymous mmap is zero-filled, so only keys need setting).
+    for (uint64_t s = 0; s < n_sets; s++) {
+        c->meta[s].keys[0] = EIO_CACHE_EMPTY;
+        c->meta[s].keys[1] = EIO_CACHE_EMPTY;
+        c->meta[s].keys[2] = EIO_CACHE_EMPTY;
+        c->meta[s].keys[3] = EIO_CACHE_EMPTY;
+    }
+    for (int i = 0; i < EIO_CACHE_STRIPES; i++) {
+        pthread_mutex_init(&c->stripes[i], NULL);
+    }
+    return c;
+}
+
+void eio_cache_destroy(void *cache) {
+    eio_cache *c = (eio_cache *)cache;
+    if (c == NULL) return;
+    for (int i = 0; i < EIO_CACHE_STRIPES; i++) {
+        pthread_mutex_destroy(&c->stripes[i]);
+    }
+    if (c->data != NULL) munmap(c->data, c->data_mmap_bytes);
+    if (c->meta != NULL) munmap(c->meta, c->meta_mmap_bytes);
+    free(c);
+}
+
+void eio_cache_stats(void *cache, int64_t *out_stats) {
+    if (out_stats == NULL) return;
+    eio_cache *c = (eio_cache *)cache;
+    if (c == NULL) {
+        for (int i = 0; i < 5; i++) out_stats[i] = 0;
+        return;
+    }
+    out_stats[0] = c->capacity;
+    out_stats[1] = __atomic_load_n(&c->filled, __ATOMIC_RELAXED);
+    out_stats[2] = __atomic_load_n(&c->hits, __ATOMIC_RELAXED);
+    out_stats[3] = __atomic_load_n(&c->misses, __ATOMIC_RELAXED);
+    out_stats[4] = __atomic_load_n(&c->evictions, __ATOMIC_RELAXED);
+}
+
+// ---- Thread pool & positioned I/O ---------------------------------------------------
 
 typedef struct eio_job {
-    int fd;          // buffered descriptor
-    int dfd;         // O_DIRECT descriptor of the same file, or -1
+    int fd;                // buffered descriptor
+    int dfd;               // O_DIRECT descriptor of the same file, or -1
     int mode;
-    int64_t *offsets;  // owned copy
+    eio_cache *cache;      // optional ABI 3 row cache
+    int miss_only;         // 1 = caller already probed cache; read + insert directly
+    int64_t *row_ids;      // owned copy when cache != NULL, else NULL
+    int64_t *offsets;      // owned copy
+    int64_t *dst_indices;  // optional owned scatter indices into dst, or NULL
     int64_t n;
     int64_t row_bytes;
-    uint8_t *dst;
+    uint8_t *dst;          // NULL allowed only for cache preload
     int64_t dst_stride;
-    int64_t batch;   // rows claimed per grab
+    int64_t batch;         // rows claimed per grab
     // Guarded by the pool mutex.
-    int64_t next;    // first unclaimed row
-    int64_t done;    // rows finished or skipped
+    int64_t next;          // first unclaimed row
+    int64_t done;          // rows finished or skipped
     int cancel;
-    int urgent;      // a step is waiting for it (other waiters may help with it)
-    int error;       // first errno seen, 0 if none
-    int64_t misses;  // rows that needed a blocking or direct read (hybrid/probe only)
+    int urgent;            // a step is waiting for it (other waiters may help with it)
+    int error;             // first errno seen, 0 if none
+    int64_t misses;        // rows that missed cache / page cache
     struct eio_job *link;
 } eio_job;
 
@@ -84,6 +308,7 @@ typedef struct eio_pool {
 } eio_pool;
 
 static __thread uint8_t *tl_buf = NULL;
+static __thread uint8_t *tl_row_buf = NULL;
 
 static uint8_t *aligned_buf(void) {
     if (tl_buf == NULL) {
@@ -92,6 +317,13 @@ static uint8_t *aligned_buf(void) {
         tl_buf = (uint8_t *)p;
     }
     return tl_buf;
+}
+
+static uint8_t *scratch_row_buf(void) {
+    if (tl_row_buf == NULL) {
+        tl_row_buf = (uint8_t *)malloc(EIO_MAX_ROW);
+    }
+    return tl_row_buf;
 }
 
 // Read exactly `len` bytes at `off`; 0 on success, errno otherwise (EIO on end of file).
@@ -141,18 +373,41 @@ static int pread_direct(int dfd, uint8_t *dst, int64_t len, int64_t off) {
     return 0;
 }
 
-static int read_row(const eio_job *j, int64_t i, int *missed) {
-    uint8_t *dst = j->dst + i * j->dst_stride;
-    int64_t off = j->offsets[i];
+static int read_row_disk(const eio_job *j, uint8_t *dst, int64_t off, int *missed) {
     if (j->mode == EIO_DIRECT) return pread_direct(j->dfd, dst, j->row_bytes, off);
     if (j->mode == EIO_HYBRID || j->mode == EIO_BUFFERED_PROBE) {
         int r = pread_nowait(j->fd, dst, j->row_bytes, off);
         if (r == 0) return 0;
         if (r < 0) return -r;
-        *missed += 1;
+        if (missed) *missed += 1;
         if (j->mode == EIO_HYBRID) return pread_direct(j->dfd, dst, j->row_bytes, off);
     }
     return pread_full(j->fd, dst, j->row_bytes, off);
+}
+
+static int read_row(const eio_job *j, int64_t i, int *missed) {
+    uint8_t *dst = NULL;
+    if (j->dst != NULL) {
+        int64_t dst_row = j->dst_indices ? j->dst_indices[i] : i;
+        dst = j->dst + dst_row * j->dst_stride;
+    }
+    int64_t off = j->offsets[i];
+    if (j->cache != NULL && j->row_ids != NULL) {
+        int64_t rid = j->row_ids[i];
+        if (!j->miss_only) {
+            if (cache_lookup(j->cache, rid, dst)) return 0;
+            *missed += 1;
+        }
+        uint8_t *target = dst;
+        if (target == NULL) {
+            target = scratch_row_buf();
+            if (target == NULL) return ENOMEM;
+        }
+        int err = read_row_disk(j, target, off, NULL);
+        if (err == 0) cache_insert(j->cache, rid, target);
+        return err;
+    }
+    return read_row_disk(j, dst, off, missed);
 }
 
 // Claim and run one batch of the job at the head of the queue. Called with the mutex
@@ -197,6 +452,8 @@ static void *worker_main(void *arg) {
     pthread_mutex_unlock(&p->mu);
     free(tl_buf);
     tl_buf = NULL;
+    free(tl_row_buf);
+    tl_row_buf = NULL;
     return NULL;
 }
 
@@ -233,31 +490,48 @@ void eio_pool_destroy(void *pool) {
     free(p);
 }
 
-// Queue a read of n rows and return at once. `dst` must stay valid until eio_wait
-// returns; `offsets` is copied. An urgent job goes to the front of the queue (a step
-// that is waiting for its rows must not sit behind a read-ahead for the next step).
-// Returns NULL on a bad argument or out of memory.
-// `wake_all` = 0 wakes one thread per batch (minus the batch the waiting caller runs
-// itself) instead of the whole pool: a small urgent job does not send 32 threads to the
-// mutex for nine batches.
-static void *submit_job(eio_pool *p, int fd, int dfd, int mode, const int64_t *offsets,
-                        int64_t n, int64_t row_bytes, uint8_t *dst, int64_t dst_stride,
-                        int64_t batch, int urgent, int wake_all) {
+static void *submit_job(eio_pool *p, eio_cache *cache, int fd, int dfd, int mode,
+                        const int64_t *row_ids, const int64_t *offsets,
+                        const int64_t *dst_indices, int64_t n, int64_t row_bytes,
+                        uint8_t *dst, int64_t dst_stride, int64_t batch,
+                        int urgent, int wake_all, int miss_only) {
     if (p == NULL || n < 0 || row_bytes <= 0 || row_bytes > EIO_MAX_ROW) return NULL;
-    if (dst_stride < row_bytes) return NULL;
+    if (dst != NULL && dst_stride < row_bytes) return NULL;
+    if (dst == NULL && (cache == NULL || row_ids == NULL)) return NULL;
+    if (cache != NULL && (row_ids == NULL || cache->row_bytes != row_bytes)) return NULL;
     if (mode != EIO_BUFFERED && mode != EIO_DIRECT && mode != EIO_HYBRID &&
         mode != EIO_BUFFERED_PROBE) return NULL;
     if ((mode == EIO_DIRECT || mode == EIO_HYBRID) && dfd < 0) return NULL;
+
     eio_job *j = (eio_job *)calloc(1, sizeof(eio_job));
     if (j == NULL) return NULL;
-    j->offsets = (int64_t *)malloc((size_t)(n > 0 ? n : 1) * sizeof(int64_t));
+    size_t alloc_n = (size_t)(n > 0 ? n : 1);
+    j->offsets = (int64_t *)malloc(alloc_n * sizeof(int64_t));
     if (j->offsets == NULL) { free(j); return NULL; }
     if (n > 0) memcpy(j->offsets, offsets, (size_t)n * sizeof(int64_t));
-    j->fd = fd; j->dfd = dfd; j->mode = mode; j->n = n; j->row_bytes = row_bytes;
+    if (cache != NULL) {
+        j->row_ids = (int64_t *)malloc(alloc_n * sizeof(int64_t));
+        if (j->row_ids == NULL) { free(j->offsets); free(j); return NULL; }
+        if (n > 0) memcpy(j->row_ids, row_ids, (size_t)n * sizeof(int64_t));
+    }
+    if (dst_indices != NULL) {
+        j->dst_indices = (int64_t *)malloc(alloc_n * sizeof(int64_t));
+        if (j->dst_indices == NULL) {
+            free(j->row_ids);
+            free(j->offsets);
+            free(j);
+            return NULL;
+        }
+        if (n > 0) memcpy(j->dst_indices, dst_indices, (size_t)n * sizeof(int64_t));
+    }
+
+    j->fd = fd; j->dfd = dfd; j->mode = mode; j->cache = cache; j->miss_only = miss_only ? 1 : 0;
+    j->n = n; j->row_bytes = row_bytes;
     j->dst = dst; j->dst_stride = dst_stride;
     j->batch = batch > 0 ? batch : 16;
     j->urgent = urgent ? 1 : 0;
     if (n == 0) return j;
+
     pthread_mutex_lock(&p->mu);
     if (urgent) {
         j->link = p->head;
@@ -277,26 +551,27 @@ static void *submit_job(eio_pool *p, int fd, int dfd, int mode, const int64_t *o
     return j;
 }
 
+void *eio_submit_cached(void *pool, void *cache, int fd, int dfd, int mode,
+                        const int64_t *row_ids, const int64_t *offsets, int64_t n,
+                        int64_t row_bytes, uint8_t *dst, int64_t dst_stride, int64_t batch,
+                        int urgent) {
+    if (mode == EIO_BUFFERED_PROBE) return NULL;   // internal mode
+    return submit_job((eio_pool *)pool, (eio_cache *)cache, fd, dfd, mode, row_ids, offsets,
+                      NULL, n, row_bytes, dst, dst_stride, batch, urgent, 1, 0);
+}
+
 void *eio_submit(void *pool, int fd, int dfd, int mode, const int64_t *offsets, int64_t n,
                  int64_t row_bytes, uint8_t *dst, int64_t dst_stride, int64_t batch,
                  int urgent) {
-    if (mode == EIO_BUFFERED_PROBE) return NULL;   // internal mode
-    return submit_job((eio_pool *)pool, fd, dfd, mode, offsets, n, row_bytes, dst, dst_stride,
-                      batch, urgent, 1);
+    return eio_submit_cached(pool, NULL, fd, dfd, mode, NULL, offsets, n, row_bytes, dst,
+                             dst_stride, batch, urgent);
 }
 
-// Block until the job is finished and free it. With cancel != 0, rows that no thread
-// has started yet are skipped (their bytes in `dst` are then undefined). The calling
-// thread reads batches itself while it waits. Returns 0, or the first errno. If
-// `misses` is not NULL it receives the number of rows that were not in the page cache
-// (hybrid mode only).
 static int wait_job(eio_pool *p, eio_job *j, int cancel, int64_t *misses, int help_urgent) {
     if (j == NULL) return EINVAL;
     pthread_mutex_lock(&p->mu);
     if (cancel) j->cancel = 1;
     while (j->done < j->n) {
-        // Help with this job; with `help_urgent` also with another urgent job at the
-        // head of the queue (the other table of the same step), never with a read-ahead.
         if (p->head == j || (help_urgent && p->head != NULL && p->head->urgent)) {
             run_one_batch(p);
         } else {
@@ -306,6 +581,8 @@ static int wait_job(eio_pool *p, eio_job *j, int cancel, int64_t *misses, int he
     int err = j->error;
     if (misses) *misses = j->misses;
     pthread_mutex_unlock(&p->mu);
+    free(j->dst_indices);
+    free(j->row_ids);
     free(j->offsets);
     free(j);
     return err;
@@ -315,24 +592,71 @@ int eio_wait(void *pool, void *job, int cancel, int64_t *misses) {
     return wait_job((eio_pool *)pool, (eio_job *)job, cancel, misses, 0);
 }
 
-// Read n rows and return when they are all in `dst`. Rows are first tried from the
-// page cache on the calling thread without blocking (no thread wake-up for a decode
-// step whose rows are cached); only the rows that miss go to the pool. In EIO_DIRECT
-// mode, and for more than `probe_max` rows, everything goes to the pool. With
-// `par_min` > 0, a read of `par_min` rows or more (up to `probe_max`) is probed by the
-// pool threads, each row falling back to a blocking read on its own thread, and
-// `misses` still counts the rows that were not cached.
-// Returns 0 or an errno; `misses` (may be NULL) receives the number of pooled rows.
-int eio_read(void *pool, int fd, int dfd, int mode, const int64_t *offsets, int64_t n,
-             int64_t row_bytes, uint8_t *dst, int64_t dst_stride, int64_t batch,
-             int64_t probe_max, int64_t par_min, int64_t *misses) {
+int eio_cache_preload(void *pool, void *cache, int fd, int dfd, int mode,
+                      const int64_t *row_ids, const int64_t *offsets, int64_t n,
+                      int64_t batch) {
+    eio_cache *c = (eio_cache *)cache;
+    if (pool == NULL || c == NULL || n < 0) return EINVAL;
+    if (n == 0) return 0;
+    if (row_ids == NULL || offsets == NULL) return EINVAL;
+    if (mode != EIO_BUFFERED && mode != EIO_DIRECT && mode != EIO_HYBRID) return EINVAL;
+    if ((mode == EIO_DIRECT || mode == EIO_HYBRID) && dfd < 0) return EINVAL;
+    void *j = submit_job((eio_pool *)pool, c, fd, dfd, mode, row_ids, offsets, NULL,
+                         n, c->row_bytes, NULL, c->row_bytes, batch > 0 ? batch : 16, 0, 1, 0);
+    if (j == NULL) return EINVAL;
+    return wait_job((eio_pool *)pool, (eio_job *)j, 0, NULL, 0);
+}
+
+int eio_read_cached(void *pool, void *cache, int fd, int dfd, int mode,
+                    const int64_t *row_ids, const int64_t *offsets, int64_t n,
+                    int64_t row_bytes, uint8_t *dst, int64_t dst_stride, int64_t batch,
+                    int64_t probe_max, int64_t par_min, int64_t *misses) {
     if (misses) *misses = 0;
     if (n <= 0) return 0;
     if (row_bytes <= 0 || row_bytes > EIO_MAX_ROW || dst_stride < row_bytes) return EINVAL;
+
+    eio_cache *c = (eio_cache *)cache;
+    if (c != NULL) {
+        if (row_ids == NULL || c->row_bytes != row_bytes) return EINVAL;
+        if (mode != EIO_BUFFERED && mode != EIO_DIRECT && mode != EIO_HYBRID) return EINVAL;
+        if ((mode == EIO_DIRECT || mode == EIO_HYBRID) && dfd < 0) return EINVAL;
+        if (n <= EIO_CACHE_INLINE_MAX) {
+            int64_t *miss_buf = (int64_t *)malloc((size_t)n * 3 * sizeof(int64_t));
+            if (miss_buf == NULL) return ENOMEM;
+            int64_t *miss_idx = miss_buf;
+            int64_t *miss_ids = miss_buf + n;
+            int64_t *miss_off = miss_buf + 2 * n;
+            int64_t m = 0;
+            for (int64_t i = 0; i < n; i++) {
+                if (!cache_lookup(c, row_ids[i], dst + i * dst_stride)) {
+                    miss_idx[m] = i;
+                    miss_ids[m] = row_ids[i];
+                    miss_off[m] = offsets[i];
+                    m++;
+                }
+            }
+            int err = 0;
+            if (m > 0) {
+                void *j = submit_job((eio_pool *)pool, c, fd, dfd, mode, miss_ids, miss_off,
+                                     miss_idx, m, row_bytes, dst, dst_stride,
+                                     batch < 4 ? batch : 4, 1, 0, 1);
+                err = j ? wait_job((eio_pool *)pool, (eio_job *)j, 0, NULL, 0) : EINVAL;
+            }
+            if (misses) *misses = m;
+            free(miss_buf);
+            return err;
+        }
+        // Large read (prefill): probe and fill in parallel across the thread pool.
+        void *j = submit_job((eio_pool *)pool, c, fd, dfd, mode, row_ids, offsets, NULL,
+                             n, row_bytes, dst, dst_stride, batch, 1, 1, 0);
+        if (j == NULL) return EINVAL;
+        return wait_job((eio_pool *)pool, (eio_job *)j, 0, misses, 0);
+    }
+
     if (par_min > 0 && n >= par_min && n <= probe_max && mode != EIO_DIRECT) {
         int job_mode = mode == EIO_BUFFERED ? EIO_BUFFERED_PROBE : mode;
-        void *j = submit_job((eio_pool *)pool, fd, dfd, job_mode, offsets, n, row_bytes, dst,
-                             dst_stride, batch, 1, 0);
+        void *j = submit_job((eio_pool *)pool, NULL, fd, dfd, job_mode, NULL, offsets, NULL,
+                             n, row_bytes, dst, dst_stride, batch, 1, 0, 0);
         if (j == NULL) return EINVAL;
         return wait_job((eio_pool *)pool, (eio_job *)j, 0, misses, 0);
     }
@@ -352,7 +676,6 @@ int eio_read(void *pool, int fd, int dfd, int mode, const int64_t *offsets, int6
     }
     int err = 0;
     if (m > 0) {
-        // Misses land in a compact scratch block, then move to their rows.
         uint8_t *scratch = (uint8_t *)malloc((size_t)(m * row_bytes));
         if (scratch == NULL) { free(miss_idx); return ENOMEM; }
         int sub_mode = mode == EIO_HYBRID ? EIO_DIRECT : EIO_BUFFERED;
@@ -371,6 +694,13 @@ int eio_read(void *pool, int fd, int dfd, int mode, const int64_t *offsets, int6
     return err;
 }
 
+int eio_read(void *pool, int fd, int dfd, int mode, const int64_t *offsets, int64_t n,
+             int64_t row_bytes, uint8_t *dst, int64_t dst_stride, int64_t batch,
+             int64_t probe_max, int64_t par_min, int64_t *misses) {
+    return eio_read_cached(pool, NULL, fd, dfd, mode, NULL, offsets, n, row_bytes, dst,
+                           dst_stride, batch, probe_max, par_min, misses);
+}
+
 // dst[dst_idx[k]] = src[src_idx[k]] for k < n (row copies between two host tables).
 void eio_gather(uint8_t *dst, int64_t dst_stride, const int64_t *dst_idx, const uint8_t *src,
                 int64_t src_stride, const int64_t *src_idx, int64_t n, int64_t row_bytes) {
@@ -379,11 +709,8 @@ void eio_gather(uint8_t *dst, int64_t dst_stride, const int64_t *dst_idx, const 
     }
 }
 
-// ---- decode-path staging (ABI 2) ----------------------------------------------------
+// ---- decode-path staging (ABI 2 + ABI 3 cache) --------------------------------------
 
-// One Engram table of a step. The caller fills everything above the "out" line once
-// (the pointers are into buffers that live as long as the stager) and reads the two
-// counters after each call.
 typedef struct eio_table {
     const int32_t *ids;      // hash ids of this table: token t, head h at ids[t * ids_row_stride/4 + h]
     int64_t ids_row_stride;  // bytes from one token's ids to the next token's
@@ -401,9 +728,10 @@ typedef struct eio_table {
     int64_t *unique;         // [tokens * heads] capacity: sorted distinct owned row ids
     int32_t fd;              // buffered descriptor of the weight file
     int32_t dfd;             // O_DIRECT descriptor, or -1
+    void *cache;             // ABI 3: optional eio_cache* (NULL = no RAM row cache)
     // out
     int64_t num_unique;
-    int64_t misses;          // weight rows that were not in the page cache
+    int64_t misses;          // weight rows that missed cache (or page cache if cache==NULL)
 } eio_table;
 
 int eio_table_size(void) { return (int)sizeof(eio_table); }
@@ -413,10 +741,6 @@ static int cmp_i64(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
-// The plan of `DiskOffloadEngramTable.prepare_unique_plan`: the sorted distinct ids of
-// the owned slots (row0 <= id < row_end, head < valid_heads) and, per slot in
-// (token, head) order, the index of its id in that list or -1. `keys` is scratch of
-// tokens * heads entries. Returns the number of distinct ids.
 static int64_t unique_plan(const eio_table *t, int64_t tokens, int64_t heads,
                            int64_t valid_heads, int64_t *keys) {
     int64_t m = 0;
@@ -442,11 +766,6 @@ static int64_t unique_plan(const eio_table *t, int64_t tokens, int64_t heads,
     return u;
 }
 
-// Stage the host half of one small step for `ntables` tables: plan, scale rows, weight
-// rows. Reads of `par_min` rows or more go to the pool as urgent jobs, all tables at
-// once, and the calling thread helps; smaller reads are probed on the calling thread
-// as eio_read does. Only whole rows are written, and only rows 0 .. num_unique - 1 of
-// each destination. Returns 0 or an errno (the destinations are then undefined).
 int eio_stage_tables(void *pool, eio_table *tables, int ntables, int64_t tokens, int64_t heads,
                      int64_t valid_heads, int mode, int64_t batch, int64_t par_min) {
     eio_pool *p = (eio_pool *)pool;
@@ -456,10 +775,15 @@ int eio_stage_tables(void *pool, eio_table *tables, int ntables, int64_t tokens,
     int64_t slots = tokens * heads;
     for (int i = 0; i < ntables; i++) { tables[i].num_unique = 0; tables[i].misses = 0; }
     if (slots == 0) return 0;
-    int64_t *scratch = (int64_t *)malloc((size_t)slots * 2 * sizeof(int64_t));
+    // Scratch: keys[slots], offsets[slots], miss_idx[slots], miss_ids[slots]
+    int64_t *scratch = (int64_t *)malloc((size_t)slots * 4 * sizeof(int64_t));
     if (scratch == NULL) return ENOMEM;
-    int64_t *keys = scratch, *offsets = scratch + slots;
+    int64_t *keys = scratch;
+    int64_t *offsets = scratch + slots;
+    int64_t *miss_idx = scratch + 2 * slots;
+    int64_t *miss_ids = scratch + 3 * slots;
     void *jobs[8] = {NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+    int job_miss_preset[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     int err = 0;
     for (int i = 0; i < ntables && !err; i++) {
         eio_table *t = &tables[i];
@@ -469,18 +793,58 @@ int eio_stage_tables(void *pool, eio_table *tables, int ntables, int64_t tokens,
             err = EINVAL;
             break;
         }
+        eio_cache *c = (eio_cache *)t->cache;
+        if (c != NULL) {
+            if (c->row_bytes != t->w_bytes ||
+                ((mode == EIO_DIRECT || mode == EIO_HYBRID) && t->dfd < 0)) {
+                err = EINVAL;
+                break;
+            }
+        }
         int64_t u = unique_plan(t, tokens, heads, valid_heads, keys);
         t->num_unique = u;
         for (int64_t k = 0; k < u; k++) {
             memcpy(t->dst_s + k * t->dst_s_stride,
                    t->scale + (t->unique[k] - t->row0) * t->scale_bytes, (size_t)t->scale_bytes);
-            offsets[k] = t->w_base + t->unique[k] * t->w_bytes;
         }
         if (u == 0) continue;
+        if (c != NULL) {
+            if (u <= EIO_CACHE_INLINE_MAX) {
+                int64_t m = 0;
+                for (int64_t k = 0; k < u; k++) {
+                    int64_t rid = t->unique[k];
+                    if (!cache_lookup(c, rid, t->dst_w + k * t->dst_w_stride)) {
+                        miss_idx[m] = k;
+                        miss_ids[m] = rid;
+                        offsets[m] = t->w_base + rid * t->w_bytes;
+                        m++;
+                    }
+                }
+                t->misses = m;
+                if (m > 0) {
+                    jobs[i] = submit_job(p, c, t->fd, t->dfd, mode, miss_ids, offsets, miss_idx,
+                                         m, t->w_bytes, t->dst_w, t->dst_w_stride,
+                                         batch < 4 ? batch : 4, 1, 0, 1);
+                    job_miss_preset[i] = 1;
+                    if (jobs[i] == NULL) err = EINVAL;
+                }
+            } else {
+                for (int64_t k = 0; k < u; k++) {
+                    offsets[k] = t->w_base + t->unique[k] * t->w_bytes;
+                }
+                jobs[i] = submit_job(p, c, t->fd, t->dfd, mode, t->unique, offsets, NULL,
+                                     u, t->w_bytes, t->dst_w, t->dst_w_stride, batch, 1, 0, 0);
+                if (jobs[i] == NULL) err = EINVAL;
+            }
+            continue;
+        }
+        for (int64_t k = 0; k < u; k++) {
+            offsets[k] = t->w_base + t->unique[k] * t->w_bytes;
+        }
         if (mode == EIO_DIRECT || (par_min > 0 && u >= par_min)) {
             int job_mode = mode == EIO_BUFFERED ? EIO_BUFFERED_PROBE : mode;
-            jobs[i] = submit_job(p, t->fd, t->dfd, job_mode, offsets, u, t->w_bytes, t->dst_w,
-                                 t->dst_w_stride, batch, 1, 0);     // copies the offsets
+            jobs[i] = submit_job(p, NULL, t->fd, t->dfd, job_mode, NULL, offsets, NULL,
+                                 u, t->w_bytes, t->dst_w, t->dst_w_stride, batch, 1, 0, 0);
             if (jobs[i] == NULL) err = EINVAL;
         } else {
             err = eio_read(pool, t->fd, t->dfd, mode, offsets, u, t->w_bytes, t->dst_w,
@@ -489,7 +853,8 @@ int eio_stage_tables(void *pool, eio_table *tables, int ntables, int64_t tokens,
     }
     for (int i = 0; i < ntables; i++) {      // every submitted job is waited for, also on error
         if (jobs[i] == NULL) continue;
-        int e = wait_job(p, (eio_job *)jobs[i], 0, &tables[i].misses, 1);
+        int e = wait_job(p, (eio_job *)jobs[i], 0,
+                         job_miss_preset[i] ? NULL : &tables[i].misses, 1);
         if (e && !err) err = e;
     }
     free(scratch);

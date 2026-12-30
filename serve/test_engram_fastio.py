@@ -810,3 +810,271 @@ def test_patch_apply_check_revert(tmp_path):
     for patch in pef.PATCHES:
         assert overlay_patch.sha256((root / patch.target).read_bytes()) == patch.pristine_sha256
     assert not (common / "libengram_fastio.so").exists()
+
+
+# ---- ABI 3: 4-way THP Clock/LRU row cache + FITQ 2.0 int8row parity ---------------------
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_abi3_cache_hits_evictions_and_preload(lib, table_file, mode):
+    """ABI 3 eio_cache: inline & pooled reads, Clock evictions, preload, and O_DIRECT."""
+    if mode != "buffered" and not direct_ok(table_file):
+        pytest.skip("filesystem without O_DIRECT")
+    table = make_table(table_file, own=(0, ROWS))
+    reader = fio.RowReader(lib, 8)
+    layer = fio._Layer(table, fio.MODES[mode], scale_ram=False, max_rows=MAX_TOKENS * COLS)
+    # ~4,096-row cache (~1.1 MiB) so 6,000+ distinct rows force real Clock evictions
+    cache = reader.create_cache(1_100_000, DIM)
+    assert cache is not None
+    rng = np.random.default_rng(20261230)
+    try:
+        st0 = reader.cache_stats(cache)
+        assert st0["capacity"] >= 4000 and st0["filled"] == 0 and st0["hits"] == 0
+
+        # 1. Preload 512 rows (including page-straddlers) and confirm cache hit accounting
+        pre_ids = np.unique(rng.integers(0, ROWS, 800))[:512].astype(np.int64)
+        pre_offs = layer.w_base + pre_ids * DIM
+        reader.preload_cache(cache, layer.w_fd, layer.w_dfd, fio.MODES[mode], pre_ids, pre_offs)
+        st1 = reader.cache_stats(cache)
+        assert st1["filled"] + st1["evictions"] == pre_ids.size
+
+        ref_w = torch.empty((pre_ids.size, DIM), dtype=torch.uint8)
+        ref_s = torch.empty((pre_ids.size, SCALE_DIM), dtype=torch.uint8)
+        table.read_unique_rows(pre_ids, ref_w, ref_s, executor=None)
+
+        got = np.full((pre_ids.size, DIM), 0xCC, dtype=np.uint8)
+        missed = reader.read(
+            layer.w_fd, layer.w_dfd, fio.MODES[mode], pre_offs, DIM, got,
+            cache=cache, row_ids=pre_ids,
+        )
+        # In a 4-way set-associative cache, any 5-way hash collision during preload causes
+        # at most a couple of conflict misses on re-read; every byte must still match.
+        assert missed <= max(2 * st1["evictions"], 0)
+        assert np.array_equal(got, ref_w.numpy())
+
+        # 2. Inline small read (n=288, mixed hits + cold misses)
+        mix_ids = np.unique(np.concatenate([pre_ids[:100], rng.integers(0, ROWS, 300)]))[:288].astype(np.int64)
+        mix_offs = layer.w_base + mix_ids * DIM
+        ref_mw = torch.empty((mix_ids.size, DIM), dtype=torch.uint8)
+        ref_ms = torch.empty((mix_ids.size, SCALE_DIM), dtype=torch.uint8)
+        table.read_unique_rows(mix_ids, ref_mw, ref_ms, executor=None)
+        got_m = np.full((mix_ids.size, DIM), 0xBB, dtype=np.uint8)
+        missed1 = reader.read(
+            layer.w_fd, layer.w_dfd, fio.MODES[mode], mix_offs, DIM, got_m,
+            cache=cache, row_ids=mix_ids,
+        )
+        assert missed1 > 0 and np.array_equal(got_m, ref_mw.numpy())
+        st_before_m2 = reader.cache_stats(cache)
+        got_m2 = np.full((mix_ids.size, DIM), 0xAA, dtype=np.uint8)
+        missed2 = reader.read(
+            layer.w_fd, layer.w_dfd, fio.MODES[mode], mix_offs, DIM, got_m2,
+            cache=cache, row_ids=mix_ids,
+        )
+        st_after_m2 = reader.cache_stats(cache)
+        assert missed2 <= 2 * (st_after_m2["evictions"] - st_before_m2["evictions"]) + 2
+        assert np.array_equal(got_m2, ref_mw.numpy())
+
+        # 3. Large pooled read (n=6500 > capacity) forces heavy concurrent evictions
+        big_ids = np.unique(rng.integers(0, ROWS, 9000))[:6500].astype(np.int64)
+        big_offs = layer.w_base + big_ids * DIM
+        ref_bw = torch.empty((big_ids.size, DIM), dtype=torch.uint8)
+        ref_bs = torch.empty((big_ids.size, SCALE_DIM), dtype=torch.uint8)
+        table.read_unique_rows(big_ids, ref_bw, ref_bs, executor=None)
+        got_b = np.full((big_ids.size, DIM), 0xDD, dtype=np.uint8)
+        reader.read(
+            layer.w_fd, layer.w_dfd, fio.MODES[mode], big_offs, DIM, got_b,
+            cache=cache, row_ids=big_ids,
+        )
+        assert np.array_equal(got_b, ref_bw.numpy())
+        st_end = reader.cache_stats(cache)
+        assert st_end["evictions"] > 0 and st_end["hits"] >= pre_ids.size + mix_ids.size
+        assert st_end["filled"] <= st_end["capacity"]
+    finally:
+        reader.destroy_cache(cache)
+        layer.close()
+        reader.close()
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_abi3_cache_in_faststaging_decode_and_prefill(lib, table_file, monkeypatch, mode):
+    """FastStaging + ABI 3 cache + DECODE=1 + READAHEAD=1 + VERIFY=1000."""
+    if mode != "buffered" and not direct_ok(table_file):
+        pytest.skip("filesystem without O_DIRECT")
+    sim = Sim(seed=91)
+    # Two identical prompts followed by multi-stream decode steps to exercise cache hits
+    steps = decode_steps(sim, [0, 1, 2, 3], 6, 20, prompt=300)
+    stats = run_sequence(
+        table_file, lib, monkeypatch, steps, sim,
+        MODE=mode, DECODE=1, VERIFY=1000, CACHE_BYTES=4 * 1024 * 1024,
+    )
+    assert stats["small_fast_steps"] == 20
+    assert stats["verify_mismatch_rows"] == 0
+
+
+@pytest.fixture(scope="session")
+def fitq2_int8row_file(tmp_path_factory):
+    base = os.environ.get("ENGRAM_FASTIO_TEST_DIR")
+    root = Path(base) if base else tmp_path_factory.mktemp("fitq2_table")
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / f"engram-fitq2-int8row-{os.getpid()}.bin"
+    rng = np.random.default_rng(20261231)
+    w_off = 1237
+    s_off = w_off + ROWS * DIM + 5
+    with open(path, "wb") as f:
+        f.write(rng.integers(0, 256, w_off, dtype=np.uint8).tobytes())
+        f.write(rng.integers(0, 256, ROWS * DIM, dtype=np.uint8).tobytes())
+        f.write(b"\x01\x02\x03\x04\x05")
+        scales = rng.uniform(0.001, 0.25, size=ROWS).astype("<f2")
+        f.write(scales.tobytes())
+        f.write(rng.integers(0, 256, 513, dtype=np.uint8).tobytes())
+    yield str(path), w_off, s_off
+    path.unlink(missing_ok=True)
+
+
+def _make_fitq2_int8row_table(path: str, w_off: int, s_off: int, own=(OWN_LO, OWN_HI)):
+    import fitq2_loader as fl
+
+    table = de.DiskOffloadEngramTable(
+        num_embeddings=ROWS, dim=DIM, block_size=BLOCK, packed_fp4=False,
+        head_start=0, part_n_hash_cols=COLS, n_hash_cols=TOTAL_COLS,
+        vocab_start_idx=own[0], vocab_end_idx=own[1],
+    )
+    rec = {
+        "kind": "int8row",
+        "layer": 1,
+        "role": "engram",
+        "shape": [ROWS, DIM],
+        "parts": {"u8": "t.q", "scale": "t.scales"},
+        "shard": 0,
+    }
+    table._fitq2_reader = fl.Fitq2TableReader(
+        name="layers.1.engram.embed.weight",
+        rec=rec,
+        shard_path=Path(path),
+        scale_loc=(s_off, ROWS * 2),
+        data_loc=(w_off, ROWS * DIM),
+        cache_scales_in_ram=True,
+    )
+    return table
+
+
+def _make_fitq2_stager(path, w_off, s_off, hasher, fast: bool, lib=None, monkeypatch=None, **env):
+    engrams = []
+    for layer in range(LAYERS):
+        table = _make_fitq2_int8row_table(path, w_off, s_off)
+        embed = SimpleNamespace(
+            disk_offload=True, _disk_table=table, head_start=0, part_n_hash_cols=COLS,
+            n_hash_cols=TOTAL_COLS, dim=DIM, block_size=BLOCK, packed_fp4=False, row_bytes=DIM,
+            _num_sms=1,
+        )
+        engrams.append(SimpleNamespace(
+            layer_hash_index=layer, embed_tokens=embed,
+            staged_rows=torch.zeros((MAX_TOKENS, COLS, DIM), dtype=torch.bfloat16),
+        ))
+    stager = de.DiskEngramStager.__new__(de.DiskEngramStager)
+    shipped_init = getattr(de.DiskEngramStager, "_fastio_shipped_init", de.DiskEngramStager.__init__)
+    shipped_init(stager, hasher, engrams, MAX_TOKENS, torch.device("cpu"))
+    stager._fastio = None
+    stager._fastio_ctx = None
+    if fast:
+        for key, value in {"THREADS": 4, **env}.items():
+            monkeypatch.setenv(f"VLLM_DSV41_ENGRAM_FASTIO_{key}", str(value))
+        stager._fastio = fio.FastStaging(stager, lib, image_sentinel_mask)
+    return stager
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_fitq2_int8row_fastio_bit_exact_parity(lib, fitq2_int8row_file, monkeypatch, mode):
+    """FITQ 2.0 int8row: FastStaging + ABI 3 cache + DECODE=1 + READAHEAD=1 is BIT-EXACT
+    against Fitq2TableReader + stage_fitq2_engram_layer across prefill & decode steps."""
+    path, w_off, s_off = fitq2_int8row_file
+    if mode != "buffered" and not direct_ok(path):
+        pytest.skip("filesystem without O_DIRECT")
+    import dsv41_fitq2_moe as f2m
+
+    sim = Sim(seed=2026)
+    sim.add(0, 2600, image_at=(5, 6, 1023, 2599))
+    sim.add(1, 300)
+    for req in (0, 1):
+        sim.all_ids[req, sim.prefill_len[req] : sim.prefill_len[req] + 200] = torch.from_numpy(
+            sim.rng.integers(0, 50_000, 200).astype(np.int32)
+        )
+    steps = prefill_steps(0, 2600, 1024) + [([(1, 300)], 2)]
+    for i in range(15):
+        steps.append(([(0, 6), (1, 6)], i % 3))
+
+    hasher = FakeHash()
+    ref_stager = _make_fitq2_stager(path, w_off, s_off, hasher, fast=False)
+    fast_stager = _make_fitq2_stager(
+        path, w_off, s_off, hasher, fast=True, lib=lib, monkeypatch=monkeypatch,
+        MODE=mode, DECODE=1, READAHEAD=1, VERIFY=1000, CACHE_BYTES=4 * 1024 * 1024,
+    )
+    evict(path)
+    try:
+        for i, (parts, pad) in enumerate(steps):
+            args, kwargs, ctx = sim.batch(parts, pad)
+            # Reference path: hash + prepare_unique_plan + stage_fitq2_engram_layer
+            input_ids, positions, qsl, lb = args
+            n_tok = kwargs["num_tokens"]
+            n_pad = kwargs["num_tokens_after_padding"]
+            n_reqs = kwargs["num_reqs"]
+            hashes = hasher(
+                input_ids[:n_tok], positions[:n_tok], qsl[: n_reqs + 1],
+                image_sentinel_mask(input_ids[:n_tok]), lb[:n_reqs],
+                image_sentinel_mask(lb[:n_reqs]),
+            )
+            ref_stager._host_ids[:n_tok].copy_(hashes[:, :, :COLS])
+            for idx, engram in enumerate(ref_stager.engrams):
+                tbl = engram.embed_tokens._disk_table
+                u_ids, rmap = tbl.prepare_unique_plan(ref_stager._host_ids[:n_tok, idx, :])
+                f2m.stage_fitq2_engram_layer(tbl, engram, u_ids, rmap, n_tok, n_pad, COLS)
+
+            fast_stager._fastio_ctx = ctx
+            how = fast_step(fast_stager, *args, **kwargs)
+            assert how == "fast", f"step {i} fell back"
+            for idx in range(LAYERS):
+                a = ref_stager.engrams[idx].staged_rows[:n_pad].view(torch.int16)
+                b = fast_stager.engrams[idx].staged_rows[:n_pad].view(torch.int16)
+                assert torch.equal(a, b), f"step {i} layer {idx} bit mismatch"
+
+        f = fast_stager._fastio
+        assert f._is_fitq2_int8row is True
+        assert f.stats["verify_mismatch_rows"] == 0
+        assert f.stats["small_fast_steps"] == 15
+        assert f.stats["ra_hit_rows"] > 0
+        tot_hits = sum(f.reader.cache_stats(layer.cache)["hits"] for layer in f.layers)
+        assert tot_hits > 0
+    finally:
+        fast_stager._fastio.close()
+        for st in (ref_stager, fast_stager):
+            for e in st.engrams:
+                e.embed_tokens._disk_table.close()
+
+
+def test_fitq2_non_int8row_skips_fastio_cleanly(lib, monkeypatch):
+    """Non-int8row FITQ 2.0 tables (e.g. packedrow) cleanly skip FastStaging without crashing."""
+    engrams = []
+    for layer in range(LAYERS):
+        table = de.DiskOffloadEngramTable(
+            num_embeddings=ROWS, dim=DIM, block_size=BLOCK, packed_fp4=False,
+            head_start=0, part_n_hash_cols=COLS, n_hash_cols=TOTAL_COLS,
+            vocab_start_idx=OWN_LO, vocab_end_idx=OWN_HI,
+        )
+        table._fitq2_reader = SimpleNamespace(kind="packedrow", dim=DIM, _row_bytes=64)
+        embed = SimpleNamespace(
+            disk_offload=True, _disk_table=table, head_start=0, part_n_hash_cols=COLS,
+            n_hash_cols=TOTAL_COLS, dim=DIM, block_size=BLOCK, packed_fp4=False, row_bytes=DIM,
+            _num_sms=1,
+        )
+        engrams.append(SimpleNamespace(
+            layer_hash_index=layer, embed_tokens=embed,
+            staged_rows=torch.zeros((MAX_TOKENS, COLS, DIM), dtype=torch.bfloat16),
+        ))
+    stager = de.DiskEngramStager.__new__(de.DiskEngramStager)
+    shipped_init = getattr(de.DiskEngramStager, "_fastio_shipped_init", de.DiskEngramStager.__init__)
+    shipped_init(stager, FakeHash(), engrams, MAX_TOKENS, torch.device("cpu"))
+    monkeypatch.setenv("VLLM_DSV41_ENGRAM_FASTIO_THREADS", "2")
+    fast = fio.FastStaging(stager, lib, image_sentinel_mask)
+    assert fast.active is False
+    assert fast.layers is None
+

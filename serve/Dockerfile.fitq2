@@ -15,18 +15,29 @@ FROM ${BASE_IMAGE}
 USER root
 WORKDIR /opt/fitq2
 
-COPY fitq2_loader.py dsv41_fitq2_moe.py patch_fitq2_vllm.py patch_vllm_sm80_fixes.py _fitq2_C.so /opt/fitq2/
+COPY fitq2_loader.py dsv41_fitq2_moe.py patch_fitq2_vllm.py patch_vllm_sm80_fixes.py \
+     engram_fastio.c dsv41_engram_fastio.py patch_engram_fastio.py overlay_patch.py \
+     dsv41_dspark_opt.py patch_dspark_opt.py \
+     dsv41_engram_wkv_opt.py dsv41_pld_drafter.py patch_track4_engram_pld.py \
+     _fitq2_C.so _dspark_shortlist_C.so /opt/fitq2/
 
 RUN set -eux; \
+    python3 /opt/fitq2/patch_engram_fastio.py --apply; \
+    python3 /opt/fitq2/patch_engram_fastio.py --check; \
     python3 /opt/fitq2/patch_fitq2_vllm.py --apply; \
     python3 /opt/fitq2/patch_fitq2_vllm.py --check; \
     python3 /opt/fitq2/patch_vllm_sm80_fixes.py --apply; \
     python3 /opt/fitq2/patch_vllm_sm80_fixes.py --check; \
+    python3 /opt/fitq2/patch_dspark_opt.py --apply; \
+    python3 /opt/fitq2/patch_dspark_opt.py --check; \
+    python3 /opt/fitq2/patch_track4_engram_pld.py --apply; \
+    python3 /opt/fitq2/patch_track4_engram_pld.py --check; \
     python3 -m compileall -q \
         /opt/fitq2 \
         "$(python3 -c 'import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec("vllm").origin).parent)')"
 
-ENV VLLM_DSV41_FITQ2_EXT=/opt/fitq2/_fitq2_C.so
+ENV VLLM_DSV41_FITQ2_EXT=/opt/fitq2/_fitq2_C.so \
+    VLLM_DSV41_DSPARK_SHORTLIST_EXT=/opt/fitq2/_dspark_shortlist_C.so
 
 LABEL org.opencontainers.image.title="vllm-dsv41-fitq2:0.35.0-sm80-dev (FITQ 2.0 + FITQ 1.0 coexistence overlay)" \
       org.opencontainers.image.licenses="Apache-2.0" \

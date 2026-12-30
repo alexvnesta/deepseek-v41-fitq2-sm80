@@ -52,6 +52,37 @@ void fitq2_moe_fused(const at::Tensor& x, const at::Tensor& topk_ids, const at::
                      int64_t dn_rot_out, int64_t a8_block_size, int64_t inter, double swiglu_limit, at::Tensor& out,
                      at::Tensor& ws, int64_t max_w);
 
+#ifndef FITQ2_GENERAL_ONLY
+int64_t fitq2_grouped_woa_workspace_size(int64_t max_rows, int64_t groups, int64_t n_group, int64_t k);
+
+void fitq2_grouped_woa_a8(const at::Tensor& x, const at::Tensor& streams, const at::Tensor& s_row,
+                          const at::Tensor& sign_in, const at::Tensor& out_signs, int64_t code_id, int64_t rot_in,
+                          int64_t rot_out, int64_t a8_block_size, double unit, double centre, at::Tensor& out,
+                          at::Tensor& ws);
+
+int64_t fitq2_shared_mlp_workspace_size(int64_t max_rows, int64_t hidden, int64_t inter);
+
+void fitq2_shared_mlp_a8(const at::Tensor& x, const at::Tensor& gu_streams, const at::Tensor& gu_srow,
+                         const at::Tensor& gu_sign_in, const at::Tensor& gu_out_signs, const at::Tensor& dn_streams,
+                         const at::Tensor& dn_srow, const at::Tensor& dn_sign_in, const at::Tensor& dn_out_signs,
+                         int64_t gu_code_id, int64_t dn_code_id, int64_t gu_rot_in, int64_t gu_rot_out,
+                         int64_t dn_rot_in, int64_t dn_rot_out, int64_t a8_block_size, double gu_unit,
+                         double gu_centre, double dn_unit, double dn_centre, double swiglu_limit, at::Tensor& out,
+                         at::Tensor& ws);
+
+void fitq2_linear_prefill_a8(const at::Tensor& x, const at::Tensor& streams, const at::Tensor& s_row,
+                             const at::Tensor& sign_in, const at::Tensor& out_signs, int64_t code_id, int64_t rot_in,
+                             int64_t rot_out, int64_t a8_block_size, double unit, double centre, at::Tensor& out);
+
+void fitq2_moe_prefill_a8(const at::Tensor& x, const at::Tensor& topk_ids, const at::Tensor& topk_w,
+                          const at::Tensor& gu_streams, const at::Tensor& dn_streams, const at::Tensor& gu_srow,
+                          const at::Tensor& dn_srow, const at::Tensor& gu_out_signs, const at::Tensor& dn_out_signs,
+                          const at::Tensor& gu_sign_in, const at::Tensor& dn_sign_in, const at::Tensor& expert_meta,
+                          const at::Tensor& expert_map, int64_t gu_rot_in, int64_t gu_rot_out, int64_t dn_rot_in,
+                          int64_t dn_rot_out, int64_t a8_block_size, int64_t inter, double swiglu_limit,
+                          at::Tensor& out, at::Tensor& ws, int64_t max_w);
+#endif
+
 TORCH_LIBRARY(_fitq2_C, m) {
   m.def("fitq2_code_id(str code) -> int", &fitq2_code_id);
   m.def("fitq2_code_words(int code_id) -> int", &fitq2_code_words);
@@ -70,11 +101,44 @@ TORCH_LIBRARY(_fitq2_C, m) {
       "Tensor dn_sign_in, Tensor expert_meta, Tensor expert_map, int gu_rot_in, int gu_rot_out, "
       "int dn_rot_in, int dn_rot_out, int a8_block_size, int inter, float swiglu_limit, "
       "Tensor(a!) out, Tensor(b!) ws, int max_w=0) -> ()");
+#ifndef FITQ2_GENERAL_ONLY
+  m.def(
+      "fitq2_grouped_woa_workspace_size(int max_rows, int groups, int n_group, int k) -> int",
+      &fitq2_grouped_woa_workspace_size);
+  m.def(
+      "fitq2_grouped_woa_a8(Tensor x, Tensor streams, Tensor s_row, Tensor sign_in, Tensor out_signs, "
+      "int code_id, int rot_in, int rot_out, int a8_block_size, float unit, float centre, "
+      "Tensor(a!) out, Tensor(b!) ws) -> ()");
+  m.def(
+      "fitq2_shared_mlp_workspace_size(int max_rows, int hidden, int inter) -> int",
+      &fitq2_shared_mlp_workspace_size);
+  m.def(
+      "fitq2_shared_mlp_a8(Tensor x, Tensor gu_streams, Tensor gu_srow, Tensor gu_sign_in, Tensor gu_out_signs, "
+      "Tensor dn_streams, Tensor dn_srow, Tensor dn_sign_in, Tensor dn_out_signs, "
+      "int gu_code_id, int dn_code_id, int gu_rot_in, int gu_rot_out, int dn_rot_in, int dn_rot_out, "
+      "int a8_block_size, float gu_unit, float gu_centre, float dn_unit, float dn_centre, "
+      "float swiglu_limit, Tensor(a!) out, Tensor(b!) ws) -> ()");
+  m.def(
+      "fitq2_linear_prefill_a8(Tensor x, Tensor streams, Tensor s_row, Tensor sign_in, Tensor out_signs, "
+      "int code_id, int rot_in, int rot_out, int a8_block_size, float unit, float centre, Tensor(a!) out) -> ()");
+  m.def(
+      "fitq2_moe_prefill_a8(Tensor x, Tensor topk_ids, Tensor topk_w, Tensor gu_streams, Tensor dn_streams, "
+      "Tensor gu_srow, Tensor dn_srow, Tensor gu_out_signs, Tensor dn_out_signs, Tensor gu_sign_in, "
+      "Tensor dn_sign_in, Tensor expert_meta, Tensor expert_map, int gu_rot_in, int gu_rot_out, "
+      "int dn_rot_in, int dn_rot_out, int a8_block_size, int inter, float swiglu_limit, "
+      "Tensor(a!) out, Tensor(b!) ws, int max_w=0) -> ()");
+#endif
 }
 
 TORCH_LIBRARY_IMPL(_fitq2_C, CUDA, m) {
   m.impl("fitq2_linear_a8", &fitq2_linear_a8);
   m.impl("fitq2_moe_fused", &fitq2_moe_fused);
+#ifndef FITQ2_GENERAL_ONLY
+  m.impl("fitq2_grouped_woa_a8", &fitq2_grouped_woa_a8);
+  m.impl("fitq2_shared_mlp_a8", &fitq2_shared_mlp_a8);
+  m.impl("fitq2_linear_prefill_a8", &fitq2_linear_prefill_a8);
+  m.impl("fitq2_moe_prefill_a8", &fitq2_moe_prefill_a8);
+#endif
 }
 
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, mod) {

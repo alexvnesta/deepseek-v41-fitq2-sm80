@@ -85,7 +85,7 @@ except Exception:  # noqa: BLE001  (unit tests outside a vLLM install)
 
 ENV_ENABLE = "VLLM_DSV41_ENGRAM_FASTIO"
 MODES = {"buffered": 0, "direct": 1, "hybrid": 2}
-ABI_VERSION = 2
+ABI_VERSION = 3
 READAHEAD_MIN_TOKENS = 64   # shorter chunks are not worth predicting
 PROBE_MAX_ROWS = 2048       # up to this many rows are probed on the calling thread first
 SYNC_BATCH = 8              # rows a thread claims at a time (urgent reads)
@@ -107,6 +107,7 @@ class _EioTable(ctypes.Structure):
         ("dst_s", ctypes.c_void_p), ("dst_s_stride", ctypes.c_int64),
         ("row_map", ctypes.c_void_p), ("unique", ctypes.c_void_p),
         ("fd", ctypes.c_int32), ("dfd", ctypes.c_int32),
+        ("cache", ctypes.c_void_p),
         ("num_unique", ctypes.c_int64), ("misses", ctypes.c_int64),
     ]
 
@@ -114,6 +115,11 @@ class _EioTable(ctypes.Structure):
 def _env_int(name: str, default: int) -> int:
     raw = os.environ.get(name, "").strip()
     return int(raw) if raw else default
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name, "").strip()
+    return float(raw) if raw else default
 
 
 def enabled() -> bool:
@@ -164,6 +170,30 @@ def load_library(path: str | None = None) -> ctypes.CDLL:
         ctypes.c_void_p, ctypes.c_int64, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64,
         ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64,
     ]
+    # ABI 3: 4-way THP Clock/LRU row cache
+    lib.eio_cache_create.restype = ctypes.c_void_p
+    lib.eio_cache_create.argtypes = [ctypes.c_int64, ctypes.c_int64]
+    lib.eio_cache_destroy.restype = None
+    lib.eio_cache_destroy.argtypes = [ctypes.c_void_p]
+    lib.eio_cache_stats.restype = None
+    lib.eio_cache_stats.argtypes = [ctypes.c_void_p, c_i64p]
+    lib.eio_cache_preload.restype = ctypes.c_int
+    lib.eio_cache_preload.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64,
+    ]
+    lib.eio_submit_cached.restype = ctypes.c_void_p
+    lib.eio_submit_cached.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64, ctypes.c_void_p,
+        ctypes.c_int64, ctypes.c_int64, ctypes.c_int,
+    ]
+    lib.eio_read_cached.restype = ctypes.c_int
+    lib.eio_read_cached.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64, ctypes.c_void_p,
+        ctypes.c_int64, ctypes.c_int64, ctypes.c_int64, ctypes.c_int64, c_i64p,
+    ]
     return lib
 
 
@@ -182,36 +212,94 @@ class RowReader:
             self.lib.eio_pool_destroy(self.pool)
             self.pool = None
 
+    def create_cache(self, max_bytes: int, row_bytes: int) -> int | None:
+        if max_bytes <= 0:
+            return None
+        handle = self.lib.eio_cache_create(int(max_bytes), int(row_bytes))
+        if not handle:
+            raise RuntimeError(
+                f"eio_cache_create(max_bytes={max_bytes}, row_bytes={row_bytes}) failed"
+            )
+        return int(handle)
+
+    def destroy_cache(self, cache: int | None) -> None:
+        if cache:
+            self.lib.eio_cache_destroy(ctypes.c_void_p(cache))
+
+    def cache_stats(self, cache: int | None) -> dict[str, int]:
+        if not cache:
+            return {"capacity": 0, "filled": 0, "hits": 0, "misses": 0, "evictions": 0}
+        buf = (ctypes.c_int64 * 5)()
+        self.lib.eio_cache_stats(ctypes.c_void_p(cache), buf)
+        return {
+            "capacity": int(buf[0]),
+            "filled": int(buf[1]),
+            "hits": int(buf[2]),
+            "misses": int(buf[3]),
+            "evictions": int(buf[4]),
+        }
+
+    def preload_cache(self, cache: int, fd: int, dfd: int, mode: int,
+                      row_ids: np.ndarray, offsets: np.ndarray,
+                      batch: int = READAHEAD_BATCH) -> None:
+        n = int(row_ids.size)
+        if n == 0:
+            return
+        assert row_ids.dtype == np.int64 and row_ids.flags.c_contiguous
+        assert offsets.dtype == np.int64 and offsets.flags.c_contiguous and offsets.size == n
+        err = self.lib.eio_cache_preload(
+            self.pool, ctypes.c_void_p(cache), fd, dfd, mode,
+            row_ids.ctypes.data, offsets.ctypes.data, n, batch,
+        )
+        if err:
+            raise OSError(err, f"engram_fastio cache preload failed: {os.strerror(err)}")
+
     def read(self, fd: int, dfd: int, mode: int, offsets: np.ndarray, row_bytes: int,
              dst: np.ndarray, batch: int = SYNC_BATCH, probe_max: int = PROBE_MAX_ROWS,
-             par_min: int = 0) -> int:
+             par_min: int = 0, cache: int | None = None,
+             row_ids: np.ndarray | None = None) -> int:
         """Read len(offsets) rows into dst[:n] (blocking). Returns the number of rows
-        that were not in the page cache when probed (0 when no probe ran). With
-        `par_min` > 0 the pool threads probe a read of that many rows or more."""
+        that missed the RAM cache (when `cache` is set) or page cache (when probed)."""
         n = int(offsets.size)
         if n == 0:
             return 0
         assert offsets.dtype == np.int64 and offsets.flags.c_contiguous
         assert dst.dtype == np.uint8 and dst.flags.c_contiguous and dst.shape[0] >= n
         misses = ctypes.c_int64(0)
-        err = self.lib.eio_read(
-            self.pool, fd, dfd, mode, offsets.ctypes.data, n, row_bytes, dst.ctypes.data,
-            dst.strides[0], batch, probe_max, par_min, ctypes.byref(misses),
-        )
+        if cache and row_ids is not None:
+            ids_c = np.ascontiguousarray(row_ids, dtype=np.int64)
+            err = self.lib.eio_read_cached(
+                self.pool, ctypes.c_void_p(cache), fd, dfd, mode, ids_c.ctypes.data,
+                offsets.ctypes.data, n, row_bytes, dst.ctypes.data, dst.strides[0],
+                batch, probe_max, par_min, ctypes.byref(misses),
+            )
+        else:
+            err = self.lib.eio_read(
+                self.pool, fd, dfd, mode, offsets.ctypes.data, n, row_bytes, dst.ctypes.data,
+                dst.strides[0], batch, probe_max, par_min, ctypes.byref(misses),
+            )
         if err:
             raise OSError(err, f"engram_fastio read failed: {os.strerror(err)}")
         return int(misses.value)
 
     def submit(self, fd: int, dfd: int, mode: int, offsets: np.ndarray, row_bytes: int,
-               dst: np.ndarray, batch: int = READAHEAD_BATCH) -> int:
+               dst: np.ndarray, batch: int = READAHEAD_BATCH, cache: int | None = None,
+               row_ids: np.ndarray | None = None) -> int:
         """Queue a read behind everything urgent; `dst` must outlive `wait`."""
         n = int(offsets.size)
         assert offsets.dtype == np.int64 and offsets.flags.c_contiguous
         assert dst.dtype == np.uint8 and dst.flags.c_contiguous and dst.shape[0] >= n
-        job = self.lib.eio_submit(
-            self.pool, fd, dfd, mode, offsets.ctypes.data, n, row_bytes, dst.ctypes.data,
-            dst.strides[0], batch, 0,
-        )
+        if cache and row_ids is not None:
+            ids_c = np.ascontiguousarray(row_ids, dtype=np.int64)
+            job = self.lib.eio_submit_cached(
+                self.pool, ctypes.c_void_p(cache), fd, dfd, mode, ids_c.ctypes.data,
+                offsets.ctypes.data, n, row_bytes, dst.ctypes.data, dst.strides[0], batch, 0,
+            )
+        else:
+            job = self.lib.eio_submit(
+                self.pool, fd, dfd, mode, offsets.ctypes.data, n, row_bytes, dst.ctypes.data,
+                dst.strides[0], batch, 0,
+            )
         if not job:
             raise RuntimeError("eio_submit failed")
         return job
@@ -250,26 +338,74 @@ def _load_plane(fd: int, offset: int, nbytes: int) -> np.ndarray:
 
 
 class _Layer:
-    """Per-table state: descriptors, the RAM scale plane, and the read-ahead buffer."""
+    """Per-table state: descriptors, RAM scale plane, optional THP row cache, read-ahead."""
 
-    def __init__(self, table: Any, mode: int, scale_ram: bool, max_rows: int) -> None:
-        w_fd, w_base, _, w_bytes = table._weight_file
-        s_fd, s_base, _, s_bytes = table._scale_file
+    def __init__(self, table: Any, mode: int, scale_ram: bool, max_rows: int,
+                 reader: RowReader | None = None, cache_bytes: int = 0) -> None:
         self.table = table
-        self.w_fd, self.w_base, self.w_bytes = w_fd, int(w_base), int(w_bytes)
-        self.s_fd, self.s_base, self.s_bytes = s_fd, int(s_base), int(s_bytes)
         self.row0 = int(table.vocab_start_idx)
         self.w_dfd = self.s_dfd = -1
         self._own_fds: list[int] = []
-        if mode != MODES["buffered"]:
-            paths = {fd: path for path, fd in table._fds.items()}
-            self.w_dfd = self._open_direct(paths[w_fd])
-            self.s_dfd = self.w_dfd if s_fd == w_fd else self._open_direct(paths[s_fd])
-        self.scale: np.ndarray | None = None
-        if scale_ram:
-            rows = int(table.vocab_end_idx) - self.row0
-            plane = _load_plane(s_fd, self.s_base + self.row0 * self.s_bytes, rows * self.s_bytes)
-            self.scale = plane.reshape(rows, self.s_bytes)
+        self._reader = reader
+        self.cache: int | None = None
+
+        fitq2_reader = getattr(table, "_fitq2_reader", None)
+        if fitq2_reader is not None:
+            if getattr(fitq2_reader, "kind", None) != "int8row":
+                raise ValueError(
+                    f"FastIO only supports FITQ 2.0 int8row tables, got {fitq2_reader.kind!r}"
+                )
+            self.is_fitq2_int8row = True
+            self.fitq2_reader = fitq2_reader
+            self.w_fd = int(fitq2_reader._ensure_fd())
+            self.w_base = int(fitq2_reader._data_off)
+            self.w_bytes = int(fitq2_reader._row_bytes)
+            self.s_fd = int(fitq2_reader._ensure_scale_fd())
+            self.s_base = int(fitq2_reader._scale_off)
+            self.s_bytes = int(fitq2_reader._scale_row_bytes)
+            if mode != MODES["buffered"]:
+                w_path = str(fitq2_reader.shard_path)
+                s_path = str(fitq2_reader.scale_shard_path)
+                self.w_dfd = self._open_direct(w_path)
+                self.s_dfd = self.w_dfd if s_path == w_path else self._open_direct(s_path)
+            self.scale: np.ndarray | None = None
+            if scale_ram:
+                rows = int(table.vocab_end_idx) - self.row0
+                if getattr(fitq2_reader, "_scale_ram_f16", None) is not None:
+                    # Zero-copy view of this TP rank's disjoint slice in Fitq2TableReader RAM.
+                    sl = fitq2_reader._scale_ram_f16[self.row0 : self.row0 + rows]
+                    self.scale = np.ascontiguousarray(sl).view(np.uint8).reshape(rows, self.s_bytes)
+                else:
+                    plane = _load_plane(
+                        self.s_fd, self.s_base + self.row0 * self.s_bytes, rows * self.s_bytes
+                    )
+                    self.scale = plane.reshape(rows, self.s_bytes)
+        else:
+            self.is_fitq2_int8row = False
+            self.fitq2_reader = None
+            w_fd, w_base, _, w_bytes = table._weight_file
+            s_fd, s_base, _, s_bytes = table._scale_file
+            self.w_fd, self.w_base, self.w_bytes = w_fd, int(w_base), int(w_bytes)
+            self.s_fd, self.s_base, self.s_bytes = s_fd, int(s_base), int(s_bytes)
+            if mode != MODES["buffered"]:
+                paths = {fd: path for path, fd in table._fds.items()}
+                self.w_dfd = self._open_direct(paths[w_fd])
+                self.s_dfd = self.w_dfd if s_fd == w_fd else self._open_direct(paths[s_fd])
+            self.scale = None
+            if scale_ram:
+                rows = int(table.vocab_end_idx) - self.row0
+                plane = _load_plane(
+                    s_fd, self.s_base + self.row0 * self.s_bytes, rows * self.s_bytes
+                )
+                self.scale = plane.reshape(rows, self.s_bytes)
+
+        if cache_bytes > 0 and reader is not None:
+            try:
+                self.cache = reader.create_cache(cache_bytes, self.w_bytes)
+            except Exception:
+                self.close()
+                raise
+
         # Read-ahead store: rows of ra_ids[k] are in ra_w[k] once ra_job has finished.
         self.ra_w = np.empty((max_rows, self.w_bytes), dtype=np.uint8)
         self.ra_ids: np.ndarray | None = None
@@ -281,6 +417,9 @@ class _Layer:
         return fd
 
     def close(self) -> None:
+        if self.cache is not None and self._reader is not None:
+            self._reader.destroy_cache(self.cache)
+            self.cache = None
         for fd in self._own_fds:
             try:
                 os.close(fd)
@@ -303,6 +442,8 @@ class FastStaging:
         self.scale_ram = _env_int("VLLM_DSV41_ENGRAM_FASTIO_SCALE_RAM", 1) == 1
         self.readahead = _env_int("VLLM_DSV41_ENGRAM_FASTIO_READAHEAD", 1) == 1
         self.verify_left = _env_int("VLLM_DSV41_ENGRAM_FASTIO_VERIFY", 0)
+        self.cache_gib = max(_env_float("VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB", 0.0), 0.0)
+        self.cache_bytes_override = max(_env_int("VLLM_DSV41_ENGRAM_FASTIO_CACHE_BYTES", 0), 0)
         self.reader = RowReader(lib, _env_int("VLLM_DSV41_ENGRAM_FASTIO_THREADS", 16))
         # E1, decode-path staging: off unless asked for.
         self.decode_fast = _env_int("VLLM_DSV41_ENGRAM_FASTIO_DECODE", 0) == 1
@@ -316,6 +457,10 @@ class FastStaging:
         self._tabs: Any = None                     # eio_table array of the small-step call
         self._small_unique: list[np.ndarray] = []
         self._valid_heads = 0
+        self._is_fitq2_int8row = False
+        self._fitq2_host_s: list[torch.Tensor] = []
+        self._fitq2_gpu_s: torch.Tensor | None = None
+        self._fitq2_zero: torch.Tensor | None = None
         self.active = True
         self.layers: list[_Layer] | None = None   # built on the first step (tables bound)
         self.host_ids_next: torch.Tensor | None = None
@@ -340,22 +485,76 @@ class FastStaging:
         tables = [e.embed_tokens._disk_table for e in st.engrams]
         if any(t is None or not t.is_bound for t in tables):
             return False
+        fitq2_readers = [getattr(t, "_fitq2_reader", None) for t in tables]
+        has_fitq2 = any(r is not None for r in fitq2_readers)
+        if has_fitq2:
+            all_int8row = all(
+                r is not None
+                and getattr(r, "kind", None) == "int8row"
+                and int(getattr(r, "dim", -1)) == int(st.dim)
+                and int(getattr(r, "_row_bytes", -1)) == int(st.row_bytes)
+                for r in fitq2_readers
+            )
+            if not all_int8row:
+                self.active = False
+                self.reader.close()
+                logger.info(
+                    "Engram fast staging skipped for non-int8row FITQ 2.0 disk-offloaded tables; "
+                    "using Fitq2TableReader"
+                )
+                return False
+        self._is_fitq2_int8row = has_fitq2
         t0 = time.perf_counter()
-        self.layers = [_Layer(t, self.mode, self.scale_ram, st.max_rows) for t in tables]
+        if self.cache_bytes_override > 0:
+            per_table_cache = self.cache_bytes_override
+        elif self.cache_gib > 0.0:
+            per_table_cache = int((self.cache_gib * (1024**3)) // max(len(tables), 1))
+        else:
+            per_table_cache = 0
+        built: list[_Layer] = []
+        try:
+            for t in tables:
+                built.append(
+                    _Layer(
+                        t, self.mode, self.scale_ram, st.max_rows,
+                        reader=self.reader, cache_bytes=per_table_cache,
+                    )
+                )
+        except Exception:
+            for layer in built:
+                layer.close()
+            raise
+        self.layers = built
         pinned = st._pin_memory
         self.host_ids_next = torch.empty(
             (st.max_tokens, st.num_layers, st.part_n_hash_cols), dtype=torch.int32,
             device="cpu", pin_memory=pinned,
         )
+        if self._is_fitq2_int8row:
+            self._fitq2_host_s = [
+                torch.empty((st.max_rows, 2), dtype=torch.uint8, device="cpu", pin_memory=pinned)
+                for _ in range(st.num_layers)
+            ]
+            self._fitq2_gpu_s = torch.empty((st.max_rows, 2), dtype=torch.uint8, device=st.device)
+            self._fitq2_zero = torch.zeros(
+                (), dtype=st.engrams[0].staged_rows.dtype, device=st.device
+            )
         ram = sum(layer.scale.nbytes for layer in self.layers if layer.scale is not None)
+        cache_cap = sum(
+            self.reader.cache_stats(layer.cache)["capacity"]
+            for layer in self.layers if layer.cache is not None
+        )
+        cache_gib_tot = (per_table_cache * len(self.layers)) / (1024**3)
         if self.decode_fast:
             self._build_small_tables(tables)
         logger.info(
-            "Engram fast staging on (heads %d..%d): mode=%s, %d reader threads, scale plane "
-            "in RAM %.2f GiB, read-ahead %s, verify %d steps; set up in %.1f s",
+            "Engram fast staging on (%s, heads %d..%d): mode=%s, %d reader threads, scale plane "
+            "in RAM %.2f GiB, row cache %.2f GiB (%d rows/rank), read-ahead %s, verify %d steps; "
+            "set up in %.1f s",
+            "FITQ2 int8row" if self._is_fitq2_int8row else "FP8/MXFP4",
             st.head_start, st.head_start + st.part_n_hash_cols - 1, self.mode_name,
-            self.reader.threads, ram / 2**30, "on" if self.readahead else "off",
-            self.verify_left, time.perf_counter() - t0,
+            self.reader.threads, ram / 2**30, cache_gib_tot, cache_cap,
+            "on" if self.readahead else "off", self.verify_left, time.perf_counter() - t0,
         )
         if self.decode_fast:
             logger.info(
@@ -390,7 +589,9 @@ class FastStaging:
         cap = max(self.decode_max_tokens, 1) * heads
         tabs = (_EioTable * len(tables))()
         for idx, layer in enumerate(self.layers):
-            host_w, host_s, host_map = st._host_weight[idx], st._host_scale[idx], st._host_row_map[idx]
+            host_w = st._host_weight[idx]
+            host_s = self._fitq2_host_s[idx] if self._is_fitq2_int8row else st._host_scale[idx]
+            host_map = st._host_row_map[idx]
             assert host_w.dtype == torch.uint8 and host_s.dtype == torch.uint8
             assert host_map.dtype == torch.int32 and host_map.is_contiguous()
             assert layer.scale is not None and layer.scale.flags.c_contiguous
@@ -413,6 +614,7 @@ class FastStaging:
             tab.unique = unique.ctypes.data
             tab.fd = layer.w_fd
             tab.dfd = layer.w_dfd
+            tab.cache = layer.cache or 0
         self._tabs = tabs
 
     def disable(self, reason: str) -> None:
@@ -519,7 +721,7 @@ class FastStaging:
                 unique_ids_np, row_map = layer.table.prepare_unique_plan(host_ids[:, idx, :])
                 num_unique = int(unique_ids_np.size)
                 host_w = st._host_weight[idx]
-                host_s = st._host_scale[idx]
+                host_s = self._fitq2_host_s[idx] if self._is_fitq2_int8row else st._host_scale[idx]
                 host_map = st._host_row_map[idx]
                 if num_unique > 0:
                     self._fill_scale(layer, unique_ids_np, host_s.numpy())
@@ -528,7 +730,10 @@ class FastStaging:
                         return False
                     host_map[:num_rows].copy_(row_map)
                     stats["rows"] += num_unique
-                st._decode_to_staged_rows(engram, num_tokens, num_unique, host_w, host_s, host_map)
+                if self._is_fitq2_int8row:
+                    self._decode_fitq2_int8row(engram, num_tokens, num_unique, host_w, host_s, host_map)
+                else:
+                    st._decode_to_staged_rows(engram, num_tokens, num_unique, host_w, host_s, host_map)
                 if num_tokens_after_padding > num_tokens:
                     engram.staged_rows[num_tokens:num_tokens_after_padding].zero_()
         if verify:
@@ -567,7 +772,7 @@ class FastStaging:
         for idx, engram in enumerate(st.engrams):
             num_unique = int(tabs[idx].num_unique)
             host_w = st._host_weight[idx]
-            host_s = st._host_scale[idx]
+            host_s = self._fitq2_host_s[idx] if self._is_fitq2_int8row else st._host_scale[idx]
             host_map = st._host_row_map[idx]
             if verify and not self._verify_small(idx, host_ids, num_unique, num_rows,
                                                  host_w, host_s, host_map):
@@ -575,10 +780,62 @@ class FastStaging:
             stats["rows"] += num_unique
             stats["sync_rows"] += num_unique
             stats["probe_miss_rows"] += int(tabs[idx].misses)
-            st._decode_to_staged_rows(engram, num_tokens, num_unique, host_w, host_s, host_map)
+            if self._is_fitq2_int8row:
+                self._decode_fitq2_int8row(engram, num_tokens, num_unique, host_w, host_s, host_map)
+            else:
+                st._decode_to_staged_rows(engram, num_tokens, num_unique, host_w, host_s, host_map)
             if num_tokens_after_padding > num_tokens:
                 engram.staged_rows[num_tokens:num_tokens_after_padding].zero_()
         return True
+
+    def _decode_fitq2_int8row(self, engram: Any, num_tokens: int, num_unique: int,
+                              host_w: torch.Tensor, host_s: torch.Tensor,
+                              host_map: torch.Tensor) -> None:
+        """Zero-sync GPU (or CPU reference) int8row dequant + gather into `engram.staged_rows`.
+
+        Bit-exact with `Fitq2TableReader.read_rows` + `stage_fitq2_engram_layer`:
+          decoded = float32(scale_f16) * (float32(u8) - 128.0) -> out.dtype,
+          with +0.0 (0x0000) for dead/unowned slots (row_map < 0).
+        """
+        st = self.stager
+        num_rows = num_tokens * st.part_n_hash_cols
+        out = engram.staged_rows[:num_tokens]
+        if num_unique == 0:
+            out.zero_()
+            return
+        assert self._fitq2_zero is not None
+        if st.device.type != "cuda":
+            w_u8 = host_w[:num_unique]
+            s_f32 = host_s[:num_unique].view(torch.float16).reshape(num_unique, 1).to(torch.float32)
+            uniq_bf = (s_f32 * (w_u8.to(torch.float32) - 128.0)).to(out.dtype)
+            rm = host_map[:num_rows].to(torch.int64)
+            valid = rm >= 0
+            gathered = uniq_bf.index_select(0, rm.clamp_min(0))
+            res = torch.where(valid.unsqueeze(1), gathered, self._fitq2_zero)
+            out.copy_(res.view(num_tokens, st.part_n_hash_cols, st.dim))
+            return
+
+        assert self._fitq2_gpu_s is not None
+        non_blocking = st._pin_memory
+        gpu_w = st._gpu_weight[:num_unique]
+        gpu_s = self._fitq2_gpu_s[:num_unique]
+        gpu_ids = st._gpu_row_idx[:num_rows]
+        gpu_w.copy_(host_w[:num_unique], non_blocking=non_blocking)
+        gpu_s.copy_(host_s[:num_unique], non_blocking=non_blocking)
+        gpu_ids.copy_(host_map[:num_rows], non_blocking=non_blocking)
+
+        s_f32 = gpu_s.view(torch.float16).reshape(num_unique, 1).to(torch.float32)
+        uniq_bf = (s_f32 * (gpu_w.to(torch.float32) - 128.0)).to(out.dtype)
+        valid = gpu_ids >= 0
+        gathered = uniq_bf.index_select(0, gpu_ids.clamp_min(0).to(torch.int64))
+        if out.is_contiguous():
+            torch.where(valid.unsqueeze(1), gathered, self._fitq2_zero, out=out.view(num_rows, st.dim))
+        else:
+            out.copy_(
+                torch.where(valid.unsqueeze(1), gathered, self._fitq2_zero).view(
+                    num_tokens, st.part_n_hash_cols, st.dim
+                )
+            )
 
     def _verify_small(self, idx: int, host_ids: torch.Tensor, num_unique: int, num_rows: int,
                       host_w: torch.Tensor, host_s: torch.Tensor, host_map: torch.Tensor) -> bool:
@@ -659,8 +916,10 @@ class FastStaging:
 
     def _read_weight(self, layer: _Layer, ids: np.ndarray, dst: np.ndarray) -> None:
         offsets = layer.w_base + ids * layer.w_bytes
-        missed = self.reader.read(layer.w_fd, layer.w_dfd, self.mode, offsets, layer.w_bytes, dst,
-                                  par_min=self.par_min)
+        missed = self.reader.read(
+            layer.w_fd, layer.w_dfd, self.mode, offsets, layer.w_bytes, dst,
+            par_min=self.par_min, cache=layer.cache, row_ids=ids,
+        )
         self.stats["sync_rows"] += int(ids.size)
         self.stats["probe_miss_rows"] += missed
 
@@ -724,8 +983,10 @@ class FastStaging:
             if ids.size == 0:
                 continue
             offsets = layer.w_base + ids * layer.w_bytes
-            layer.ra_job = self.reader.submit(layer.w_fd, layer.w_dfd, self.mode, offsets,
-                                              layer.w_bytes, layer.ra_w)
+            layer.ra_job = self.reader.submit(
+                layer.w_fd, layer.w_dfd, self.mode, offsets, layer.w_bytes, layer.ra_w,
+                cache=layer.cache, row_ids=ids,
+            )
             layer.ra_ids = ids
             self.stats["ra_jobs"] += 1
 
@@ -734,14 +995,23 @@ class FastStaging:
         """Re-read with the shipped reader and compare. On a mismatch the fast path is
         disabled and False is returned, so the shipped code stages the whole step."""
         st = self.stager
-        if self._ver_w is None:
-            self._ver_w = torch.empty((st.max_rows, st.row_bytes), dtype=torch.uint8)
-            self._ver_s = torch.empty((st.max_rows, st.scale_dim), dtype=torch.uint8)
-        assert self._ver_w is not None and self._ver_s is not None
         n = int(ids.size)
-        layer.table.read_unique_rows(ids, self._ver_w, self._ver_s, executor=None)
-        bad_w = int((self._ver_w[:n] != host_w[:n]).any(dim=1).sum())
-        bad_s = int((self._ver_s[:n] != host_s[:n]).any(dim=1).sum())
+        if layer.is_fitq2_int8row:
+            assert layer.fitq2_reader is not None
+            ref_raw, ref_scales, _ = layer.fitq2_reader.lookup_raw_rows(
+                ids, allow_negative_zero=False
+            )
+            ref_s_u8 = np.ascontiguousarray(ref_scales).view(np.uint8).reshape(n, layer.s_bytes)
+            bad_w = int(np.any(ref_raw != host_w[:n].numpy(), axis=1).sum())
+            bad_s = int(np.any(ref_s_u8 != host_s[:n].numpy(), axis=1).sum())
+        else:
+            if self._ver_w is None:
+                self._ver_w = torch.empty((st.max_rows, st.row_bytes), dtype=torch.uint8)
+                self._ver_s = torch.empty((st.max_rows, st.scale_dim), dtype=torch.uint8)
+            assert self._ver_w is not None and self._ver_s is not None
+            layer.table.read_unique_rows(ids, self._ver_w, self._ver_s, executor=None)
+            bad_w = int((self._ver_w[:n] != host_w[:n]).any(dim=1).sum())
+            bad_s = int((self._ver_s[:n] != host_s[:n]).any(dim=1).sum())
         self.stats["verified_rows"] += n
         if bad_w or bad_s:
             self.stats["verify_mismatch_rows"] += bad_w + bad_s
@@ -752,16 +1022,33 @@ class FastStaging:
 
     def _log_stats(self, why: str) -> None:
         s = self.stats
+        cache_msg = ""
+        if self.layers and any(layer.cache is not None for layer in self.layers):
+            cap = filled = hits = misses = evict = 0
+            for layer in self.layers:
+                if layer.cache is not None:
+                    cs = self.reader.cache_stats(layer.cache)
+                    cap += cs["capacity"]
+                    filled += cs["filled"]
+                    hits += cs["hits"]
+                    misses += cs["misses"]
+                    evict += cs["evictions"]
+            tot = hits + misses
+            hit_pct = 100.0 * hits / tot if tot > 0 else 0.0
+            cache_msg = (
+                f"; cache filled={filled}/{cap} hit={hit_pct:.1f}% "
+                f"({hits}/{tot}) evict={evict}"
+            )
         logger.info(
             "Engram fast staging (%s): steps=%d rows=%d read-ahead hit/miss=%d/%d jobs=%d "
             "cancelled=%d sync rows=%d (not cached %d) host %.3f ms/step verified steps=%d "
-            "rows=%d mismatches=%d; steps under %d tokens=%d (one-call %d) host %.3f ms/step",
+            "rows=%d mismatches=%d; steps under %d tokens=%d (one-call %d) host %.3f ms/step%s",
             why, s["steps"], s["rows"], s["ra_hit_rows"], s["ra_miss_rows"], s["ra_jobs"],
             s["ra_cancelled"], s["sync_rows"], s["probe_miss_rows"],
             1000.0 * s["host_s"] / max(s["steps"], 1), s["verified_steps"],
             s["verified_rows"], s["verify_mismatch_rows"], self.decode_max_tokens,
             s["small_steps"], s["small_fast_steps"],
-            1000.0 * s["small_host_s"] / max(s["small_steps"], 1),
+            1000.0 * s["small_host_s"] / max(s["small_steps"], 1), cache_msg,
         )
 
 

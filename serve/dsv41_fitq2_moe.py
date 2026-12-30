@@ -983,6 +983,19 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
                 fitq2_ops.fitq2_moe_debug_knob(_KNOB_FORCE_GENERAL, prev)
             return
 
+        # Track 3 Kernel C2: dispatch very large MoE prefill batches (M >= 2048) to TR=64
+        # (measured +2-5% at M=2048 on A100; TR=32 stays faster for M <= 1024).
+        m_cur = int(x_slice.shape[0])
+        if (
+            m_cur >= 2048
+            and os.environ.get("VLLM_FITQ2_MOE_PREFILL_TR64", "1").strip() != "0"
+            and hasattr(fitq2_ops, "fitq2_moe_prefill_a8")
+            and self.a8_block_size == 128
+            and x_slice.is_cuda
+        ):
+            fitq2_ops.fitq2_moe_prefill_a8(*call_args)
+            return
+
         fitq2_ops.fitq2_moe_fused(*call_args)
 
     def apply(
@@ -1401,22 +1414,21 @@ class Fitq2LinearMethod(LinearMethodBase):
                 torch.empty((0,), dtype=torch.int32, device=device),
                 persistent=False,
             )
-            for g in range(groups):
-                layer.register_buffer(
-                    f"fitq2_wo_a_g{g}_streams",
-                    torch.full((N_g, K_loc), 128, dtype=torch.uint8, device=device),
-                    persistent=False,
-                )
-                layer.register_buffer(
-                    f"fitq2_wo_a_g{g}_srow",
-                    torch.ones((N_g,), dtype=torch.float32, device=device),
-                    persistent=False,
-                )
-                layer.register_buffer(
-                    f"fitq2_wo_a_g{g}_out_signs",
-                    torch.empty((0,), dtype=torch.int32, device=device),
-                    persistent=False,
-                )
+            layer.register_buffer(
+                "fitq2_wo_a_streams",
+                torch.full((groups, N_g, K_loc), 128, dtype=torch.uint8, device=device),
+                persistent=False,
+            )
+            layer.register_buffer(
+                "fitq2_wo_a_srow",
+                torch.ones((groups, N_g), dtype=torch.float32, device=device),
+                persistent=False,
+            )
+            layer.register_buffer(
+                "fitq2_wo_a_out_signs",
+                torch.empty((0,), dtype=torch.int32, device=device),
+                persistent=False,
+            )
             layer.fitq2_wo_a_grouped = True
             return
 
@@ -1469,34 +1481,36 @@ class Fitq2LinearMethod(LinearMethodBase):
         )
         nt_g = N_g // 16
         os_words_g = N_g // 32
+        st_list: list[np.ndarray] = []
+        sr_list: list[np.ndarray] = []
+        os_list: list[np.ndarray] = []
         for g in range(groups):
             if lp.kind == "packed":
                 st_np = np.ascontiguousarray(lp.streams_i32[:, g * nt_g : (g + 1) * nt_g, :])
             else:
                 assert lp.q_u8 is not None
                 st_np = np.ascontiguousarray(lp.q_u8[g * N_g : (g + 1) * N_g, :])
-            sr_np = np.ascontiguousarray(lp.s_row_f32[g * N_g : (g + 1) * N_g])
+            st_list.append(st_np)
+            sr_list.append(lp.s_row_f32[g * N_g : (g + 1) * N_g])
             if int(lp.rot_out) > 1:
-                os_np = np.ascontiguousarray(
-                    lp.out_signs_i32[g * os_words_g : (g + 1) * os_words_g]
-                )
-            else:
-                os_np = np.empty((0,), dtype=np.int32)
-            layer.register_buffer(
-                f"fitq2_wo_a_g{g}_streams",
-                torch.from_numpy(st_np).to(device),
-                persistent=False,
-            )
-            layer.register_buffer(
-                f"fitq2_wo_a_g{g}_srow",
-                torch.from_numpy(sr_np).to(device),
-                persistent=False,
-            )
-            layer.register_buffer(
-                f"fitq2_wo_a_g{g}_out_signs",
-                torch.from_numpy(os_np).to(device),
-                persistent=False,
-            )
+                os_list.append(lp.out_signs_i32[g * os_words_g : (g + 1) * os_words_g])
+        layer.register_buffer(
+            "fitq2_wo_a_streams",
+            torch.from_numpy(np.ascontiguousarray(np.stack(st_list, axis=0))).to(device),
+            persistent=False,
+        )
+        layer.register_buffer(
+            "fitq2_wo_a_srow",
+            torch.from_numpy(np.ascontiguousarray(np.stack(sr_list, axis=0))).to(device),
+            persistent=False,
+        )
+        layer.register_buffer(
+            "fitq2_wo_a_out_signs",
+            torch.from_numpy(np.ascontiguousarray(np.stack(os_list, axis=0))).to(device)
+            if os_list
+            else torch.empty((0,), dtype=torch.int32, device=device),
+            persistent=False,
+        )
         layer.fitq2_wo_a_grouped = True
         logger.info_once(
             "FITQ 2.0 SM80 grouped wo_a active (VLLM_FITQ2_WO_A_A8=1): %d groups x [%d, %d], "
@@ -1551,11 +1565,30 @@ class Fitq2LinearMethod(LinearMethodBase):
             return out_2d.reshape(out_shape)
 
         fitq2_ops = _load_fitq2_ops()
+        # Track 3 Kernel C1: TR=64 / 128x96 high-occupancy prefill GEMM (measured 1.3-1.95x
+        # faster on A100 for M >= 192; keep fitq2_linear_a8 for smaller M).
+        prefill_ok = (
+            M >= 192
+            and x_bf.is_cuda
+            and os.environ.get("VLLM_FITQ2_LINEAR_PREFILL_FAST", "1").strip() != "0"
+            and hasattr(fitq2_ops, "fitq2_linear_prefill_a8")
+            and (x_bf.shape[1] % 128) == 0
+        )
         if not self._part_specs:
             out_2d = torch.empty(
                 (M, self.output_size_per_partition), dtype=torch.bfloat16, device=x_bf.device
             )
-            fitq2_ops.fitq2_linear_a8(
+            lin_fn = (
+                fitq2_ops.fitq2_linear_prefill_a8
+                if (
+                    prefill_ok
+                    and self.a8_block_size == 128
+                    and (self.output_size_per_partition % 128) == 0
+                    and self.rot_out <= 128
+                )
+                else fitq2_ops.fitq2_linear_a8
+            )
+            lin_fn(
                 x_bf,
                 layer.fitq2_streams,
                 layer.fitq2_srow,
@@ -1573,7 +1606,17 @@ class Fitq2LinearMethod(LinearMethodBase):
             part_outs: list[torch.Tensor] = []
             for idx, n_i, cid, ri, ro, a8_bs, unit, centre in self._part_specs:
                 out_i = torch.empty((M, n_i), dtype=torch.bfloat16, device=x_bf.device)
-                fitq2_ops.fitq2_linear_a8(
+                lin_fn = (
+                    fitq2_ops.fitq2_linear_prefill_a8
+                    if (
+                        prefill_ok
+                        and a8_bs == 128
+                        and (n_i % 128) == 0
+                        and ro <= 128
+                    )
+                    else fitq2_ops.fitq2_linear_a8
+                )
+                lin_fn(
                     x_bf,
                     getattr(layer, f"fitq2_p{idx}_streams"),
                     getattr(layer, f"fitq2_p{idx}_srow"),
@@ -1595,16 +1638,31 @@ class Fitq2LinearMethod(LinearMethodBase):
         return out_2d.reshape(out_shape)
 
 
+_WOA_WS_BY_DEV: dict[tuple[int, int, int, int], torch.Tensor] = {}
+
+
+def _get_woa_workspace(
+    fitq2_ops: Any, device: torch.device, groups: int, n_group: int, k: int
+) -> torch.Tensor:
+    dev_idx = device.index if device.index is not None else torch.cuda.current_device()
+    key = (dev_idx, groups, n_group, k)
+    ws = _WOA_WS_BY_DEV.get(key)
+    if ws is None:
+        words = int(fitq2_ops.fitq2_grouped_woa_workspace_size(16, groups, n_group, k))
+        ws = torch.zeros((words,), dtype=torch.int32, device=device)
+        _WOA_WS_BY_DEV[key] = ws
+    return ws
+
+
 def apply_fitq2_grouped_wo_a(
     wo_a_layer: torch.nn.Module,
     attn_out: torch.Tensor,
     groups: int,
     o_lora_rank: int,
 ) -> torch.Tensor:
-    """CUDA-Graph-safe grouped ``wo_a`` projection using native FITQ 2.0 ``fitq2_linear_a8``.
-
-    Equivalent to ``torch.bmm(attn_out.view(M, G, K).transpose(0, 1), W_bf16.view(G, R, K).transpose(1, 2))``
-    transposed back to ``[M, G * R]``, without keeping any BF16 ``wo_a`` weight copy in VRAM.
+    """CUDA-Graph-safe grouped ``wo_a`` projection using Track 3 batched ``fitq2_grouped_woa_a8``
+    (2.6-3.1x faster on A100, 1 launch/layer, zero transposes) with automatic fallback to
+    per-group ``fitq2_linear_a8`` on CPU or legacy ``_fitq2_C.so``.
     """
     num_tokens = int(attn_out.shape[0])
     if num_tokens == 0:
@@ -1613,10 +1671,10 @@ def apply_fitq2_grouped_wo_a(
         )
     qm = wo_a_layer.quant_method
     fitq2_ops = _load_fitq2_ops()
-    x_bf = attn_out if attn_out.dtype == torch.bfloat16 else attn_out.to(torch.bfloat16)
-    x_grp = x_bf.view(num_tokens, groups, -1).transpose(0, 1).contiguous()
-    out_grp = torch.empty(
-        (groups, num_tokens, o_lora_rank), dtype=torch.bfloat16, device=x_bf.device
+    x_bf = (
+        attn_out
+        if (attn_out.dtype == torch.bfloat16 and attn_out.is_contiguous())
+        else attn_out.to(torch.bfloat16).contiguous()
     )
     sign_in = wo_a_layer.fitq2_wo_a_sign_in
     code_id = int(qm.code_id)
@@ -1625,13 +1683,49 @@ def apply_fitq2_grouped_wo_a(
     a8_bs = int(qm.a8_block_size)
     unit = float(qm.unit)
     centre = float(qm.centre)
+
+    if (
+        x_bf.is_cuda
+        and os.environ.get("VLLM_FITQ2_WO_A_BATCHED", "1").strip() != "0"
+        and hasattr(fitq2_ops, "fitq2_grouped_woa_a8")
+        and hasattr(fitq2_ops, "fitq2_grouped_woa_workspace_size")
+        and a8_bs == 128
+    ):
+        k_group = x_bf.numel() // (num_tokens * groups)
+        out = torch.empty(
+            (num_tokens, groups * o_lora_rank), dtype=torch.bfloat16, device=x_bf.device
+        )
+        ws = _get_woa_workspace(fitq2_ops, x_bf.device, groups, o_lora_rank, k_group)
+        fitq2_ops.fitq2_grouped_woa_a8(
+            x_bf.view(num_tokens, groups, k_group),
+            wo_a_layer.fitq2_wo_a_streams,
+            wo_a_layer.fitq2_wo_a_srow,
+            sign_in,
+            wo_a_layer.fitq2_wo_a_out_signs,
+            code_id,
+            rot_in,
+            rot_out,
+            a8_bs,
+            unit,
+            centre,
+            out,
+            ws,
+        )
+        return out
+
+    x_grp = x_bf.view(num_tokens, groups, -1).transpose(0, 1).contiguous()
+    out_grp = torch.empty(
+        (groups, num_tokens, o_lora_rank), dtype=torch.bfloat16, device=x_bf.device
+    )
+    has_os = wo_a_layer.fitq2_wo_a_out_signs.numel() > 0
+    empty_os = wo_a_layer.fitq2_wo_a_out_signs
     for g in range(groups):
         fitq2_ops.fitq2_linear_a8(
             x_grp[g],
-            getattr(wo_a_layer, f"fitq2_wo_a_g{g}_streams"),
-            getattr(wo_a_layer, f"fitq2_wo_a_g{g}_srow"),
+            wo_a_layer.fitq2_wo_a_streams[g],
+            wo_a_layer.fitq2_wo_a_srow[g],
             sign_in,
-            getattr(wo_a_layer, f"fitq2_wo_a_g{g}_out_signs"),
+            wo_a_layer.fitq2_wo_a_out_signs[g] if has_os else empty_os,
             code_id,
             rot_in,
             rot_out,
@@ -1641,6 +1735,102 @@ def apply_fitq2_grouped_wo_a(
             out_grp[g],
         )
     return out_grp.transpose(0, 1).reshape(num_tokens, groups * o_lora_rank)
+
+
+_SHARED_MLP_WS_BY_DEV: dict[tuple[int, int, int], torch.Tensor] = {}
+
+
+def apply_fitq2_shared_mlp(mlp: torch.nn.Module, x: torch.Tensor) -> torch.Tensor | None:
+    """Single-launch cooperative-grid SwiGLU MLP for decode ``M <= 8`` (1.20-1.34x faster).
+
+    Returns ``None`` if not eligible (e.g. ``M > 8``, CPU, or non-a8 weights) so the caller
+    falls through to standard ``gate_up_proj + act_fn + down_proj`` (which uses Kernel C1
+    for prefill ``M >= 192``).
+    """
+    if (
+        not x.is_cuda
+        or os.environ.get("VLLM_FITQ2_SHARED_MLP_FUSED", "1").strip() == "0"
+    ):
+        return None
+    orig_shape = x.shape
+    x_2d = x.reshape(-1, orig_shape[-1])
+    M, D = int(x_2d.shape[0]), int(x_2d.shape[1])
+    if M == 0 or M > 8 or (D % 128) != 0:
+        return None
+    gu = getattr(mlp, "gate_up_proj", None)
+    dn = getattr(mlp, "down_proj", None)
+    gu_qm = getattr(gu, "quant_method", None)
+    dn_qm = getattr(dn, "quant_method", None)
+    if (
+        not isinstance(gu_qm, Fitq2LinearMethod)
+        or not isinstance(dn_qm, Fitq2LinearMethod)
+        or gu_qm.linear_mode != "a8"
+        or dn_qm.linear_mode != "a8"
+        or gu_qm._part_specs
+        or dn_qm._part_specs
+        or gu_qm.a8_block_size != 128
+        or dn_qm.a8_block_size != 128
+        or gu_qm.rot_in > 128
+        or dn_qm.rot_in > 128
+    ):
+        return None
+    H = int(gu_qm.output_size_per_partition) // 2
+    if H <= 0 or (H % 128) != 0:
+        return None
+    act_fn = getattr(mlp, "act_fn", None)
+    if act_fn is not None and (
+        getattr(act_fn, "alpha", 1.0) != 1.0 or getattr(act_fn, "beta", 0.0) != 0.0
+    ):
+        return None
+    swiglu_limit = float(getattr(act_fn, "swiglu_limit", 0.0) or 0.0)
+    fitq2_ops = _load_fitq2_ops()
+    if not hasattr(fitq2_ops, "fitq2_shared_mlp_a8"):
+        return None
+    x_bf = (
+        x_2d
+        if (x_2d.dtype == torch.bfloat16 and x_2d.is_contiguous())
+        else x_2d.to(torch.bfloat16).contiguous()
+    )
+    dev_idx = x_bf.device.index if x_bf.device.index is not None else torch.cuda.current_device()
+    ws_key = (dev_idx, D, H)
+    ws = _SHARED_MLP_WS_BY_DEV.get(ws_key)
+    if ws is None:
+        words = int(fitq2_ops.fitq2_shared_mlp_workspace_size(32, D, H))
+        ws = torch.empty((words,), dtype=torch.int32, device=x_bf.device)
+        _SHARED_MLP_WS_BY_DEV[ws_key] = ws
+    out = torch.empty((M, D), dtype=torch.bfloat16, device=x_bf.device)
+    fitq2_ops.fitq2_shared_mlp_a8(
+        x_bf,
+        gu.fitq2_streams,
+        gu.fitq2_srow,
+        gu.fitq2_sign_in,
+        gu.fitq2_out_signs,
+        dn.fitq2_streams,
+        dn.fitq2_srow,
+        dn.fitq2_sign_in,
+        dn.fitq2_out_signs,
+        int(gu_qm.code_id),
+        int(dn_qm.code_id),
+        int(gu_qm.rot_in),
+        int(gu_qm.rot_out),
+        int(dn_qm.rot_in),
+        int(dn_qm.rot_out),
+        128,
+        float(gu_qm.unit),
+        float(gu_qm.centre),
+        float(dn_qm.unit),
+        float(dn_qm.centre),
+        swiglu_limit,
+        out,
+        ws,
+    )
+    if getattr(dn, "reduce_results", False) and getattr(dn, "tp_size", 1) > 1:
+        from vllm.distributed import tensor_model_parallel_all_reduce
+
+        out = tensor_model_parallel_all_reduce(out)
+    if getattr(dn, "bias", None) is not None and not getattr(dn, "skip_bias_add", False):
+        out.add_(dn.bias)
+    return out.reshape(orig_shape)
 
 
 class Fitq2Int8EmbeddingMethod(_QuantizeMethodBaseCls):

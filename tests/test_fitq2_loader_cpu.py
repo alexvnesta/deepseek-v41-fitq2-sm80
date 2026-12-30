@@ -1897,20 +1897,6 @@ def test_patch_fitq2_vllm_apply_check_revert_and_guards(tmp_path: Path):
                 "            if num_tokens_after_padding > num_tokens:\n"
                 "                engram.staged_rows[num_tokens:num_tokens_after_padding].zero_()\n"
             ),
-            "models/deepseek_v41/common/dsv41_engram_fastio.py": (
-                "class FastStaging:\n"
-                "    def __init__(self, stager, reader):\n"
-                "        self.stager = stager\n"
-                "        self.reader = reader\n"
-                "        self.active = True\n"
-                "\n"
-                "    def _build_layers(self) -> bool:\n"
-                "        st = self.stager\n"
-                "        tables = [e.embed_tokens._disk_table for e in st.engrams]\n"
-                "        if any(t is None or not t.is_bound for t in tables):\n"
-                "            return False\n"
-                "        raise AssertionError('should not reach _Layer unpack for FITQ 2.0 tables')\n"
-            ),
             "models/deepseek_v41/nvidia/specialized_decode/ampere/attention.py": (
                 "class DeepseekV41AmpereAttention:\n"
                 "    def _o_proj(self, attn_out, positions):\n"
@@ -1928,6 +1914,14 @@ def test_patch_fitq2_vllm_apply_check_revert_and_guards(tmp_path: Path):
                 '                prefix=maybe_prefix(prefix, "lm_head"),\n'
                 "            )\n"
             ),
+            "models/deepseek_v4/nvidia/model.py": (
+                "class DeepseekV4MLP:\n"
+                "    def forward(self, x):\n"
+                "        gate_up, _ = self.gate_up_proj(x)\n"
+                "        x = self.act_fn(gate_up)\n"
+                "        x, _ = self.down_proj(x)\n"
+                "        return x\n"
+            ),
         }
         for rel, content in fixtures.items():
             p = vroot / rel
@@ -1944,23 +1938,7 @@ def test_patch_fitq2_vllm_apply_check_revert_and_guards(tmp_path: Path):
         assert (vroot / "models/deepseek_v41/nvidia/fitq2_loader.py").is_file()
         assert (vroot / "models/deepseek_v41/nvidia/fitq2_moe.py").is_file()
 
-        # 2b. Directly verify patched FastStaging._build_layers() P0-5 crash guard
-        #     AND patched disk_engram.py advise_rows delegation!
-        fio_ns: dict[str, Any] = {
-            "logger": types.SimpleNamespace(info=lambda *a, **k: None),
-        }
-        exec((vroot / "models/deepseek_v41/common/dsv41_engram_fastio.py").read_text(encoding="utf-8"), fio_ns)
-        closed = []
-        fake_reader = types.SimpleNamespace(close=lambda: closed.append(True))
-        fake_table = types.SimpleNamespace(is_bound=True, _fitq2_reader=object(), _weight_file=None)
-        fake_stager = types.SimpleNamespace(
-            engrams=[types.SimpleNamespace(embed_tokens=types.SimpleNamespace(_disk_table=fake_table))]
-        )
-        fs = fio_ns["FastStaging"](fake_stager, fake_reader)
-        assert fs._build_layers() is False
-        assert fs.active is False
-        assert closed == [True]
-
+        # 2b. Directly verify patched disk_engram.py advise_rows delegation!
         de_ns: dict[str, Any] = {"np": np, "Any": Any, "DiskEngramSource": object}
         exec((vroot / "models/deepseek_v41/common/disk_engram.py").read_text(encoding="utf-8"), de_ns)
         advised: list[list[int]] = []
@@ -1972,10 +1950,11 @@ def test_patch_fitq2_vllm_apply_check_revert_and_guards(tmp_path: Path):
         dt_inst.advise_rows(np.array([1, 5, 9], dtype=np.int64))
         assert advised == [[1, 5, 9]]
 
-        # 2c. Real serve/dsv41_engram_fastio.py matches pristine sha256 and patches cleanly!
+        # 2c. Real serve/dsv41_engram_fastio.py (ABI 3) parses cleanly and handles FITQ 2.0 int8row
         real_fastio_src = (SERVE_DIR / "dsv41_engram_fastio.py").read_text(encoding="utf-8")
-        assert pmod.sha256_bytes(real_fastio_src.encode("utf-8")) == pmod.PATCHES[4].pristine_sha256
-        pmod.verify_patched(pmod.PATCHES[4], pmod.patched_source(pmod.PATCHES[4], real_fastio_src))
+        ast.parse(real_fastio_src, filename="dsv41_engram_fastio.py")
+        assert "ABI_VERSION = 3" in real_fastio_src
+        assert "_decode_fitq2_int8row" in real_fastio_src
 
         # 3. Second --apply is cleanly idempotent
         assert pmod.main(["--apply", "--force", "--vllm-root", str(vroot), "--src-dir", str(SERVE_DIR)]) == 0
@@ -1990,8 +1969,8 @@ def test_patch_fitq2_vllm_apply_check_revert_and_guards(tmp_path: Path):
         assert not (vroot / "models/deepseek_v41/nvidia/fitq2_moe.py").exists()
 
         # 5. Missing anchor in last file fails atomically without mutating earlier files
-        fio_path = vroot / "models/deepseek_v41/common/dsv41_engram_fastio.py"
-        fio_path.write_text("# anchor deleted\n", encoding="utf-8")
+        last_path = vroot / pmod.PATCHES[-1].target
+        last_path.write_text("# anchor deleted\n", encoding="utf-8")
         assert pmod.main(["--apply", "--force", "--vllm-root", str(vroot), "--src-dir", str(SERVE_DIR)]) == 1
         assert (vroot / pmod.PATCHES[0].target).read_text(encoding="utf-8") == fixtures[pmod.PATCHES[0].target]
     finally:

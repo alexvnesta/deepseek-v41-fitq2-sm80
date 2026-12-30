@@ -24,16 +24,17 @@ Patched vLLM files (each sha256-pinned to ``vllm-dsv41-fitq:0.35.0-sm80-vo1-sw4`
   4. ``models/deepseek_v41/common/disk_engram.py``:
      Bind, advise (``posix_fadvise``), and stage FITQ 2.0 ``int8row``/``packedrow``/``exact``
      Engram tables via ``Fitq2TableReader`` while keeping FITQ 1.0 FP8/MXFP4 + FastIO untouched.
-  5. ``models/deepseek_v41/common/dsv41_engram_fastio.py``:
-     Guard ``FastStaging._build_layers()`` when any table has ``_fitq2_reader is not None``
-     so ``VLLM_DSV41_ENGRAM_FASTIO=1`` cleanly skips native FP8 FastIO without crashing.
-  6. ``models/deepseek_v41/nvidia/specialized_decode/ampere/attention.py``:
+  5. ``models/deepseek_v41/nvidia/specialized_decode/ampere/attention.py``:
      Dispatch FITQ 2.0 grouped ``wo_a`` (``VLLM_FITQ2_WO_A_A8=1``) in ``_o_proj`` directly
      through ``apply_fitq2_grouped_wo_a`` (saving ``+0.78 GiB/GPU`` at ``fq6``).
-  7. ``models/deepseek_v41/nvidia/model.py``:
+  6. ``models/deepseek_v41/nvidia/model.py``:
      Pass ``quant_config`` into ``ParallelLMHead`` ONLY when ``quant_method == "fitq"``
      so ``VLLM_FITQ2_LM_HEAD_A8=1`` keeps ``lm_head`` in native ``fq6``/``plain8``
      (saving ``+0.39 GiB/GPU``) while leaving FITQ 1.0 byte-identical.
+
+(ABI 3 ``dsv41_engram_fastio.py`` + ``libengram_fastio.so`` are installed by
+``patch_engram_fastio.py`` and natively support FITQ 2.0 ``int8row`` tables while
+cleanly skipping non-``int8row`` FITQ 2.0 tables.)
 
 Installed runtime modules inside ``vllm/models/deepseek_v41/nvidia/``:
   - ``fitq2_loader.py`` (from ``fitq2_loader.py``)
@@ -315,33 +316,6 @@ PATCHES: tuple[FilePatch, ...] = (
         ),
     ),
     FilePatch(
-        target="models/deepseek_v41/common/dsv41_engram_fastio.py",
-        pristine_sha256="0f8a31e16dd21be50bef8b1cfe548330c6871527b7c15a429bdcfabf7ac759a3",
-        edits=(
-            (
-                "guard FastStaging._build_layers() when FITQ 2.0 disk-offloaded tables are bound",
-                "    def _build_layers(self) -> bool:\n"
-                "        st = self.stager\n"
-                "        tables = [e.embed_tokens._disk_table for e in st.engrams]\n"
-                "        if any(t is None or not t.is_bound for t in tables):\n"
-                "            return False\n",
-                "    def _build_layers(self) -> bool:\n"
-                "        st = self.stager\n"
-                "        tables = [e.embed_tokens._disk_table for e in st.engrams]\n"
-                "        if any(t is None or not t.is_bound for t in tables):\n"
-                "            return False\n"
-                f"        if any(getattr(t, \"_fitq2_reader\", None) is not None for t in tables):  {MARKER}\n"
-                "            self.active = False\n"
-                "            self.reader.close()\n"
-                "            logger.info(\n"
-                '                "Engram fast staging skipped for FITQ 2.0 disk-offloaded tables; "\n'
-                '                "using Fitq2TableReader"\n'
-                "            )\n"
-                "            return False\n",
-            ),
-        ),
-    ),
-    FilePatch(
         target="models/deepseek_v41/nvidia/specialized_decode/ampere/attention.py",
         pristine_sha256="0698c04fcf4524fc6fb277a2f7d66cb12ceec69c7d206031425c982cdbfe79d5",
         edits=(
@@ -388,6 +362,33 @@ PATCHES: tuple[FilePatch, ...] = (
                 "                quant_config=_fitq2_lm_qc,\n"
                 '                prefix=maybe_prefix(prefix, "lm_head"),\n'
                 "            )\n",
+            ),
+        ),
+    ),
+    FilePatch(
+        target="models/deepseek_v4/nvidia/model.py",
+        pristine_sha256="0dd6db7d147dac5ed38353d40ac848748244992265666cffae854301a30ad0af",
+        edits=(
+            (
+                "dispatch FITQ 2.0 cooperative-grid shared MLP on decode M <= 8",
+                "    def forward(self, x):\n"
+                "        gate_up, _ = self.gate_up_proj(x)\n"
+                "        x = self.act_fn(gate_up)\n"
+                "        x, _ = self.down_proj(x)\n"
+                "        return x\n",
+                f"    def forward(self, x):  {MARKER}\n"
+                "        if x.is_cuda and x.shape[0] <= 8:\n"
+                "            from vllm.models.deepseek_v41.nvidia.fitq2_moe import (\n"
+                "                apply_fitq2_shared_mlp,\n"
+                "            )\n"
+                "\n"
+                "            fused = apply_fitq2_shared_mlp(self, x)\n"
+                "            if fused is not None:\n"
+                "                return fused\n"
+                "        gate_up, _ = self.gate_up_proj(x)\n"
+                "        x = self.act_fn(gate_up)\n"
+                "        x, _ = self.down_proj(x)\n"
+                "        return x\n",
             ),
         ),
     ),

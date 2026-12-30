@@ -87,6 +87,8 @@ def build_local(args: argparse.Namespace) -> None:
         sources.append("fitq2_fast.cu")
         if (csrc / "fitq2_linear_fast.cu").is_file():
             sources.append("fitq2_linear_fast.cu")
+        if (csrc / "fitq2_grouped_woa_and_prefill.cu").is_file():
+            sources.append("fitq2_grouped_woa_and_prefill.cu")
 
     # Guard against accidentally sneaking --use_fast_math into nvcc flags.
     assert "--use_fast_math" not in extra_nvcc and "-use_fast_math" not in extra_nvcc

@@ -36,7 +36,7 @@ MARKER = "# engram-fastio: patched"
 COMMON = "models/deepseek_v41/common"
 C_SOURCE = HERE / "engram_fastio.c"
 LIB_BUILD = HERE / "libengram_fastio.so"
-ABI_VERSION = 2
+ABI_VERSION = 3
 
 DISK_ENGRAM_TAIL = (
     "            if num_tokens_after_padding > num_tokens:\n"
