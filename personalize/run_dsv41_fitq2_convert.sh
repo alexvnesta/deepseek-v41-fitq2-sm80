@@ -56,6 +56,13 @@ DO_HEAL=1
 RUN_EVAL=0
 DRY_RUN=0
 CONFIRM_LIVE=0
+SENSITIVITY_DIR=""
+HOUT_DIR=""
+MODEL_SETTINGS=""
+MTP_CODE=""
+FAST_CONVERSION=0
+USE_PERSONALIZE=1
+COVERAGE_MODE=""
 
 FITQ_BIN="${FITQ_BIN:-/home/alex/work/fitq/.venv/bin/fitq}"
 HF_CACHE_DIR="${HF_HOME:-/data/hf_cache}"
@@ -134,6 +141,13 @@ while [[ $# -gt 0 ]]; do
     --max-ram) MAX_RAM="${2:?--max-ram requires a size}"; shift 2 ;;
     --gpus) GPUS="${2:?--gpus requires IDs}"; shift 2 ;;
     --no-heal) DO_HEAL=0; shift ;;
+    --no-personalize) USE_PERSONALIZE=0; shift ;;
+    --sensitivity) SENSITIVITY_DIR="${2:?--sensitivity requires a dir}"; shift 2 ;;
+    --hout) HOUT_DIR="${2:?--hout requires a dir}"; shift 2 ;;
+    --model-settings) MODEL_SETTINGS="${2:?--model-settings requires a file}"; shift 2 ;;
+    --mtp-code) MTP_CODE="${2:?--mtp-code requires a code}"; shift 2 ;;
+    --fast-conversion) FAST_CONVERSION=1; shift ;;
+    --coverage) COVERAGE_MODE="${2:?--coverage requires a value}"; shift 2 ;;
     --expert-floor) EXPERT_FLOOR="${2:?--expert-floor requires a code or none}"; shift 2 ;;
     --cu-baseline) CU_BASELINE="${2:?--cu-baseline requires a file}"; shift 2 ;;
     --run-eval) RUN_EVAL=1; shift ;;
@@ -149,12 +163,21 @@ case "$PROFILE" in
     BUDGET_BPW="1.95"
     DRAFTER_MODE="fq6"
     ;;
+  dspark-2p10)
+    BUDGET_BPW="2.10"
+    DRAFTER_MODE="exact"
+    ;;
+  dspark-2p17-fq2)
+    BUDGET_BPW="2.17"
+    DRAFTER_MODE="fq4"
+    MTP_CODE="${MTP_CODE:-fq2}"
+    ;;
   nodspark-2p10)
     BUDGET_BPW="2.10"
     DRAFTER_MODE="omit"
     ;;
   *)
-    echo "ERROR: unsupported --profile '$PROFILE' (expected: dspark-1p95 | nodspark-2p10)" >&2
+    echo "ERROR: unsupported --profile '$PROFILE' (expected: dspark-1p95 | dspark-2p10 | dspark-2p17-fq2 | nodspark-2p10)" >&2
     exit 2
     ;;
 esac
@@ -500,10 +523,21 @@ PLAN_CMD=(
   --drafter "$DRAFTER_MODE"
   --vision "$VISION_MODE"
   --max-expert-codes "$MAX_EXPERT_CODES"
-  --personalize "$PERSONAL_CALIB"
   --gpus "$GPUS"
   --json
 )
+if (( USE_PERSONALIZE == 1 )) && [[ -z "$SENSITIVITY_DIR" ]]; then
+  PLAN_CMD+=(--personalize "$PERSONAL_CALIB")
+fi
+if [[ -n "$SENSITIVITY_DIR" ]]; then
+  PLAN_CMD+=(--sensitivity "$SENSITIVITY_DIR")
+fi
+if [[ -n "$MODEL_SETTINGS" ]]; then
+  PLAN_CMD+=(--model-settings "$MODEL_SETTINGS")
+fi
+if (( FAST_CONVERSION == 1 )); then
+  PLAN_CMD+=(--fast-conversion)
+fi
 if [[ -n "$EXPERT_ROLE_WIDTHS" ]]; then
   PLAN_CMD+=(--role-widths "$EXPERT_ROLE_WIDTHS")
 fi
@@ -546,13 +580,33 @@ CONVERT_CMD=(
   --drafter "$DRAFTER_MODE"
   --vision "$VISION_MODE"
   --max-expert-codes "$MAX_EXPERT_CODES"
-  --personalize "$PERSONAL_CALIB"
   --work "$WORK_DIR"
   --scratch-dir "$SCRATCH_DIR"
   --max-ram "$MAX_RAM"
   --gpus "$GPUS"
   -y
 )
+if (( USE_PERSONALIZE == 1 )) && [[ -z "$SENSITIVITY_DIR" ]]; then
+  CONVERT_CMD+=(--personalize "$PERSONAL_CALIB")
+fi
+if [[ -n "$SENSITIVITY_DIR" ]]; then
+  CONVERT_CMD+=(--sensitivity "$SENSITIVITY_DIR")
+fi
+if [[ -n "$HOUT_DIR" ]]; then
+  CONVERT_CMD+=(--hout "$HOUT_DIR")
+fi
+if [[ -n "$MODEL_SETTINGS" ]]; then
+  CONVERT_CMD+=(--model-settings "$MODEL_SETTINGS")
+fi
+if [[ -n "$MTP_CODE" ]]; then
+  CONVERT_CMD+=(--mtp-code "$MTP_CODE")
+fi
+if (( FAST_CONVERSION == 1 )); then
+  CONVERT_CMD+=(--fast-conversion)
+fi
+if [[ -n "$COVERAGE_MODE" ]]; then
+  CONVERT_CMD+=(--coverage "$COVERAGE_MODE")
+fi
 if [[ -n "$EXPERT_ROLE_WIDTHS" ]]; then
   CONVERT_CMD+=(--role-widths "$EXPERT_ROLE_WIDTHS")
 fi
@@ -600,6 +654,7 @@ FITQ_PID=""
 TAIL_PID=""
 LOCK_HELD=0
 DEEPSEEK_WAS_USER_ACTIVE=0
+HY41_WAS_USER_ACTIVE=0
 ROUTER_WAS_ACTIVE=0
 IDLE_CLOCK_WAS_ACTIVE=0
 CLEANUP_DONE=0
@@ -666,6 +721,10 @@ cleanup_and_restore() {
     echo "[restore] restarting user unit deepseek-hosted.service..." | tee -a "$RUN_LOG"
     systemctl --user start deepseek-hosted.service 2>&1 | tee -a "$RUN_LOG" || true
   fi
+  if (( HY41_WAS_USER_ACTIVE == 1 )); then
+    echo "[restore] restarting user unit hy41-hosted.service..." | tee -a "$RUN_LOG"
+    systemctl --user start hy41-hosted.service 2>&1 | tee -a "$RUN_LOG" || true
+  fi
   if (( ROUTER_WAS_ACTIVE == 1 )); then
     echo "[restore] restarting llm-router.service..." | tee -a "$RUN_LOG"
     sudo -n systemctl start llm-router.service 2>&1 | tee -a "$RUN_LOG" || true
@@ -704,10 +763,18 @@ if systemctl --user list-unit-files deepseek-hosted.service 2>/dev/null | grep -
     systemctl --user stop deepseek-hosted.service 2>&1 | tee -a "$RUN_LOG"
   fi
 fi
-# Fallback if container was started outside systemd user unit
-if docker ps --format '{{.Names}}' | grep -qx 'deepseek-hosted'; then
-  docker stop -t 60 deepseek-hosted 2>&1 | tee -a "$RUN_LOG"
+if systemctl --user list-unit-files hy41-hosted.service 2>/dev/null | grep -q "hy41-hosted.service"; then
+  if systemctl --user is-active --quiet hy41-hosted.service 2>/dev/null; then
+    HY41_WAS_USER_ACTIVE=1
+    systemctl --user stop hy41-hosted.service 2>&1 | tee -a "$RUN_LOG"
+  fi
 fi
+# Fallback if containers were started outside systemd user units
+for _cname in deepseek-hosted hy41-hosted; do
+  if docker ps --format '{{.Names}}' | grep -qx "$_cname"; then
+    docker stop -t 60 "$_cname" 2>&1 | tee -a "$RUN_LOG"
+  fi
+done
 
 # Acquire exclusive flock immediately so deepseek-autorecover.timer sees lock_held and stays out!
 exec 9>>"$EXPERIMENT_LOCK"

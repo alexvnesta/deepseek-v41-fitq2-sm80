@@ -95,6 +95,7 @@ FITQ2_DTYPES: dict[str, tuple[int, str]] = {
     "F64": (8, "<f8"),
     "F8_E4M3": (1, "u1"),
     "F8_E5M2": (1, "u1"),
+    "F8_E8M0": (1, "u1"),
 }
 
 _FITQ_K0 = np.array([0xA4B0A0D3, 0x56A38BFB, 0x67BC822D, 0xED744423], dtype=np.uint32)

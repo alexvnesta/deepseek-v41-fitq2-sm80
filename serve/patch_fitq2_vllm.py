@@ -27,6 +27,13 @@ Patched vLLM files (each sha256-pinned to ``vllm-dsv41-fitq:0.35.0-sm80-vo1-sw4`
   5. ``models/deepseek_v41/common/dsv41_engram_fastio.py``:
      Guard ``FastStaging._build_layers()`` when any table has ``_fitq2_reader is not None``
      so ``VLLM_DSV41_ENGRAM_FASTIO=1`` cleanly skips native FP8 FastIO without crashing.
+  6. ``models/deepseek_v41/nvidia/specialized_decode/ampere/attention.py``:
+     Dispatch FITQ 2.0 grouped ``wo_a`` (``VLLM_FITQ2_WO_A_A8=1``) in ``_o_proj`` directly
+     through ``apply_fitq2_grouped_wo_a`` (saving ``+0.78 GiB/GPU`` at ``fq6``).
+  7. ``models/deepseek_v41/nvidia/model.py``:
+     Pass ``quant_config`` into ``ParallelLMHead`` ONLY when ``quant_method == "fitq"``
+     so ``VLLM_FITQ2_LM_HEAD_A8=1`` keeps ``lm_head`` in native ``fq6``/``plain8``
+     (saving ``+0.39 GiB/GPU``) while leaving FITQ 1.0 byte-identical.
 
 Installed runtime modules inside ``vllm/models/deepseek_v41/nvidia/``:
   - ``fitq2_loader.py`` (from ``fitq2_loader.py``)
@@ -331,6 +338,56 @@ PATCHES: tuple[FilePatch, ...] = (
                 '                "using Fitq2TableReader"\n'
                 "            )\n"
                 "            return False\n",
+            ),
+        ),
+    ),
+    FilePatch(
+        target="models/deepseek_v41/nvidia/specialized_decode/ampere/attention.py",
+        pristine_sha256="0698c04fcf4524fc6fb277a2f7d66cb12ceec69c7d206031425c982cdbfe79d5",
+        edits=(
+            (
+                "dispatch FITQ 2.0 native a8 grouped wo_a in _o_proj",
+                "        assert isinstance(attn_out, torch.Tensor)\n"
+                "        if _DSV41_WO_A_FP8 and _dsv41_wo_a_fp8.adopted(self.wo_a):\n",
+                f"        assert isinstance(attn_out, torch.Tensor)  {MARKER}\n"
+                '        if getattr(self.wo_a, "fitq2_wo_a_grouped", False):\n'
+                "            from vllm.models.deepseek_v41.nvidia.fitq2_moe import (\n"
+                "                apply_fitq2_grouped_wo_a,\n"
+                "            )\n"
+                "\n"
+                "            return self._wo_b_proj(\n"
+                "                apply_fitq2_grouped_wo_a(\n"
+                "                    self.wo_a, attn_out, self.n_local_groups, self.o_lora_rank\n"
+                "                )\n"
+                "            )\n"
+                "        if _DSV41_WO_A_FP8 and _dsv41_wo_a_fp8.adopted(self.wo_a):\n",
+            ),
+        ),
+    ),
+    FilePatch(
+        target="models/deepseek_v41/nvidia/model.py",
+        pristine_sha256="90499f27b6d4b1ae445eff3ac5c0c8a26fa66cb1a40033eeb6a619e540ce0243",
+        edits=(
+            (
+                "pass Fitq2Config to ParallelLMHead when quant_method == 'fitq'",
+                "        if get_pp_group().is_last_rank:\n"
+                "            self.lm_head = ParallelLMHead(\n"
+                "                config.vocab_size,\n"
+                "                config.hidden_size,\n"
+                '                prefix=maybe_prefix(prefix, "lm_head"),\n'
+                "            )\n",
+                f"        if get_pp_group().is_last_rank:  {MARKER}\n"
+                "            _fitq2_lm_qc = (\n"
+                "                vllm_config.quant_config\n"
+                '                if getattr(vllm_config.quant_config, "get_name", lambda: None)() == "fitq"\n'
+                "                else None\n"
+                "            )\n"
+                "            self.lm_head = ParallelLMHead(\n"
+                "                config.vocab_size,\n"
+                "                config.hidden_size,\n"
+                "                quant_config=_fitq2_lm_qc,\n"
+                '                prefix=maybe_prefix(prefix, "lm_head"),\n'
+                "            )\n",
             ),
         ),
     ),

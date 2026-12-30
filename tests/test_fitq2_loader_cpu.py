@@ -1803,10 +1803,10 @@ def test_patch_fitq2_vllm_apply_check_revert_and_guards(tmp_path: Path):
     sys.modules[spec.name] = pmod
     try:
         spec.loader.exec_module(pmod)
-        assert len(pmod.PATCHES) == 5
+        assert len(pmod.PATCHES) == 7
         assert len(pmod.RUNTIME_FILES) == 2
 
-        # Construct a synthetic minimal vLLM package tree containing all 5 exact anchors
+        # Construct a synthetic minimal vLLM package tree containing all 7 exact anchors
         vroot = tmp_path / "fake_vllm"
         fixtures = {
             "model_executor/layers/quantization/__init__.py": (
@@ -1910,6 +1910,23 @@ def test_patch_fitq2_vllm_apply_check_revert_and_guards(tmp_path: Path):
                 "        if any(t is None or not t.is_bound for t in tables):\n"
                 "            return False\n"
                 "        raise AssertionError('should not reach _Layer unpack for FITQ 2.0 tables')\n"
+            ),
+            "models/deepseek_v41/nvidia/specialized_decode/ampere/attention.py": (
+                "class DeepseekV41AmpereAttention:\n"
+                "    def _o_proj(self, attn_out, positions):\n"
+                "        assert isinstance(attn_out, torch.Tensor)\n"
+                "        if _DSV41_WO_A_FP8 and _dsv41_wo_a_fp8.adopted(self.wo_a):\n"
+                "            return None\n"
+            ),
+            "models/deepseek_v41/nvidia/model.py": (
+                "class DeepseekV41LLMForCausalLM:\n"
+                "    def __init__(self, vllm_config, prefix=''):\n"
+                "        if get_pp_group().is_last_rank:\n"
+                "            self.lm_head = ParallelLMHead(\n"
+                "                config.vocab_size,\n"
+                "                config.hidden_size,\n"
+                '                prefix=maybe_prefix(prefix, "lm_head"),\n'
+                "            )\n"
             ),
         }
         for rel, content in fixtures.items():
@@ -3813,7 +3830,7 @@ def test_streaming_packed_head_chunk_decode_and_tp2_slicing(tmp_path: Path):
             _restore_sys_modules(saved)
 
 
-def test_manifest_cache_release_load_format_guard_and_plain8_moe_safety(tmp_path: Path):
+def test_manifest_cache_release_load_format_guard_and_plain8_moe_safety(tmp_path: Path, monkeypatch):
     """P1-7 & P1-8: checkpoint cache cleanup, --load-format guard, and plain8 MoE safety."""
     ckpt_dir = _build_synthetic_moe_checkpoint(
         tmp_path / "plain8_moe_ckpt",
@@ -3868,7 +3885,7 @@ def test_manifest_cache_release_load_format_guard_and_plain8_moe_safety(tmp_path
         assert len(ckpt.tensors) == 0
         assert detached_closed == []  # detached table reader was NOT closed!
 
-        # plain8 MoE safety: without fitq2_moe_debug_knob, refuses silent zeroing on fast2!
+        # plain8 MoE native SM80 fast2 + opt-in FITQ2_FORCE_PLAIN8_GENERAL=1 toggle
         class _FakeMoELayer:
             def __init__(self):
                 self.top_k = 2
@@ -3878,21 +3895,6 @@ def test_manifest_cache_release_load_format_guard_and_plain8_moe_safety(tmp_path
                 setattr(self, k, v)
 
         moe_cfg = types.SimpleNamespace(num_experts=2)
-        m_no_knob = mod.maybe_fitq2_moe_method(moe_cfg, "model.layers.0.ffn.experts", model_dir=ckpt_dir)
-        assert m_no_knob is not None
-        mod.set_fitq2_ops_for_testing(
-            types.SimpleNamespace(
-                fitq2_moe_workspace_size=lambda *a: 1024,
-                fitq2_moe_fused=lambda *a: None,
-            )
-        )
-        lay_bad = _FakeMoELayer()
-        m_no_knob.create_weights(lay_bad, 2, 256, 128, "bfloat16")
-        with pytest.raises(RuntimeError, match="plain8.*code_id=15"):
-            m_no_knob.process_weights_after_loading(lay_bad)
-
-        # With fitq2_moe_debug_knob present, loads cleanly, auto-releases checkpoint cache,
-        # and toggles kKnobForceGeneral(0) -> 1 around fitq2_moe_fused then restores 0!
         knob_state = [0]
         knob_log: list[tuple[int, int]] = []
         fused_knob_seen: list[int] = []
@@ -3907,6 +3909,9 @@ def test_manifest_cache_release_load_format_guard_and_plain8_moe_safety(tmp_path
         def _fused(*args):
             fused_knob_seen.append(knob_state[0])
 
+        # Default (FITQ2_FORCE_PLAIN8_GENERAL unset): loads plain8 cleanly on native fast2
+        # without touching fitq2_moe_debug_knob and auto-releases checkpoint cache!
+        monkeypatch.delenv("FITQ2_FORCE_PLAIN8_GENERAL", raising=False)
         mod.set_fitq2_ops_for_testing(
             types.SimpleNamespace(
                 fitq2_moe_workspace_size=lambda *a: 1024,
@@ -3914,19 +3919,36 @@ def test_manifest_cache_release_load_format_guard_and_plain8_moe_safety(tmp_path
                 fitq2_moe_fused=_fused,
             )
         )
-        m_ok = mod.maybe_fitq2_moe_method(moe_cfg, "model.layers.0.ffn.experts", model_dir=ckpt_dir)
-        assert m_ok is not None
+        m_fast2 = mod.maybe_fitq2_moe_method(moe_cfg, "model.layers.0.ffn.experts", model_dir=ckpt_dir)
+        assert m_fast2 is not None
         assert len(mod._FITQ2_CKPT_CACHE) == 1
-        lay_ok = _FakeMoELayer()
-        m_ok.create_weights(lay_ok, 2, 256, 128, "bfloat16")
-        m_ok.process_weights_after_loading(lay_ok)
-        assert m_ok._has_plain8_experts is True
+        lay_fast2 = _FakeMoELayer()
+        m_fast2.create_weights(lay_fast2, 2, 256, 128, "bfloat16")
+        m_fast2.process_weights_after_loading(lay_fast2)
+        assert m_fast2._has_plain8_experts is True
+        assert m_fast2._force_plain8_general is False
         # Auto-release fired once the last pending method finished process_weights_after_loading!
         assert len(mod._FITQ2_CKPT_CACHE) == 0
 
         x = fake_torch.zeros((2, 256), dtype="bfloat16")
         ids = fake_torch.zeros((2, 2), dtype="int32")
         ws = fake_torch.ones((2, 2), dtype="float32")
+        m_fast2.apply(lay_fast2, x, ws, ids, None, None)
+        assert fused_knob_seen == [0]
+        assert knob_log == []
+
+        # With FITQ2_FORCE_PLAIN8_GENERAL=1, toggles kKnobForceGeneral(0) -> 1 around
+        # fitq2_moe_fused and restores 0 cleanly!
+        monkeypatch.setenv("FITQ2_FORCE_PLAIN8_GENERAL", "1")
+        knob_log.clear()
+        fused_knob_seen.clear()
+        m_ok = mod.maybe_fitq2_moe_method(moe_cfg, "model.layers.0.ffn.experts", model_dir=ckpt_dir)
+        assert m_ok is not None
+        lay_ok = _FakeMoELayer()
+        m_ok.create_weights(lay_ok, 2, 256, 128, "bfloat16")
+        m_ok.process_weights_after_loading(lay_ok)
+        assert m_ok._has_plain8_experts is True
+        assert m_ok._force_plain8_general is True
         m_ok.apply(lay_ok, x, ws, ids, None, None)
         assert fused_knob_seen == [1]
         assert knob_log == [(0, 1), (0, 0)]

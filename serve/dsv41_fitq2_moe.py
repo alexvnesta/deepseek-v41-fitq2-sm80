@@ -90,6 +90,23 @@ except ImportError:  # unit-test stub environments without full vllm
         def __init__(self) -> None:
             self.packed_modules_mapping: dict[str, list[str]] = {}
 
+try:
+    from vllm.model_executor.layers.quantization.base_config import (
+        QuantizeMethodBase as _QuantizeMethodBaseCls,
+    )
+except ImportError:
+    class _QuantizeMethodBaseCls:  # type: ignore[no-redef]
+        pass
+
+try:
+    from vllm.model_executor.layers.vocab_parallel_embedding import (
+        ParallelLMHead as _ParallelLMHeadCls,
+        VocabParallelEmbedding as _VocabParallelEmbeddingCls,
+    )
+except ImportError:
+    _ParallelLMHeadCls = None  # type: ignore[assignment]
+    _VocabParallelEmbeddingCls = None  # type: ignore[assignment]
+
 if TYPE_CHECKING:
     from vllm.model_executor.layers.fused_moe.routed_experts import RoutedExperts
     from vllm.model_executor.layers.fused_moe.runner.shared_experts import SharedExperts
@@ -544,7 +561,7 @@ def resolve_manifest_tensor_names(
     for b in bases:
         direct.extend([b, f"{b}.weight"])
     head_name = ckpt.names.get("head", "")
-    if clean in ("lm_head", "language_model.lm_head") and head_name:
+    if (clean in ("lm_head", "language_model.lm_head") or clean.endswith(".lm_head")) and head_name:
         direct.append(head_name)
     for cand in direct:
         if cand in tensors:
@@ -1039,6 +1056,7 @@ class Fitq2LinearMethod(LinearMethodBase):
         *,
         sharding: str = "auto",
         linear_mode: str = "a8",
+        is_grouped_wo_a: bool = False,
     ) -> None:
         self.model_dir = Path(model_dir)
         if isinstance(tensor_name, str):
@@ -1053,6 +1071,9 @@ class Fitq2LinearMethod(LinearMethodBase):
         if linear_mode not in ("a8", "bf16"):
             raise ValueError(f"linear_mode must be 'a8' or 'bf16', got {linear_mode!r}")
         self.linear_mode = str(linear_mode)
+        self._is_grouped_wo_a = bool(is_grouped_wo_a)
+        self._wo_a_groups: int = 0
+        self._wo_a_n_group: int = 0
 
         vllm_cfg = get_current_vllm_config()
         validate_fitq2_load_config(vllm_cfg)
@@ -1181,7 +1202,13 @@ class Fitq2LinearMethod(LinearMethodBase):
             _mark_load_method_done(self.model_dir, self)
 
     def _process_weights_after_loading_impl(self, layer: torch.nn.Module) -> None:
-        device = torch.device("cuda", torch.cuda.current_device())
+        _cuda = getattr(torch, "cuda", None)
+        _has_cuda = bool(getattr(_cuda, "is_available", lambda: True)()) if _cuda is not None else False
+        device = (
+            torch.device("cuda", _cuda.current_device())
+            if _has_cuda
+            else torch.device("cpu")
+        )
         for p in layer.parameters(recurse=False):
             device = p.device
             break
@@ -1194,6 +1221,10 @@ class Fitq2LinearMethod(LinearMethodBase):
         if self.linear_mode == "bf16":
             w_bf16 = self._load_bf16_weight(device, tp_rank, tp_size)
             self._bind_bf16_weight(layer, w_bf16)
+            return
+
+        if self._is_grouped_wo_a:
+            self._load_grouped_wo_a_a8(layer, device, tp_rank, tp_size)
             return
 
         if self._is_dummy:
@@ -1321,6 +1352,163 @@ class Fitq2LinearMethod(LinearMethodBase):
                 )
             )
 
+    def _load_grouped_wo_a_a8(
+        self,
+        layer: torch.nn.Module,
+        device: torch.device,
+        tp_rank: int,
+        tp_size: int,
+    ) -> None:
+        """Load SM80 grouped ``attn.wo_a`` as ``groups`` disjoint FITQ 2.0 ``a8`` slabs.
+
+        Because ``wo_a`` is ``[groups * o_lora_rank, K]`` per TP rank (e.g. ``4 x [1024, 4096]``)
+        and ``rot_out <= 128`` divides ``o_lora_rank = 1024``, each group is a completely
+        independent row slab of ``streams`` / ``s_row`` / ``out_signs`` sharing ``sign_in``.
+        Eliminates the ``1.25 GiB/GPU`` BF16 weight copy (saving ``+0.78 GiB/GPU`` at ``fq6``)
+        with zero lossy FP8 requantization.
+        """
+        groups = int(getattr(layer, "bmm_batch_size", 0) or 0)
+        if groups <= 0 and self.output_size_per_partition > 0 and (self.output_size_per_partition % 1024) == 0:
+            groups = self.output_size_per_partition // 1024
+        if groups <= 0 or (self.output_size_per_partition % groups) != 0:
+            logger.warning(
+                "FITQ 2.0 grouped wo_a %r: invalid groups=%d for N_loc=%d; falling back to BF16",
+                self.tensor_names,
+                groups,
+                self.output_size_per_partition,
+            )
+            self.linear_mode = "bf16"
+            self._is_grouped_wo_a = False
+            self._bind_bf16_weight(layer, self._load_bf16_weight(device, tp_rank, tp_size))
+            return
+
+        N_g = self.output_size_per_partition // groups
+        K_loc = self.input_size_per_partition
+
+        if self._is_dummy:
+            loader = _get_loader_mod()
+            spec = loader.fitq2_code_spec("plain8")
+            self.code_id = int(spec.code_id)
+            self.rot_in = 1
+            self.rot_out = 1
+            self.a8_block_size = 128
+            self.unit = 1.0
+            self.centre = 128.0
+            self._wo_a_groups = groups
+            self._wo_a_n_group = N_g
+            layer.register_buffer(
+                "fitq2_wo_a_sign_in",
+                torch.empty((0,), dtype=torch.int32, device=device),
+                persistent=False,
+            )
+            for g in range(groups):
+                layer.register_buffer(
+                    f"fitq2_wo_a_g{g}_streams",
+                    torch.full((N_g, K_loc), 128, dtype=torch.uint8, device=device),
+                    persistent=False,
+                )
+                layer.register_buffer(
+                    f"fitq2_wo_a_g{g}_srow",
+                    torch.ones((N_g,), dtype=torch.float32, device=device),
+                    persistent=False,
+                )
+                layer.register_buffer(
+                    f"fitq2_wo_a_g{g}_out_signs",
+                    torch.empty((0,), dtype=torch.int32, device=device),
+                    persistent=False,
+                )
+            layer.fitq2_wo_a_grouped = True
+            return
+
+        loader = _get_loader_mod()
+        ckpt = _get_checkpoint(self.model_dir)
+        lp = ckpt.load_linear(
+            self.tensor_names[0],
+            tp_rank=tp_rank,
+            tp_size=tp_size,
+            sharding=self.resolved_sharding,
+            tile_plain8=False,
+        )
+        if tuple(lp.shape_local) != (self.output_size_per_partition, K_loc):
+            raise ValueError(
+                f"FITQ 2.0 grouped wo_a {self.tensor_names[0]!r}: local shape {lp.shape_local} != "
+                f"expected ({self.output_size_per_partition}, {K_loc})"
+            )
+        align_out = max(16 if lp.kind == "packed" else 1, int(lp.rot_out))
+        can_slice = (
+            int(lp.rot_out) <= 128
+            and (N_g % align_out) == 0
+            and (int(lp.rot_out) <= 1 or (N_g % 32) == 0)
+        )
+        if not can_slice:
+            logger.warning(
+                "FITQ 2.0 grouped wo_a %r: N_g=%d incompatible with rot_out=%d; falling back to BF16",
+                self.tensor_names[0],
+                N_g,
+                int(lp.rot_out),
+            )
+            self.linear_mode = "bf16"
+            self._is_grouped_wo_a = False
+            w_f32 = loader.dequantize_linear_to_fp32(lp)
+            self._bind_bf16_weight(layer, torch.from_numpy(w_f32).to(torch.bfloat16).to(device))
+            return
+
+        self.code_id = int(lp.code_id)
+        self.rot_in = int(lp.rot_in)
+        self.rot_out = int(lp.rot_out)
+        self.a8_block_size = int(lp.a8_block_size)
+        self.unit = float(lp.unit)
+        self.centre = float(lp.centre)
+        self._wo_a_groups = groups
+        self._wo_a_n_group = N_g
+
+        layer.register_buffer(
+            "fitq2_wo_a_sign_in",
+            torch.from_numpy(np.ascontiguousarray(lp.sign_in_i32)).to(device),
+            persistent=False,
+        )
+        nt_g = N_g // 16
+        os_words_g = N_g // 32
+        for g in range(groups):
+            if lp.kind == "packed":
+                st_np = np.ascontiguousarray(lp.streams_i32[:, g * nt_g : (g + 1) * nt_g, :])
+            else:
+                assert lp.q_u8 is not None
+                st_np = np.ascontiguousarray(lp.q_u8[g * N_g : (g + 1) * N_g, :])
+            sr_np = np.ascontiguousarray(lp.s_row_f32[g * N_g : (g + 1) * N_g])
+            if int(lp.rot_out) > 1:
+                os_np = np.ascontiguousarray(
+                    lp.out_signs_i32[g * os_words_g : (g + 1) * os_words_g]
+                )
+            else:
+                os_np = np.empty((0,), dtype=np.int32)
+            layer.register_buffer(
+                f"fitq2_wo_a_g{g}_streams",
+                torch.from_numpy(st_np).to(device),
+                persistent=False,
+            )
+            layer.register_buffer(
+                f"fitq2_wo_a_g{g}_srow",
+                torch.from_numpy(sr_np).to(device),
+                persistent=False,
+            )
+            layer.register_buffer(
+                f"fitq2_wo_a_g{g}_out_signs",
+                torch.from_numpy(os_np).to(device),
+                persistent=False,
+            )
+        layer.fitq2_wo_a_grouped = True
+        logger.info_once(
+            "FITQ 2.0 SM80 grouped wo_a active (VLLM_FITQ2_WO_A_A8=1): %d groups x [%d, %d], "
+            "code_id=%d, rot=(%d,%d)",
+            groups,
+            N_g,
+            K_loc,
+            self.code_id,
+            self.rot_in,
+            self.rot_out,
+        )
+
     def _register_single_a8_buffers(self, layer: torch.nn.Module, loaded_t: dict[str, Any]) -> None:
         layer.register_buffer("fitq2_streams", loaded_t["streams"], persistent=False)
         layer.register_buffer("fitq2_srow", loaded_t["s_row"], persistent=False)
@@ -1407,6 +1595,191 @@ class Fitq2LinearMethod(LinearMethodBase):
         return out_2d.reshape(out_shape)
 
 
+def apply_fitq2_grouped_wo_a(
+    wo_a_layer: torch.nn.Module,
+    attn_out: torch.Tensor,
+    groups: int,
+    o_lora_rank: int,
+) -> torch.Tensor:
+    """CUDA-Graph-safe grouped ``wo_a`` projection using native FITQ 2.0 ``fitq2_linear_a8``.
+
+    Equivalent to ``torch.bmm(attn_out.view(M, G, K).transpose(0, 1), W_bf16.view(G, R, K).transpose(1, 2))``
+    transposed back to ``[M, G * R]``, without keeping any BF16 ``wo_a`` weight copy in VRAM.
+    """
+    num_tokens = int(attn_out.shape[0])
+    if num_tokens == 0:
+        return torch.empty(
+            (0, groups * o_lora_rank), dtype=torch.bfloat16, device=attn_out.device
+        )
+    qm = wo_a_layer.quant_method
+    fitq2_ops = _load_fitq2_ops()
+    x_bf = attn_out if attn_out.dtype == torch.bfloat16 else attn_out.to(torch.bfloat16)
+    x_grp = x_bf.view(num_tokens, groups, -1).transpose(0, 1).contiguous()
+    out_grp = torch.empty(
+        (groups, num_tokens, o_lora_rank), dtype=torch.bfloat16, device=x_bf.device
+    )
+    sign_in = wo_a_layer.fitq2_wo_a_sign_in
+    code_id = int(qm.code_id)
+    rot_in = int(qm.rot_in)
+    rot_out = int(qm.rot_out)
+    a8_bs = int(qm.a8_block_size)
+    unit = float(qm.unit)
+    centre = float(qm.centre)
+    for g in range(groups):
+        fitq2_ops.fitq2_linear_a8(
+            x_grp[g],
+            getattr(wo_a_layer, f"fitq2_wo_a_g{g}_streams"),
+            getattr(wo_a_layer, f"fitq2_wo_a_g{g}_srow"),
+            sign_in,
+            getattr(wo_a_layer, f"fitq2_wo_a_g{g}_out_signs"),
+            code_id,
+            rot_in,
+            rot_out,
+            a8_bs,
+            unit,
+            centre,
+            out_grp[g],
+        )
+    return out_grp.transpose(0, 1).reshape(num_tokens, groups * o_lora_rank)
+
+
+class Fitq2Int8EmbeddingMethod(_QuantizeMethodBaseCls):
+    """CUDA-Graph-safe FITQ 2.0 ``int8row`` embedding method for ``VocabParallelEmbedding``.
+
+    Keeps ``embed.weight`` in its native ``uint8`` + ``float16`` per-row scale format
+    on GPU (``0.31 GiB/GPU`` vs ``0.62 GiB/GPU`` BF16 at TP=2) and decodes gathered rows
+    on the fly via ``(u8.float() - 128.0) * scale.float()`` -> ``params_dtype``.
+    """
+
+    def __init__(self, model_dir: str | Path, tensor_name: str) -> None:
+        self.model_dir = Path(model_dir)
+        self.tensor_name = str(tensor_name)
+        vllm_cfg = get_current_vllm_config()
+        validate_fitq2_load_config(vllm_cfg)
+        self._is_dummy = vllm_cfg.load_config.load_format == "dummy"
+        self.input_size = 0
+        self.output_size = 0
+        self.input_size_per_partition = 0
+        self.output_size_per_partition = 0
+
+    def create_weights(
+        self,
+        layer: torch.nn.Module,
+        input_size_per_partition: int,
+        output_partition_sizes: list[int],
+        input_size: int,
+        output_size: int,
+        params_dtype: torch.dtype,
+        **extra_weight_attrs,
+    ) -> None:
+        self.input_size = int(input_size)
+        self.output_size = int(output_size)
+        self.input_size_per_partition = int(input_size_per_partition)
+        self.output_size_per_partition = sum(int(x) for x in output_partition_sizes)
+        layer.params_dtype = params_dtype
+        _register_pending_load_method(self.model_dir, self)
+
+    def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
+        try:
+            self._process_weights_after_loading_impl(layer)
+        finally:
+            _mark_load_method_done(self.model_dir, self)
+
+    def _process_weights_after_loading_impl(self, layer: torch.nn.Module) -> None:
+        _cuda = getattr(torch, "cuda", None)
+        _has_cuda = bool(getattr(_cuda, "is_available", lambda: True)()) if _cuda is not None else False
+        device = (
+            torch.device("cuda", _cuda.current_device())
+            if _has_cuda
+            else torch.device("cpu")
+        )
+        for p in layer.parameters(recurse=False):
+            device = p.device
+            break
+        n_loc = int(self.output_size_per_partition)
+        dim = int(self.input_size_per_partition)
+
+        if self._is_dummy:
+            layer.register_buffer(
+                "fitq2_embed_u8",
+                torch.full((n_loc, dim), 128, dtype=torch.uint8, device=device),
+                persistent=False,
+            )
+            layer.register_buffer(
+                "fitq2_embed_scale",
+                torch.zeros((n_loc,), dtype=torch.float16, device=device),
+                persistent=False,
+            )
+            return
+
+        ckpt = _get_checkpoint(self.model_dir)
+        si = getattr(layer, "shard_indices", None)
+        if si is not None:
+            r0 = int(si.org_vocab_start_index)
+            r1 = int(si.org_vocab_end_index)
+        else:
+            tp_rank = int(getattr(layer, "tp_rank", get_tensor_model_parallel_rank()))
+            r0 = tp_rank * n_loc
+            r1 = r0 + n_loc
+
+        with ckpt.open_table(self.tensor_name) as reader:
+            if reader.kind != "int8row":
+                raise ValueError(
+                    f"Fitq2Int8EmbeddingMethod requires kind='int8row' for {self.tensor_name!r}, "
+                    f"got {reader.kind!r}"
+                )
+            if int(reader.dim) != dim:
+                raise ValueError(
+                    f"FITQ 2.0 embedding {self.tensor_name!r}: dim={reader.dim} != expected {dim}"
+                )
+            r1_clamped = min(r1, int(reader.num_rows))
+            count = max(0, r1_clamped - r0)
+            u8_np = np.full((n_loc, dim), 128, dtype=np.uint8)
+            sc_np = np.zeros((n_loc,), dtype="<f2")
+            if count > 0:
+                row_ids = np.arange(r0, r1_clamped, dtype=np.int64)
+                raw_u8, raw_sc, _valid = reader.lookup_raw_rows(row_ids)
+                u8_np[:count] = raw_u8
+                sc_np[:count] = raw_sc
+
+        layer.register_buffer(
+            "fitq2_embed_u8",
+            torch.from_numpy(u8_np).to(device),
+            persistent=False,
+        )
+        layer.register_buffer(
+            "fitq2_embed_scale",
+            torch.from_numpy(sc_np.astype(np.float16, copy=False)).to(device),
+            persistent=False,
+        )
+        logger.info_once(
+            "FITQ 2.0 int8row embedding active (VLLM_FITQ2_EMBED_INT8=1): %s local=[%d, %d] "
+            "(%.2f MiB/GPU)",
+            self.tensor_name,
+            n_loc,
+            dim,
+            (n_loc * dim + n_loc * 2) / (1024.0 * 1024.0),
+        )
+
+    def embedding(self, layer: torch.nn.Module, input_: torch.Tensor) -> torch.Tensor:
+        orig_shape = input_.shape
+        flat = input_.reshape(-1)
+        u8 = torch.index_select(layer.fitq2_embed_u8, 0, flat)
+        sc = torch.index_select(layer.fitq2_embed_scale, 0, flat)
+        out = ((u8.to(torch.float32) - 128.0) * sc.to(torch.float32).unsqueeze(-1)).to(
+            layer.params_dtype
+        )
+        return out.view(*orig_shape, -1)
+
+    def apply(
+        self,
+        layer: torch.nn.Module,
+        x: torch.Tensor,
+        bias: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        raise NotImplementedError("Fitq2Int8EmbeddingMethod supports embedding() only")
+
+
 # ---------------------------------------------------------------------------
 # Auto-dispatch hooks for vLLM quant_config (coexists with dsv41_fitq_moe.py)
 # ---------------------------------------------------------------------------
@@ -1472,8 +1845,17 @@ def _resolve_linear_mode(
         raise ValueError(
             f"Invalid VLLM_FITQ2_LINEAR_MODE={mode!r}; expected one of auto, a8, bf16"
         )
-    # SM80 grouped wo_a reads layer.weight (BF16) directly rather than calling apply().
+    # SM80 grouped wo_a defaults to BF16 unless VLLM_FITQ2_WO_A_A8=1 enables native
+    # grouped a8 execution directly on FITQ 2.0 streams (saving +0.78 GiB/GPU at fq6).
     if _is_wo_a_layer(layer, prefix):
+        if (
+            os.environ.get("VLLM_FITQ2_WO_A_A8", "0").strip() == "1"
+            and len(names) == 1
+            and ckpt.tensors[names[0]].get("kind") in ("packed", "plain8")
+            and int(ckpt.tensors[names[0]].get("rot_out", 1)) <= 128
+            and (explicit_mode is None or explicit_mode == "a8")
+        ):
+            return "a8"
         return "bf16"
     # Mixed exact + quantized fused pairs decode cleanly to BF16.
     if any(ckpt.tensors[n].get("kind") == "exact" for n in names):
@@ -1517,11 +1899,96 @@ def maybe_fitq2_linear_method(
     if not any(k in ("packed", "plain8") for k in kinds):
         return None
     eff_mode = _resolve_linear_mode(prefix, layer, names, ckpt, explicit_mode=linear_mode)
+    is_wo_a_grouped = eff_mode == "a8" and _is_wo_a_layer(layer, prefix)
     return Fitq2LinearMethod(
         model_dir=model_dir,
         tensor_name=names if len(names) > 1 else names[0],
         sharding=sharding,
         linear_mode=eff_mode,
+        is_grouped_wo_a=is_wo_a_grouped,
+    )
+
+
+def maybe_fitq2_embedding_method(
+    prefix: str,
+    *,
+    layer: Any = None,
+    model_dir: str | Path | None = None,
+) -> Fitq2Int8EmbeddingMethod | None:
+    """Return ``Fitq2Int8EmbeddingMethod`` when ``VLLM_FITQ2_EMBED_INT8=1`` and ``embed.weight``
+    is stored as ``int8row`` in ``fitq_manifest.json``."""
+    if os.environ.get("VLLM_FITQ2_EMBED_INT8", "0").strip() != "1":
+        return None
+    vllm_cfg = get_current_vllm_config_or_none()
+    if model_dir is None:
+        if vllm_cfg is None:
+            return None
+        model_dir = Path(vllm_cfg.model_config.model)
+    else:
+        model_dir = Path(model_dir)
+    if not is_fitq2_model_dir(model_dir):
+        return None
+    validate_fitq2_load_config(vllm_cfg)
+    ckpt = _get_checkpoint(model_dir)
+    clean = prefix.strip(".")
+    embed_name = ckpt.names.get("embedding") or ckpt.names.get("embed") or "embed.weight"
+    if not (clean in ("embed_tokens", "model.embed_tokens") or clean.endswith(".embed_tokens")):
+        return None
+    rec = ckpt.tensors.get(embed_name)
+    if rec is None or rec.get("kind") != "int8row":
+        return None
+    return Fitq2Int8EmbeddingMethod(model_dir=model_dir, tensor_name=embed_name)
+
+
+def _checkpoint_has_exact_mxfp_mtp(ckpt: Any) -> bool:
+    """True when ``fitq_manifest.json`` stores DSpark/MTP weights as verbatim MXFP4/MXFP8."""
+    for name, rec in ckpt.tensors.items():
+        if not (rec.get("role") == "mtp" or name.startswith("mtp.")):
+            continue
+        if rec.get("kind") == "exact" and rec.get("dtype") in ("I8", "F8_E4M3", "F8_E8M0"):
+            return True
+    return False
+
+
+def _is_exact_mxfp_mtp_moe(
+    ckpt: Any,
+    prefix: str,
+    *,
+    num_hidden_layers: int | None = None,
+) -> bool:
+    m = _MOE_PREFIX_RE.search(prefix)
+    if m is None:
+        return False
+    layer_idx = int(m.group(1))
+    nhl = _get_num_hidden_layers(ckpt, num_hidden_layers)
+    if nhl <= 0 or layer_idx < nhl:
+        return False
+    stage = layer_idx - nhl
+    for cand in (
+        f"mtp.{stage}.ffn.experts.0.w1.weight",
+        f"mtp.{stage}.ffn.experts.0.w1",
+        f"mtp.layers.{stage}.ffn.experts.0.w1.weight",
+    ):
+        rec = ckpt.tensors.get(cand)
+        if rec is not None and rec.get("kind") == "exact" and rec.get("dtype") in ("I8", "U8", "F8_E4M3"):
+            return True
+    return False
+
+
+def _is_exact_mxfp_mtp_linear(
+    ckpt: Any,
+    prefix: str,
+    *,
+    num_hidden_layers: int | None = None,
+) -> bool:
+    names = resolve_manifest_tensor_names(ckpt, prefix, num_hidden_layers=num_hidden_layers)
+    if not names:
+        return False
+    if not all(n.startswith("mtp.") or ckpt.tensors[n].get("role") == "mtp" for n in names):
+        return False
+    return all(
+        ckpt.tensors[n].get("kind") == "exact" and ckpt.tensors[n].get("dtype") == "F8_E4M3"
+        for n in names
     )
 
 
@@ -1556,7 +2023,44 @@ class Fitq2Config(_QuantizationConfigBase):
         self.version = str(version)
         self.tile_order = str(tile_order)
         self.manifest = str(manifest)
+        self._mxfp_mtp_fallback: Any = None
+        self._has_exact_mxfp_mtp_cache: bool | None = None
         validate_fitq2_load_config()
+
+    def _active_checkpoint(self) -> Any | None:
+        vllm_cfg = get_current_vllm_config_or_none()
+        if vllm_cfg is None:
+            return None
+        model_dir = Path(vllm_cfg.model_config.model)
+        if not is_fitq2_model_dir(model_dir):
+            return None
+        return _get_checkpoint(model_dir)
+
+    @property
+    def weight_block_size(self) -> list[int] | None:
+        """Expose ``[32, 32]`` when exact MXFP4/MXFP8 DSpark MTP layers are bundled so
+        ``DSparkDeepseekV4ForCausalLM`` maps ``.scale`` -> ``.weight_scale`` cleanly."""
+        if self._has_exact_mxfp_mtp_cache is None:
+            ckpt = self._active_checkpoint()
+            if ckpt is None:
+                return None
+            self._has_exact_mxfp_mtp_cache = _checkpoint_has_exact_mxfp_mtp(ckpt)
+        return [32, 32] if self._has_exact_mxfp_mtp_cache else None
+
+    def _get_mxfp_mtp_fallback(self) -> Any:
+        if self._mxfp_mtp_fallback is None:
+            from ..quant_config import DeepseekV4FP8Config
+
+            self._mxfp_mtp_fallback = DeepseekV4FP8Config.from_config(
+                {
+                    "quant_method": "fp8",
+                    "activation_scheme": "dynamic",
+                    "fmt": "e4m3",
+                    "scale_fmt": "ue8m0",
+                    "weight_block_size": [32, 32],
+                }
+            )
+        return self._mxfp_mtp_fallback
 
     def __repr__(self) -> str:
         return (
@@ -1615,12 +2119,51 @@ class Fitq2Config(_QuantizationConfigBase):
             method = maybe_fitq2_moe_method(layer.moe_config, prefix)
             if method is not None:
                 return method
+            ckpt = self._active_checkpoint()
+            if ckpt is not None and _is_exact_mxfp_mtp_moe(ckpt, prefix):
+                logger.info_once(
+                    "FITQ 2.0: delegating exact MXFP4 MTP experts (%s) to DeepseekV4FP8Config",
+                    prefix,
+                )
+                return self._get_mxfp_mtp_fallback().get_quant_method(layer, prefix)
             assert _UnquantizedFusedMoEMethod is not None
             return _UnquantizedFusedMoEMethod(layer.moe_config)
+        if _ParallelLMHeadCls is not None and isinstance(layer, _ParallelLMHeadCls):
+            if os.environ.get("VLLM_FITQ2_LM_HEAD_A8", "0").strip() == "1":
+                ckpt = self._active_checkpoint()
+                head_name = ckpt.names.get("head", "") if ckpt is not None else ""
+                head_rec = ckpt.tensors.get(head_name) if (ckpt is not None and head_name) else None
+                num_emb_pad = int(getattr(layer, "num_embeddings_padded", 0) or 0)
+                n_loc = int(getattr(layer, "num_embeddings_per_partition", 0) or 0)
+                if (
+                    head_rec is not None
+                    and head_rec.get("kind") in ("packed", "plain8")
+                    and int(head_rec["shape"][0]) == num_emb_pad
+                    and (n_loc % 16) == 0
+                ):
+                    method = maybe_fitq2_linear_method(
+                        prefix, layer=layer, sharding="col", linear_mode="a8"
+                    )
+                    if method is not None:
+                        logger.info_once(
+                            "FITQ 2.0: quantized lm_head active (VLLM_FITQ2_LM_HEAD_A8=1, %s)",
+                            head_rec.get("code") or head_rec.get("kind"),
+                        )
+                        return method
+            return None
+        if _VocabParallelEmbeddingCls is not None and isinstance(layer, _VocabParallelEmbeddingCls):
+            return maybe_fitq2_embedding_method(prefix, layer=layer)
         if _LinearBaseCls is not None and isinstance(layer, _LinearBaseCls):
             method = maybe_fitq2_linear_method(prefix, layer=layer)
             if method is not None:
                 return method
+            ckpt = self._active_checkpoint()
+            if ckpt is not None and _is_exact_mxfp_mtp_linear(ckpt, prefix):
+                logger.info_once(
+                    "FITQ 2.0: delegating exact MXFP8 MTP linear (%s) to DeepseekV4FP8Config",
+                    prefix,
+                )
+                return self._get_mxfp_mtp_fallback().get_quant_method(layer, prefix)
             assert _UnquantizedLinearMethod is not None
             return _UnquantizedLinearMethod()
         return None
@@ -1651,6 +2194,7 @@ def _st_torch_dtypes() -> dict[str, Any]:
             "F64": getattr(torch, "float64", None),
             "F8_E4M3": getattr(torch, "float8_e4m3fn", None),
             "F8_E5M2": getattr(torch, "float8_e5m2", None),
+            "F8_E8M0": getattr(torch, "float8_e8m0fnu", getattr(torch, "uint8", None)),
         }
         _FITQ2_ST_TORCH_DTYPES.update({k: v for k, v in m.items() if v is not None})
     return _FITQ2_ST_TORCH_DTYPES
@@ -1761,7 +2305,7 @@ def _dequantize_linear_to_bf16_tensor(
     # decodes plain8/packed tensors (e.g. lm_head, kv_b_proj, engram_layer) in milliseconds
     # instead of multi-minute CPU FP64 FWHT loops.
     if (
-        torch.cuda.is_available()
+        getattr(getattr(torch, "cuda", None), "is_available", lambda: False)()
         and r0 == 0
         and r1 == num_rows
         and not return_full_with_slice
@@ -1886,13 +2430,41 @@ def _is_unquantized_mtp_head_tensor(logical_name: str, rec: dict[str, Any]) -> b
     )
 
 
+_UNQUANTIZED_VLLM_LINEAR_SUFFIXES: tuple[str, ...] = (
+    ".attn.indexer.wk",
+    ".attn.indexer.wk.weight",
+    ".attn.indexer.weights_proj",
+    ".attn.indexer.weights_proj.weight",
+    ".attn.compressor.wkv",
+    ".attn.compressor.wkv.weight",
+    ".attn.compressor.wgate",
+    ".attn.compressor.wgate.weight",
+)
+
+
+def _is_unquantized_vllm_linear_tensor(logical_name: str, rec: dict[str, Any]) -> bool:
+    """Return True for FITQ 2.0 quantized weights whose vLLM module hardcodes ``quant_config=None``.
+
+    In vLLM's ``deepseek_v41`` model, ``DeepseekV4Indexer.wk``,
+    ``DeepseekV4Indexer.weights_proj``, and ``DeepseekCompressor.fused_wkv_wgate``
+    instantiate with ``quant_config=None`` so ``Fitq2Config.get_quant_method`` is
+    never called for them. When FITQ 2.0 stores any of those tensors as ``packed``
+    or ``plain8`` (e.g. ``layers.{2,8,14}.attn.indexer.wk.weight`` in ``fq4``),
+    they must be dequantized to BF16 during shard iteration rather than skipped.
+    """
+    if _is_unquantized_mtp_head_tensor(logical_name, rec):
+        return True
+    return logical_name.endswith(_UNQUANTIZED_VLLM_LINEAR_SUFFIXES)
+
+
 def iter_fitq2_safetensors_shard(
     path: str | Path,
     *,
     should_skip: Any = None,
     disk_engram_offload: bool = False,
-    dequant_head: bool = True,
+    dequant_head: bool | None = None,
     dequant_vision: bool = True,
+    dequant_embedding: bool | None = None,
     should_dequant: Any = None,
 ) -> Generator[tuple[str, torch.Tensor], None, None]:
     """Zero-mmap iterator over a FITQ 2.0 safetensors shard for vLLM's weight loader.
@@ -1914,9 +2486,12 @@ def iter_fitq2_safetensors_shard(
       with near-zero host RAM.
     """
     loader = _get_loader_mod()
-    st_path = Path(path).resolve()
+    raw_path = Path(path)
+    folder = raw_path.parent
+    st_path = raw_path.resolve()
     hdr, data_base = _read_st_header_no_mmap(st_path)
-    folder = st_path.parent
+    if not is_fitq2_model_dir(folder):
+        folder = st_path.parent
     ckpt = _get_checkpoint(folder) if is_fitq2_model_dir(folder) else None
 
     # Map safetensors part key -> (logical_name, record, part_name)
@@ -1933,6 +2508,16 @@ def iter_fitq2_safetensors_shard(
                     if comp is not None:
                         companion_scale_skip.add(comp)
 
+    eff_dequant_head = (
+        (os.environ.get("VLLM_FITQ2_LM_HEAD_A8", "0").strip() != "1")
+        if dequant_head is None
+        else bool(dequant_head)
+    )
+    eff_dequant_embedding = (
+        (os.environ.get("VLLM_FITQ2_EMBED_INT8", "0").strip() != "1")
+        if dequant_embedding is None
+        else bool(dequant_embedding)
+    )
     dtypes = _st_torch_dtypes()
     emitted_engram: set[str] = set()
     emitted_decoded: set[str] = set()
@@ -1954,7 +2539,7 @@ def iter_fitq2_safetensors_shard(
                 if kind == "signs":
                     continue
                 if kind in ("packed", "plain8"):
-                    if dequant_head and role == "head":
+                    if eff_dequant_head and role == "head":
                         if logical_name in emitted_decoded:
                             continue
                         emitted_decoded.add(logical_name)
@@ -1964,7 +2549,7 @@ def iter_fitq2_safetensors_shard(
                         yield logical_name, _dequantize_head_to_bf16_tensor(ckpt, logical_name)
                     elif (
                         (dequant_vision and role == "vision")
-                        or _is_unquantized_mtp_head_tensor(logical_name, rec)
+                        or _is_unquantized_vllm_linear_tensor(logical_name, rec)
                         or (should_dequant is not None and should_dequant(logical_name))
                     ):
                         if logical_name in emitted_decoded:
@@ -2006,7 +2591,7 @@ def iter_fitq2_safetensors_shard(
                             s_sent._fitq2_engram_table_spec = spec  # type: ignore[attr-defined]
                             yield scale_name, s_sent
                     elif (
-                        role == "embedding"
+                        (eff_dequant_embedding and role == "embedding")
                         or (dequant_vision and role == "vision")
                         or _is_unquantized_mtp_head_tensor(logical_name, rec)
                     ):
