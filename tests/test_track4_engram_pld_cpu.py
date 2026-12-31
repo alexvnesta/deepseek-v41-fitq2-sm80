@@ -958,13 +958,22 @@ def test_early_gather_schedule_unpooled_stream_and_3way_composition(monkeypatch)
     assert model._track4_engram_stats.early_hits == 2
     assert model._track4_engram_stats.compact_calls == 2
 
-    # Piecewise CUDA graph mode MUST be refused at adoption.
+    # Piecewise CUDA graph mode MUST be refused at adoption when capture is enabled (default).
     bad_cg = types.SimpleNamespace(has_piecewise_cudagraphs=lambda: True)
     model.vllm_config.compilation_config.cudagraph_mode = bad_cg
     with pytest.raises(ValueError, match="piecewise"):
         opt.adopt_engram_wkv_optimizations(
             model, enable_compact=False, enable_replicated=False, enable_early_gather=True
         )
+
+    # With VLLM_DSV41_ENGRAM_EARLY_GATHER_CAPTURE=0 (eager-prefill-only overlap), adoption
+    # succeeds under piecewise CUDA graphs and disables side-stream launch during capture.
+    monkeypatch.setenv("VLLM_DSV41_ENGRAM_EARLY_GATHER_CAPTURE", "0")
+    pf_eager = opt.adopt_engram_wkv_optimizations(
+        model, enable_compact=False, enable_replicated=False, enable_early_gather=True
+    )
+    assert pf_eager is not None
+    assert pf_eager.allow_capture is False
 
 
 def test_early_gather_nccl_deadlock_guard(monkeypatch):

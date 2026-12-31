@@ -1182,14 +1182,20 @@ def adopt_engram_wkv_optimizations(
 
     prefetcher: EarlyEngramPrefetcher | None = None
     if use_early:
+        allow_capture = _env_flag(ENV_EARLY_GATHER_CAPTURE, True)
         if vllm_config is not None:
             if getattr(vllm_config.parallel_config, "use_ubatching", False):
                 raise ValueError("VLLM_DSV41_ENGRAM_EARLY_GATHER does not support microbatching")
             cg_mode = getattr(vllm_config.compilation_config, "cudagraph_mode", None)
-            if cg_mode is not None and getattr(cg_mode, "has_piecewise_cudagraphs", lambda: False)():
+            if (
+                allow_capture
+                and cg_mode is not None
+                and getattr(cg_mode, "has_piecewise_cudagraphs", lambda: False)()
+            ):
                 raise ValueError(
                     "VLLM_DSV41_ENGRAM_EARLY_GATHER requires eager or FULL CUDA graphs "
-                    "(piecewise capture cannot keep a side-stream fork across breaks)"
+                    "(piecewise capture cannot keep a side-stream fork across breaks; "
+                    "set VLLM_DSV41_ENGRAM_EARLY_GATHER_CAPTURE=0 for eager-prefill-only overlap)"
                 )
         for engram in engrams_by_layer.values():
             if getattr(engram, "use_sequence_parallel", False) or getattr(engram, "_batch", None) is not None:
@@ -1211,7 +1217,7 @@ def adopt_engram_wkv_optimizations(
                 side_stream=side_stream,
                 lead_layers=_env_int(ENV_EARLY_GATHER_LEAD_LAYERS, 2),
                 allow_nccl_side=_env_flag(ENV_EARLY_GATHER_ALLOW_NCCL_SIDE, False),
-                allow_capture=_env_flag(ENV_EARLY_GATHER_CAPTURE, True),
+                allow_capture=allow_capture,
                 stats=stats,
             )
 
