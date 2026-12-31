@@ -15,11 +15,12 @@ MODEL_DIR="$(readlink -f "$MODEL_DIR")"
 MODEL_NAME_DIR="$(basename "$MODEL_DIR")"
 
 IMAGE="${IMAGE:-vllm-dsv41-fitq2:0.35.0-sm80-dev}"
-FITQ2_SO="${FITQ2_SO:-/home/alex/work/fitq2-overlay-build/_fitq2_C.so}"
-QUAL_ROOT="${QUAL_ROOT:-/home/alex/dsv41-a100-qual-20261125}"
-CACHE_DIR="${CACHE_DIR:-$QUAL_ROOT/cache-fitq2}"
-KV_L3_DIR="${KV_L3_DIR:-$QUAL_ROOT/kv-l3-prod}"
-KV_L3_MIN_FREE_GIB="${KV_L3_MIN_FREE_GIB:-120}"
+FITQ2_SO="${FITQ2_SO:-}"
+CACHE_DIR="${CACHE_DIR:-${QUAL_ROOT:+${QUAL_ROOT}/cache-fitq2}}"
+CACHE_DIR="${CACHE_DIR:-$HOME/.cache/dsv41-fitq2}"
+KV_L3_DIR="${KV_L3_DIR:-${QUAL_ROOT:+${QUAL_ROOT}/kv-l3-prod}}"
+KV_L3_DIR="${KV_L3_DIR:-$CACHE_DIR/kv-l3}"
+KV_L3_MIN_FREE_GIB="${KV_L3_MIN_FREE_GIB:-40}"
 NAME="${NAME:-deepseek-fitq2-serve}"
 PORT="${PORT:-18141}"
 SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-deepseek-v4.1-flash}"
@@ -64,7 +65,15 @@ VLLM_DSV41_ENGRAM_FASTIO_THREADS="${VLLM_DSV41_ENGRAM_FASTIO_THREADS:-32}"
 VLLM_DSV41_ENGRAM_FASTIO_SCALE_RAM="${VLLM_DSV41_ENGRAM_FASTIO_SCALE_RAM:-1}"
 VLLM_DSV41_ENGRAM_FASTIO_READAHEAD="${VLLM_DSV41_ENGRAM_FASTIO_READAHEAD:-1}"
 VLLM_DSV41_ENGRAM_FASTIO_DECODE="${VLLM_DSV41_ENGRAM_FASTIO_DECODE:-1}"
-VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB="${VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB:-18,74}"
+# Engram RAM cache budget in GiB:
+#   - "auto" (default): safely auto-sizes asymmetric "TP0,TP1" to host RAM from /proc/meminfo
+#     (reserving HOST_RAM_RESERVE_GIB + CPU_KV_BYTES for OS, vLLM, and optional host workloads;
+#      e.g. 64GB -> 5,23 | 96GB -> 12,48 | 128GB -> 18,73 | 256GB+ -> 93,93).
+#   - Explicit symmetric integer (e.g. "32" = 32 GiB/rank = 64 GiB total)
+#   - Explicit asymmetric "TP0,TP1" (e.g. "18,74" = 18 GiB bigrams + 74 GiB trigrams)
+#   - "0" for pure O_DIRECT NVMe mode (minimal RAM hosts)
+VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB="${VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB:-auto}"
+HOST_RAM_RESERVE_GIB="${HOST_RAM_RESERVE_GIB:-}"
 VLLM_DSV41_ENGRAM_FASTIO_WARM_DIR="${VLLM_DSV41_ENGRAM_FASTIO_WARM_DIR:-/root/.cache/engram-warm}"
 VLLM_DSV41_ENGRAM_FASTIO_VERIFY="${VLLM_DSV41_ENGRAM_FASTIO_VERIFY:-0}"
 VLLM_DSV41_ENGRAM_FASTIO_LOG_EVERY="${VLLM_DSV41_ENGRAM_FASTIO_LOG_EVERY:-20000}"
@@ -86,24 +95,82 @@ VLLM_DSV41_ENGRAM_EARLY_GATHER_CAPTURE="${VLLM_DSV41_ENGRAM_EARLY_GATHER_CAPTURE
 VLLM_DSV41_PLD_ENABLED="${VLLM_DSV41_PLD_ENABLED:-0}"
 EXTRA_ENV="${EXTRA_ENV:-}"
 
-GPU0="GPU-1f51f7f3-263d-d8b8-a015-5a5bfa7c6bd0"   # 0000:01:00.0, 128 SMs
-GPU1="GPU-f4dcf365-3914-4c24-2550-22d0a737d102"   # 0000:49:00.0, 124 SMs
+# GPU selection: default GPU_DEVICES="0,1" (portable on any dual-80GB SM80 host).
+# Optionally set GPU0/GPU1 (UUIDs) + GPU0_PCI/GPU1_PCI to pin exact PCI devices.
+GPU_DEVICES="${GPU_DEVICES:-0,1}"
+GPU0="${GPU0:-}"
+GPU1="${GPU1:-}"
+GPU0_PCI="${GPU0_PCI:-}"
+GPU1_PCI="${GPU1_PCI:-}"
 
-[ -f "$FITQ2_SO" ] || { echo "REFUSED: missing $FITQ2_SO" >&2; exit 2; }
-EXISTING=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader,nounits | tr -d '[:space:]')
-if [ -n "$EXISTING" ]; then
-  echo "REFUSED: GPU compute apps already active: $EXISTING" >&2
-  exit 2
+FITQ2_EXT_ARGS=()
+if [ -n "$FITQ2_SO" ]; then
+  [ -f "$FITQ2_SO" ] || { echo "REFUSED: missing FITQ2_SO=$FITQ2_SO" >&2; exit 2; }
+  FITQ2_EXT_ARGS=(-v "$FITQ2_SO:/fitq/_fitq2_C.so:ro" -e VLLM_FITQ2_EXT=/fitq/_fitq2_C.so)
+else
+  FITQ2_EXT_ARGS=(-e VLLM_FITQ2_EXT=/opt/fitq2/_fitq2_C.so)
 fi
 
-minor_for() { awk '/Device Minor/ {print $3}' "/proc/driver/nvidia/gpus/$1/information" 2>/dev/null; }
-M0=$(minor_for 0000:01:00.0); M1=$(minor_for 0000:49:00.0)
-[ -n "$M0" ] && [ -n "$M1" ] || { echo "REFUSED: could not resolve GPU device minors" >&2; exit 2; }
+if [ "${ALLOW_EXISTING_GPU_APPS:-0}" != "1" ]; then
+  EXISTING=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader,nounits | tr -d '[:space:]')
+  if [ -n "$EXISTING" ]; then
+    echo "REFUSED: GPU compute apps already active: $EXISTING (set ALLOW_EXISTING_GPU_APPS=1 to override)" >&2
+    exit 2
+  fi
+fi
+
+GPU_DOCKER_ARGS=()
+if [ -n "$GPU0" ] && [ -n "$GPU1" ]; then
+  GPU_DOCKER_ARGS=(--gpus "\"device=$GPU0,$GPU1\"")
+  if [ -n "$GPU0_PCI" ] && [ -n "$GPU1_PCI" ]; then
+    minor_for() { awk '/Device Minor/ {print $3}' "/proc/driver/nvidia/gpus/$1/information" 2>/dev/null; }
+    M0=$(minor_for "$GPU0_PCI"); M1=$(minor_for "$GPU1_PCI")
+    [ -n "$M0" ] && [ -n "$M1" ] || { echo "REFUSED: could not resolve GPU device minors for $GPU0_PCI/$GPU1_PCI" >&2; exit 2; }
+    GPU_DOCKER_ARGS+=(--device "/dev/nvidia$M0" --device "/dev/nvidia$M1" --device /dev/nvidiactl --device /dev/nvidia-uvm --device /dev/nvidia-uvm-tools)
+  fi
+else
+  GPU_DOCKER_ARGS=(--gpus "\"device=$GPU_DEVICES\"")
+fi
+
+CPU_KV_BYTES="${CPU_KV_BYTES:-2147483648}"
+
+# Resolve VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB=auto safely from host /proc/meminfo
+if [ "$VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB" = "auto" ]; then
+  MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)
+  TOTAL_GIB=$(( MEM_KB / 1048576 ))
+  CPU_KV_GIB=$(( (CPU_KV_BYTES + 1073741823) / 1073741824 ))
+  if [ -n "$HOST_RAM_RESERVE_GIB" ]; then
+    RESERVE_GIB=$(( HOST_RAM_RESERVE_GIB + CPU_KV_GIB ))
+  else
+    PCT_RES=$(( TOTAL_GIB * 22 / 100 ))
+    BASE_RES=$(( PCT_RES > 32 ? PCT_RES : 32 ))
+    RESERVE_GIB=$(( BASE_RES + CPU_KV_GIB ))
+  fi
+  BUDGET_GIB=$(( TOTAL_GIB - RESERVE_GIB ))
+  if [ "$BUDGET_GIB" -ge 186 ]; then
+    VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB="93,93"
+  elif [ "$BUDGET_GIB" -ge 24 ]; then
+    TP0_GIB=$(( BUDGET_GIB * 20 / 100 ))
+    [ "$TP0_GIB" -lt 4 ] && TP0_GIB=4
+    [ "$TP0_GIB" -gt 18 ] && TP0_GIB=18
+    TP1_GIB=$(( BUDGET_GIB - TP0_GIB ))
+    [ "$TP1_GIB" -gt 93 ] && TP1_GIB=93
+    VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB="${TP0_GIB},${TP1_GIB}"
+  elif [ "$BUDGET_GIB" -ge 4 ]; then
+    TP0_GIB=$(( BUDGET_GIB / 4 ))
+    [ "$TP0_GIB" -lt 1 ] && TP0_GIB=1
+    TP1_GIB=$(( BUDGET_GIB - TP0_GIB ))
+    VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB="${TP0_GIB},${TP1_GIB}"
+  else
+    VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB="0"
+  fi
+  echo "dsv41-fitq2-serve: auto-sized Engram RAM cache=${VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB} GiB (host=${TOTAL_GIB} GiB, reserve=${RESERVE_GIB} GiB incl. cpu_kv=${CPU_KV_GIB} GiB)" >&2
+fi
 
 mkdir -p "$CACHE_DIR" "$KV_L3_DIR"
 AVAIL=$(df -BG --output=avail "$KV_L3_DIR" | tail -1 | tr -dc '0-9')
 if [ "$AVAIL" -lt "$KV_L3_MIN_FREE_GIB" ]; then
-  echo "REFUSED: only ${AVAIL} GiB free for L3 KV ($KV_L3_DIR)" >&2
+  echo "REFUSED: only ${AVAIL} GiB free for L3 KV ($KV_L3_DIR; need ${KV_L3_MIN_FREE_GIB} GiB or set KV_L3_MIN_FREE_GIB)" >&2
   exit 2
 fi
 docker rm -f "$NAME" >/dev/null 2>&1 || true
@@ -116,15 +183,16 @@ if [ "$JIT_CACHE" = "1" ]; then
             -e TRITON_CACHE_DIR=/jit-cache/triton -e TILELANG_CACHE_DIR=/jit-cache/tilelang)
 fi
 
-# Mount any extra parent roots needed when MODEL_DIR contains symlinks (e.g. Track B overlay -> Track A)
-EXTRA_MOUNTS=()
-for root in /data /data2 /home/alex/work/models /mnt/ple/dsv41-engram; do
-  if [ -d "$root" ]; then
-    EXTRA_MOUNTS+=(-v "$root:$root:ro")
-  fi
-done
-
-CPU_KV_BYTES="${CPU_KV_BYTES:-2147483648}"
+# Mount MODEL_DIR plus any unique real directories referenced by symlinks inside MODEL_DIR
+EXTRA_MOUNTS=(-v "$MODEL_DIR:$MODEL_DIR:ro")
+while IFS= read -r target_dir; do
+  [ -z "$target_dir" ] && continue
+  [ "$target_dir" = "$MODEL_DIR" ] && continue
+  case " ${EXTRA_MOUNTS[*]} " in
+    *" -v $target_dir:$target_dir:ro "*) ;;
+    *) EXTRA_MOUNTS+=(-v "$target_dir:$target_dir:ro") ;;
+  esac
+done < <(find "$MODEL_DIR" -maxdepth 1 -type l -exec readlink -f {} \; 2>/dev/null | xargs -r -n1 dirname | sort -u)
 DEFAULT_GEN_CONFIG='{"temperature":1.0,"top_p":1.0}'
 GEN_CONFIG="${GEN_CONFIG:-$DEFAULT_GEN_CONFIG}"
 EXTRA_VLLM_ARGS="${EXTRA_VLLM_ARGS:-}"
@@ -170,11 +238,9 @@ exec docker run ${RUN_MODE[@]+"${RUN_MODE[@]}"} --rm --pull=never --name "$NAME"
   --ipc private --shm-size=32g \
   --ulimit memlock=-1:-1 --ulimit nofile=1048576:1048576 \
   --log-driver json-file --log-opt max-size=100m --log-opt max-file=3 \
-  --gpus "\"device=$GPU0,$GPU1\"" \
-  --device "/dev/nvidia$M0" --device "/dev/nvidia$M1" \
-  --device /dev/nvidiactl --device /dev/nvidia-uvm --device /dev/nvidia-uvm-tools \
+  "${GPU_DOCKER_ARGS[@]}" \
   -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
-  -e VLLM_FITQ2_EXT=/fitq/_fitq2_C.so \
+  "${FITQ2_EXT_ARGS[@]}" \
   -e VLLM_FITQ2_LINEAR_MODE="$VLLM_FITQ2_LINEAR_MODE" \
   -e VLLM_FITQ2_WO_A_A8="$VLLM_FITQ2_WO_A_A8" \
   -e VLLM_FITQ2_LM_HEAD_A8="$VLLM_FITQ2_LM_HEAD_A8" \
@@ -228,7 +294,6 @@ exec docker run ${RUN_MODE[@]+"${RUN_MODE[@]}"} --rm --pull=never --name "$NAME"
   ${EXTRA_ENV_ARGS[@]+"${EXTRA_ENV_ARGS[@]}"} \
   ${JIT_ARGS[@]+"${JIT_ARGS[@]}"} \
   ${EXTRA_MOUNTS[@]+"${EXTRA_MOUNTS[@]}"} \
-  -v "$FITQ2_SO:/fitq/_fitq2_C.so:ro" \
   -v "$CACHE_DIR:/root/.cache" \
   -v "$KV_L3_DIR:/kv-l3" \
   --entrypoint vllm "$IMAGE" \

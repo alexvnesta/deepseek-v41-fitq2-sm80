@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Orchestrated Biosciences
+#
+# Single-command standalone Dockerfile for serving DeepSeek-V4.1-Flash-1214 FITQ 2.0
+# on 2x 80 GB NVIDIA Ampere (sm_80: A100 80 GB / unlocked CMP 170HX 80 GB) with vLLM 0.35.0.
+#
+# Base image: `vllm-dsv41-fitq:0.35.0-sm80`, built from `vllm/vllm-openai:v0.35.0` +
+# `ToyBox456/vllm-dsv41-fitq` (see `serve/build_dsv41_fitq2_image.sh` for the 1-command build).
+#
+# Build from the repository root (CPU-only; compiles SM80 CUDA kernels via nvcc):
+#   docker build -f serve/Dockerfile.dsv41-fitq2-standalone \
+#     --build-arg BASE_IMAGE=vllm-dsv41-fitq:0.35.0-sm80 \
+#     --build-arg TORCH_CUDA_ARCH_LIST=8.0 \
+#     --build-arg MAX_JOBS=8 \
+#     -t vllm-dsv41-fitq2:0.35.0-sm80-dev .
+ARG BASE_IMAGE=vllm-dsv41-fitq:0.35.0-sm80
+FROM ${BASE_IMAGE}
+
+ARG TORCH_CUDA_ARCH_LIST=8.0
+ARG MAX_JOBS=8
+
+USER root
+WORKDIR /opt/fitq2-build
+
+# Copy full SM80 CUDA sources, build tool, and serve overlays
+COPY csrc_v2 /opt/fitq2-build/csrc_v2
+COPY tools/build_v2.py /opt/fitq2-build/tools/build_v2.py
+COPY serve /opt/fitq2-build/serve
+
+# 1. Apply the base SM80 serving patches in exact anchored order
+#    (vision offload -> sweep -> sw3 -> sw4 -> ABI 3 Engram FastIO + FITQ 2.0 + Track 2/3/4)
+RUN set -eux; \
+    mkdir -p /opt/fitq-serve /opt/fitq2; \
+    cp /opt/fitq2-build/serve/dsv41_vision_offload.py \
+       /opt/fitq2-build/serve/patch_vision_offload.py \
+       /opt/fitq2-build/serve/fitq_fastpack.py \
+       /opt/fitq2-build/serve/patch_fitq_fastpack.py \
+       /opt/fitq2-build/serve/patch_kv_reserve_scale.py \
+       /opt/fitq2-build/serve/patch_dspark_causal_prefix.py \
+       /opt/fitq2-build/serve/patch_jit_warmup.py \
+       /opt/fitq2-build/serve/overlay_patch.py \
+       /opt/fitq2-build/serve/patch_engram_fastio.py \
+       /opt/fitq2-build/serve/dsv41_engram_fastio.py \
+       /opt/fitq2-build/serve/engram_fastio.c \
+       /opt/fitq2-build/serve/patch_indexer_workspace.py \
+       /opt/fitq2-build/serve/patch_dsv41_toolcalls.py \
+       /opt/fitq2-build/serve/patch_shared_topk.py \
+       /opt/fitq2-build/serve/dsv41_shared_topk.py \
+       /opt/fitq2-build/serve/patch_wo_a_fp8.py \
+       /opt/fitq2-build/serve/dsv41_wo_a_fp8.py \
+       /opt/fitq2-build/serve/patch_sm80_gemv_hybrid.py \
+       /opt/fitq2-build/serve/dsv41_gemv_hybrid.py \
+       /opt/fitq2-build/serve/patch_ampere_one_shot_tp2.py \
+       /opt/fitq2-build/serve/patch_mm_preprocess_pool.py \
+       /opt/fitq-serve/; \
+    cd /opt/fitq-serve; \
+    for p in \
+        vision_offload \
+        fitq_fastpack kv_reserve_scale dspark_causal_prefix jit_warmup \
+        engram_fastio indexer_workspace dsv41_toolcalls \
+        shared_topk wo_a_fp8 sm80_gemv_hybrid ampere_one_shot_tp2 mm_preprocess_pool; do \
+        python3 "patch_${p}.py" --apply; \
+        python3 "patch_${p}.py" --check; \
+    done
+
+# 2. Compile SM80 FITQ 2.0 native CUDA extension (_fitq2_C.so, strict IEEE RNE, zero --use_fast_math)
+#    and optional keyed INT8 DSpark shortlist extension (_dspark_shortlist_C.so)
+RUN set -eux; \
+    python3 /opt/fitq2-build/tools/build_v2.py \
+        --arch "${TORCH_CUDA_ARCH_LIST}" \
+        --jobs "${MAX_JOBS}" \
+        --out /opt/fitq2/_fitq2_C.so; \
+    python3 - <<'PY'
+import os, shutil, subprocess, sys, tempfile
+from pathlib import Path
+src = Path("/opt/fitq2-build/csrc_v2/dsv41_dspark_shortlist_tp2.cu")
+if src.is_file():
+    with tempfile.TemporaryDirectory(prefix="dspark_sl_") as tmp:
+        w = Path(tmp)
+        shutil.copy2(src, w / src.name)
+        (w / "setup.py").write_text(
+            "from setuptools import setup\n"
+            "from torch.utils.cpp_extension import BuildExtension, CUDAExtension\n"
+            "setup(name='_dspark_shortlist_C', ext_modules=[CUDAExtension("
+            "'_dspark_shortlist_C', ['dsv41_dspark_shortlist_tp2.cu'], "
+            "extra_compile_args={'cxx': ['-O3', '-std=c++20'], 'nvcc': ['-O3', '-std=c++20']})], "
+            "cmdclass={'build_ext': BuildExtension})\n",
+            encoding="utf-8",
+        )
+        env = dict(os.environ, CUDA_VISIBLE_DEVICES="")
+        subprocess.run([sys.executable, "setup.py", "build_ext", "--inplace"], cwd=w, env=env, check=True)
+        built = sorted(w.glob("_dspark_shortlist_C*.so"))
+        assert built, "no _dspark_shortlist_C*.so produced"
+        shutil.copy2(built[0], "/opt/fitq2/_dspark_shortlist_C.so")
+PY
+
+# 3. Install FITQ 2.0 + Round 2 Engram FastIO + Track 2/3/4 runtime modules and patch vLLM
+RUN set -eux; \
+    cp /opt/fitq2-build/serve/fitq2_loader.py \
+       /opt/fitq2-build/serve/dsv41_fitq2_moe.py \
+       /opt/fitq2-build/serve/patch_fitq2_vllm.py \
+       /opt/fitq2-build/serve/patch_vllm_sm80_fixes.py \
+       /opt/fitq2-build/serve/engram_fastio.c \
+       /opt/fitq2-build/serve/dsv41_engram_fastio.py \
+       /opt/fitq2-build/serve/patch_engram_fastio.py \
+       /opt/fitq2-build/serve/overlay_patch.py \
+       /opt/fitq2-build/serve/dsv41_dspark_opt.py \
+       /opt/fitq2-build/serve/patch_dspark_opt.py \
+       /opt/fitq2-build/serve/dsv41_engram_wkv_opt.py \
+       /opt/fitq2-build/serve/dsv41_pld_drafter.py \
+       /opt/fitq2-build/serve/patch_track4_engram_pld.py \
+       /opt/fitq2/; \
+    cd /opt/fitq2; \
+    python3 /opt/fitq2/patch_engram_fastio.py --apply; \
+    python3 /opt/fitq2/patch_engram_fastio.py --check; \
+    python3 /opt/fitq2/patch_fitq2_vllm.py --apply; \
+    python3 /opt/fitq2/patch_fitq2_vllm.py --check; \
+    python3 /opt/fitq2/patch_vllm_sm80_fixes.py --apply; \
+    python3 /opt/fitq2/patch_vllm_sm80_fixes.py --check; \
+    python3 /opt/fitq2/patch_dspark_opt.py --apply; \
+    python3 /opt/fitq2/patch_dspark_opt.py --check; \
+    python3 /opt/fitq2/patch_track4_engram_pld.py --apply; \
+    python3 /opt/fitq2/patch_track4_engram_pld.py --check; \
+    python3 -m compileall -q \
+        /opt/fitq2 \
+        "$(python3 -c 'import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec("vllm").origin).parent)')"; \
+    rm -rf /opt/fitq2-build
+
+WORKDIR /opt/fitq2
+ENV VLLM_DSV41_FITQ2_EXT=/opt/fitq2/_fitq2_C.so \
+    VLLM_DSV41_DSPARK_SHORTLIST_EXT=/opt/fitq2/_dspark_shortlist_C.so
+
+LABEL org.opencontainers.image.title="vllm-dsv41-fitq2:0.35.0-sm80-dev (FITQ 2.0 + SM80 DeepSeek-V4.1-Flash)" \
+      org.opencontainers.image.licenses="Apache-2.0"
