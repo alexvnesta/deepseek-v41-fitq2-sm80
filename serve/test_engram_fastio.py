@@ -1078,3 +1078,91 @@ def test_fitq2_non_int8row_skips_fastio_cleanly(lib, monkeypatch):
     assert fast.active is False
     assert fast.layers is None
 
+
+def test_lfu_clock_scan_resistance_and_hot_export(lib, table_file):
+    """2-bit LFU-Clock preserves hot rows (freq=3) across a cold scan and exports them."""
+    reader = fio.RowReader(lib, threads=4)
+    fd = os.open(table_file, os.O_RDONLY)
+    # Small cache: ~32 sets * 4 ways = 128 slots
+    cache = reader.create_cache(128 * 270, DIM)
+    try:
+        hot_ids = np.arange(OWN_LO, OWN_LO + 24, dtype=np.int64)
+        hot_offs = W_OFF + hot_ids * DIM
+        dst = np.empty((24, DIM), dtype=np.uint8)
+        # Touch hot rows 3 times so they saturate at freq=3
+        for _ in range(3):
+            reader.read(fd, -1, fio.MODES["buffered"], hot_offs, DIM, dst, cache=cache, row_ids=hot_ids)
+
+        # Scan 200 one-shot cold rows to force evictions
+        cold_ids = np.arange(OWN_LO + 500, OWN_LO + 700, dtype=np.int64)
+        cold_offs = W_OFF + cold_ids * DIM
+        cold_dst = np.empty((200, DIM), dtype=np.uint8)
+        reader.read(fd, -1, fio.MODES["buffered"], cold_offs, DIM, cold_dst, cache=cache, row_ids=cold_ids)
+
+        stats = reader.cache_stats(cache)
+        assert stats["evictions"] > 0
+
+        # Hot rows must overwhelmingly survive the cold scan (scan resistance)
+        hot_misses = reader.read(
+            fd, -1, fio.MODES["buffered"], hot_offs, DIM, dst, cache=cache, row_ids=hot_ids
+        )
+        assert hot_misses <= 4, f"Too many hot rows evicted during cold scan: {hot_misses}/24"
+
+        exported = reader.export_hot(cache, max_ids=100, min_freq=2)
+        assert exported.size >= 16
+        assert set(hot_ids.tolist()).intersection(set(exported.tolist()))
+    finally:
+        reader.destroy_cache(cache)
+        reader.close()
+        os.close(fd)
+
+
+def test_asymmetric_per_rank_cache_gib_and_warm_reload(lib, fitq2_int8row_file, monkeypatch, tmp_path):
+    """Comma-separated CACHE_GIB ('0.002,0.008') sizes TP0 vs TP1 independently, and
+    WARM_DIR persists + preloads hot rows across restarts."""
+    path, w_off, s_off = fitq2_int8row_file
+    assert fio._parse_per_rank_gib("20,72", 0) == 20.0
+    assert fio._parse_per_rank_gib("20,72", 1) == 72.0
+    assert fio._parse_per_rank_gib("40", 1) == 40.0
+
+    warm_dir = tmp_path / "warm"
+    hasher = FakeHash()
+    sim = Sim(seed=77)
+    sim.add(0, 64)
+    steps = [([(0, 16)], 0), ([(0, 16)], 0), ([(0, 16)], 0)]
+
+    st1 = _make_fitq2_stager(
+        path, w_off, s_off, hasher, fast=True, lib=lib, monkeypatch=monkeypatch,
+        MODE="buffered", DECODE=1, READAHEAD=0, CACHE_GIB="0.004,0.012",
+        WARM_DIR=str(warm_dir), WARM_MAX_ROWS=50000,
+    )
+    try:
+        for parts, pad in steps:
+            args, kwargs, ctx = sim.batch(parts, pad)
+            fast_step(st1, *args, **kwargs)
+        saved = st1._fastio.save_hot_rows()
+        assert saved > 0
+        assert (warm_dir / "engram_hot_h0_l0.i32").is_file()
+    finally:
+        st1._fastio.close()
+        for e in st1.engrams:
+            e.embed_tokens._disk_table.close()
+
+    # Boot a fresh stager pointing at the same WARM_DIR and verify preload fills cache
+    st2 = _make_fitq2_stager(
+        path, w_off, s_off, hasher, fast=True, lib=lib, monkeypatch=monkeypatch,
+        MODE="buffered", DECODE=1, READAHEAD=0, CACHE_GIB="0.004,0.012",
+        WARM_DIR=str(warm_dir), WARM_MAX_ROWS=50000,
+    )
+    try:
+        wt = st2._fastio._warm_thread
+        if wt is not None:
+            wt.join(timeout=10.0)
+        filled = sum(st2._fastio.reader.cache_stats(l.cache)["filled"] for l in st2._fastio.layers)
+        assert filled >= saved // 2
+    finally:
+        st2._fastio.close()
+        for e in st2.engrams:
+            e.embed_tokens._disk_table.close()
+
+

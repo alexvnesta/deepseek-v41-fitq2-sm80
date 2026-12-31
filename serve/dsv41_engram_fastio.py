@@ -66,9 +66,11 @@ the process, and the step is staged again by the shipped code.
 
 from __future__ import annotations
 
+import atexit
 import ctypes
 import logging
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -120,6 +122,18 @@ def _env_int(name: str, default: int) -> int:
 def _env_float(name: str, default: float) -> float:
     raw = os.environ.get(name, "").strip()
     return float(raw) if raw else default
+
+
+def _parse_per_rank_gib(raw: str, rank_idx: int) -> float:
+    """Parse scalar GiB ('40') or comma-separated per-rank GiB ('20,72')."""
+    s = raw.strip()
+    if not s:
+        return 0.0
+    parts = [p.strip() for p in s.split(",") if p.strip()]
+    if not parts:
+        return 0.0
+    idx = min(max(rank_idx, 0), len(parts) - 1)
+    return max(float(parts[idx]), 0.0)
 
 
 def enabled() -> bool:
@@ -177,6 +191,11 @@ def load_library(path: str | None = None) -> ctypes.CDLL:
     lib.eio_cache_destroy.argtypes = [ctypes.c_void_p]
     lib.eio_cache_stats.restype = None
     lib.eio_cache_stats.argtypes = [ctypes.c_void_p, c_i64p]
+    if hasattr(lib, "eio_cache_export_hot"):
+        lib.eio_cache_export_hot.restype = ctypes.c_int64
+        lib.eio_cache_export_hot.argtypes = [
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64, ctypes.c_int,
+        ]
     lib.eio_cache_preload.restype = ctypes.c_int
     lib.eio_cache_preload.argtypes = [
         ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
@@ -238,6 +257,15 @@ class RowReader:
             "misses": int(buf[3]),
             "evictions": int(buf[4]),
         }
+
+    def export_hot(self, cache: int | None, max_ids: int, min_freq: int = 2) -> np.ndarray:
+        if not cache or max_ids <= 0 or not hasattr(self.lib, "eio_cache_export_hot"):
+            return np.empty(0, dtype=np.int32)
+        out = np.empty(int(max_ids), dtype=np.int32)
+        n = int(self.lib.eio_cache_export_hot(
+            ctypes.c_void_p(cache), out.ctypes.data, int(max_ids), int(min_freq)
+        ))
+        return out[:max(n, 0)].copy()
 
     def preload_cache(self, cache: int, fd: int, dfd: int, mode: int,
                       row_ids: np.ndarray, offsets: np.ndarray,
@@ -442,8 +470,18 @@ class FastStaging:
         self.scale_ram = _env_int("VLLM_DSV41_ENGRAM_FASTIO_SCALE_RAM", 1) == 1
         self.readahead = _env_int("VLLM_DSV41_ENGRAM_FASTIO_READAHEAD", 1) == 1
         self.verify_left = _env_int("VLLM_DSV41_ENGRAM_FASTIO_VERIFY", 0)
-        self.cache_gib = max(_env_float("VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB", 0.0), 0.0)
+        rank_idx = int(getattr(stager, "head_start", 0)) // max(
+            int(getattr(stager, "part_n_hash_cols", 1)), 1
+        )
+        self.rank_idx = rank_idx
+        self.cache_gib = _parse_per_rank_gib(
+            os.environ.get("VLLM_DSV41_ENGRAM_FASTIO_CACHE_GIB", ""), rank_idx
+        )
         self.cache_bytes_override = max(_env_int("VLLM_DSV41_ENGRAM_FASTIO_CACHE_BYTES", 0), 0)
+        self.warm_dir = os.environ.get("VLLM_DSV41_ENGRAM_FASTIO_WARM_DIR", "").strip()
+        self.warm_max_rows = max(_env_int("VLLM_DSV41_ENGRAM_FASTIO_WARM_MAX_ROWS", 2_000_000), 0)
+        self._warm_thread: threading.Thread | None = None
+        self._warm_stop = threading.Event()
         self.reader = RowReader(lib, _env_int("VLLM_DSV41_ENGRAM_FASTIO_THREADS", 16))
         # E1, decode-path staging: off unless asked for.
         self.decode_fast = _env_int("VLLM_DSV41_ENGRAM_FASTIO_DECODE", 0) == 1
@@ -563,7 +601,95 @@ class FastStaging:
                 "on" if self._tabs is not None else "partly on (pooled probe only)",
                 self.decode_max_tokens, self.par_min,
             )
+        if self.warm_dir and self.warm_max_rows > 0 and cache_cap > 0:
+            self._start_warm_preload()
+            atexit.register(self.save_hot_rows)
         return True
+
+    def _warm_file(self, layer_idx: int) -> Path:
+        st = self.stager
+        return Path(self.warm_dir) / f"engram_hot_h{int(st.head_start)}_l{layer_idx}.i32"
+
+    def _start_warm_preload(self) -> None:
+        """Background preload of hot row IDs saved from prior runs (non-blocking)."""
+        if not self.layers:
+            return
+        targets: list[tuple[int, _Layer, Path]] = []
+        for idx, layer in enumerate(self.layers):
+            if layer.cache is None:
+                continue
+            p = self._warm_file(idx)
+            if p.is_file() and p.stat().st_size >= 4:
+                targets.append((idx, layer, p))
+        if not targets:
+            return
+
+        def _worker() -> None:
+            t0 = time.perf_counter()
+            loaded = 0
+            for idx, layer, path in targets:
+                if self._warm_stop.is_set() or not self.active or layer.cache is None:
+                    break
+                try:
+                    raw = np.fromfile(path, dtype=np.int32, count=self.warm_max_rows)
+                    if raw.size == 0:
+                        continue
+                    row_end = int(layer.table.vocab_end_idx)
+                    mask = (raw >= layer.row0) & (raw < row_end)
+                    ids = np.ascontiguousarray(np.unique(raw[mask]), dtype=np.int64)
+                    if ids.size == 0:
+                        continue
+                    chunk = 65536
+                    for start in range(0, int(ids.size), chunk):
+                        if self._warm_stop.is_set() or not self.active or layer.cache is None:
+                            break
+                        sub = np.ascontiguousarray(ids[start : start + chunk], dtype=np.int64)
+                        offs = np.ascontiguousarray(layer.w_base + sub * layer.w_bytes, dtype=np.int64)
+                        self.reader.preload_cache(
+                            layer.cache, layer.w_fd, layer.w_dfd, self.mode, sub, offs, batch=16
+                        )
+                        loaded += int(sub.size)
+                except Exception:  # noqa: BLE001
+                    logger.debug("Engram warm preload skipped for layer %d", idx, exc_info=True)
+            if loaded > 0:
+                logger.info(
+                    "Engram warm preload complete (heads %d..%d): %d rows in %.1fs",
+                    self.stager.head_start,
+                    self.stager.head_start + self.stager.part_n_hash_cols - 1,
+                    loaded, time.perf_counter() - t0,
+                )
+
+        self._warm_thread = threading.Thread(
+            target=_worker, name=f"engram-warm-r{self.rank_idx}", daemon=True
+        )
+        self._warm_thread.start()
+
+    def save_hot_rows(self) -> int:
+        """Persist hot row IDs (freq >= 2, fallback >= 1) atomically for restart warmups."""
+        if not self.warm_dir or self.warm_max_rows <= 0 or not self.layers:
+            return 0
+        saved = 0
+        try:
+            Path(self.warm_dir).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return 0
+        for idx, layer in enumerate(self.layers):
+            if layer.cache is None:
+                continue
+            try:
+                ids = self.reader.export_hot(layer.cache, self.warm_max_rows, min_freq=1)
+                if ids.size < 4096:
+                    ids = self.reader.export_hot(layer.cache, self.warm_max_rows, min_freq=0)
+                if ids.size == 0:
+                    continue
+                dst = self._warm_file(idx)
+                tmp = dst.with_suffix(f".i32.tmp.{os.getpid()}")
+                ids.tofile(tmp)
+                os.replace(tmp, dst)
+                saved += int(ids.size)
+            except Exception:  # noqa: BLE001
+                logger.debug("Engram warm save skipped for layer %d", idx, exc_info=True)
+        return saved
 
     def _build_small_tables(self, tables: list[Any]) -> None:
         """The fixed arguments of `eio_stage_tables`: every pointer is into a buffer that
@@ -629,6 +755,11 @@ class FastStaging:
             logger.exception("Engram fast staging: could not stop the read-ahead cleanly")
 
     def close(self) -> None:
+        self._warm_stop.set()
+        if self._warm_thread is not None and self._warm_thread.is_alive():
+            self._warm_thread.join(timeout=5.0)
+        if self.active and self.warm_dir:
+            self.save_hot_rows()
         self.active = False
         self._drop_readahead()
         for layer in self.layers or []:
@@ -1035,10 +1166,13 @@ class FastStaging:
                     evict += cs["evictions"]
             tot = hits + misses
             hit_pct = 100.0 * hits / tot if tot > 0 else 0.0
+            fill_pct = 100.0 * filled / cap if cap > 0 else 0.0
             cache_msg = (
-                f"; cache filled={filled}/{cap} hit={hit_pct:.1f}% "
+                f"; cache filled={filled}/{cap} ({fill_pct:.1f}%) hit={hit_pct:.1f}% "
                 f"({hits}/{tot}) evict={evict}"
             )
+            if self.warm_dir and why == "progress" and s["steps"] % (self.log_every * 5) == 0:
+                self.save_hot_rows()
         logger.info(
             "Engram fast staging (%s): steps=%d rows=%d read-ahead hit/miss=%d/%d jobs=%d "
             "cancelled=%d sync rows=%d (not cached %d) host %.3f ms/step verified steps=%d "

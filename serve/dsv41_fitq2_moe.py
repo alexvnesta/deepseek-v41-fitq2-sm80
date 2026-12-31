@@ -1755,7 +1755,8 @@ def apply_fitq2_shared_mlp(mlp: torch.nn.Module, x: torch.Tensor) -> torch.Tenso
     orig_shape = x.shape
     x_2d = x.reshape(-1, orig_shape[-1])
     M, D = int(x_2d.shape[0]), int(x_2d.shape[1])
-    if M == 0 or M > 8 or (D % 128) != 0:
+    max_m = min(max(int(os.environ.get("VLLM_FITQ2_SHARED_MLP_MAX_M", "32")), 0), 32)
+    if M == 0 or M > max_m or (D % 128) != 0:
         return None
     gu = getattr(mlp, "gate_up_proj", None)
     dn = getattr(mlp, "down_proj", None)

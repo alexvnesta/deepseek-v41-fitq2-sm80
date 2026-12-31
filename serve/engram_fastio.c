@@ -74,14 +74,23 @@
 #define EIO_CACHE_EMPTY (-1)
 #define EIO_CACHE_INLINE_MAX 1024
 
-// ---- 4-way set-associative Clock/LRU row cache (ABI 3) ------------------------------
+// ---- 4-way set-associative scan-resistant 2-bit LFU-Clock row cache (ABI 3) ---------
 
 typedef struct eio_cache_set {
     int32_t keys[EIO_CACHE_WAYS];   // 16 bytes; -1 = empty
-    uint8_t ref_mask;               // 4-bit clock reference bits
+    uint8_t freq_bits;              // 4 ways x 2-bit saturating frequency (0..3)
     uint8_t hand;                   // clock hand 0..3
     uint16_t _pad;                  // 20 bytes/set = 5 bytes overhead per cached row
 } eio_cache_set;
+
+static inline unsigned eio_get_freq(const eio_cache_set *set, int w) {
+    return ((unsigned)set->freq_bits >> (w * 2)) & 3u;
+}
+
+static inline void eio_set_freq(eio_cache_set *set, int w, unsigned val) {
+    unsigned shift = (unsigned)(w * 2);
+    set->freq_bits = (uint8_t)((set->freq_bits & ~(3u << shift)) | ((val & 3u) << shift));
+}
 
 typedef struct eio_cache {
     uint64_t n_sets;
@@ -129,7 +138,8 @@ static int cache_lookup(eio_cache *c, int64_t row_id, uint8_t *dst) {
                 size_t slot = (size_t)s * EIO_CACHE_WAYS + (size_t)w;
                 memcpy(dst, c->data + slot * (size_t)c->row_bytes, (size_t)c->row_bytes);
             }
-            set->ref_mask |= (uint8_t)(1u << w);
+            unsigned f = eio_get_freq(set, w);
+            if (f < 3u) eio_set_freq(set, w, f + 1u);
             found = 1;
             break;
         }
@@ -143,7 +153,7 @@ static int cache_lookup(eio_cache *c, int64_t row_id, uint8_t *dst) {
     return found;
 }
 
-// Insert `src` (`row_bytes`) for `row_id` into cache using 4-way Clock replacement.
+// Insert `src` (`row_bytes`) for `row_id` into cache using 4-way 2-bit LFU-Clock.
 static void cache_insert(eio_cache *c, int64_t row_id, const uint8_t *src) {
     if (row_id < 0 || row_id > (int64_t)INT32_MAX) return;
     int32_t key = (int32_t)row_id;
@@ -156,7 +166,8 @@ static void cache_insert(eio_cache *c, int64_t row_id, const uint8_t *src) {
     // Avoid inserting a duplicate if another thread fetched the same row concurrently.
     for (int w = 0; w < EIO_CACHE_WAYS; w++) {
         if (set->keys[w] == key) {
-            set->ref_mask |= (uint8_t)(1u << w);
+            unsigned f = eio_get_freq(set, w);
+            if (f < 3u) eio_set_freq(set, w, f + 1u);
             pthread_mutex_unlock(mu);
             return;
         }
@@ -171,24 +182,60 @@ static void cache_insert(eio_cache *c, int64_t row_id, const uint8_t *src) {
     }
     if (victim < 0) {
         uint8_t h = set->hand & 3u;
-        while (set->ref_mask & (uint8_t)(1u << h)) {
-            set->ref_mask &= (uint8_t)~(1u << h);
-            h = (uint8_t)((h + 1u) & 3u);
+        // Pass 1: prefer any probationary freq==0 slot without aging hot ways.
+        for (int i = 0; i < EIO_CACHE_WAYS; i++) {
+            uint8_t w = (uint8_t)((h + (uint8_t)i) & 3u);
+            if (eio_get_freq(set, (int)w) == 0u) {
+                victim = (int)w;
+                set->hand = (uint8_t)((w + 1u) & 3u);
+                break;
+            }
         }
-        victim = (int)h;
-        set->hand = (uint8_t)((h + 1u) & 3u);
+        // Pass 2: all 4 ways are hot (freq >= 1); run aging Clock sweep.
+        if (victim < 0) {
+            for (;;) {
+                unsigned f = eio_get_freq(set, (int)h);
+                if (f == 0u) break;
+                eio_set_freq(set, (int)h, f - 1u);
+                h = (uint8_t)((h + 1u) & 3u);
+            }
+            victim = (int)h;
+            set->hand = (uint8_t)((h + 1u) & 3u);
+        }
         evicted = 1;
     }
     size_t slot = (size_t)s * EIO_CACHE_WAYS + (size_t)victim;
     memcpy(c->data + slot * (size_t)c->row_bytes, src, (size_t)c->row_bytes);
     set->keys[victim] = key;
-    set->ref_mask |= (uint8_t)(1u << victim);
+    // Admit new rows at probationary freq=0 so one-hit cold scans never evict hot
+    // (freq=1..3) rows; a second touch promotes the row to freq=1 (up to 3).
+    eio_set_freq(set, victim, 0u);
     pthread_mutex_unlock(mu);
     if (was_empty) {
         __atomic_fetch_add(&c->filled, 1, __ATOMIC_RELAXED);
     } else if (evicted) {
         __atomic_fetch_add(&c->evictions, 1, __ATOMIC_RELAXED);
     }
+}
+
+// Export up to `max_ids` cached row IDs whose frequency counter >= `min_freq` (0..3).
+// Non-blocking snapshot for cross-restart warm preload.
+int64_t eio_cache_export_hot(void *cache, int32_t *out_ids, int64_t max_ids, int min_freq) {
+    eio_cache *c = (eio_cache *)cache;
+    if (c == NULL || out_ids == NULL || max_ids <= 0) return 0;
+    unsigned mf = min_freq < 0 ? 0u : (min_freq > 3 ? 3u : (unsigned)min_freq);
+    int64_t count = 0;
+    for (uint64_t s = 0; s < c->n_sets && count < max_ids; s++) {
+        const eio_cache_set *set = &c->meta[s];
+        uint8_t fb = set->freq_bits;
+        for (int w = 0; w < EIO_CACHE_WAYS && count < max_ids; w++) {
+            int32_t k = set->keys[w];
+            if (k != EIO_CACHE_EMPTY && (((unsigned)fb >> (w * 2)) & 3u) >= mf) {
+                out_ids[count++] = k;
+            }
+        }
+    }
+    return count;
 }
 
 void *eio_cache_create(int64_t max_bytes, int64_t row_bytes) {
@@ -621,11 +668,10 @@ int eio_read_cached(void *pool, void *cache, int fd, int dfd, int mode,
         if (mode != EIO_BUFFERED && mode != EIO_DIRECT && mode != EIO_HYBRID) return EINVAL;
         if ((mode == EIO_DIRECT || mode == EIO_HYBRID) && dfd < 0) return EINVAL;
         if (n <= EIO_CACHE_INLINE_MAX) {
-            int64_t *miss_buf = (int64_t *)malloc((size_t)n * 3 * sizeof(int64_t));
-            if (miss_buf == NULL) return ENOMEM;
-            int64_t *miss_idx = miss_buf;
-            int64_t *miss_ids = miss_buf + n;
-            int64_t *miss_off = miss_buf + 2 * n;
+            int64_t stack_buf[EIO_CACHE_INLINE_MAX * 3];
+            int64_t *miss_idx = stack_buf;
+            int64_t *miss_ids = stack_buf + n;
+            int64_t *miss_off = stack_buf + 2 * n;
             int64_t m = 0;
             for (int64_t i = 0; i < n; i++) {
                 if (!cache_lookup(c, row_ids[i], dst + i * dst_stride)) {
@@ -637,13 +683,12 @@ int eio_read_cached(void *pool, void *cache, int fd, int dfd, int mode,
             }
             int err = 0;
             if (m > 0) {
+                int64_t mb = (m <= 64) ? 1 : (batch < 4 ? batch : 4);
                 void *j = submit_job((eio_pool *)pool, c, fd, dfd, mode, miss_ids, miss_off,
-                                     miss_idx, m, row_bytes, dst, dst_stride,
-                                     batch < 4 ? batch : 4, 1, 0, 1);
-                err = j ? wait_job((eio_pool *)pool, (eio_job *)j, 0, NULL, 0) : EINVAL;
+                                     miss_idx, m, row_bytes, dst, dst_stride, mb, 1, 0, 1);
+                err = j ? wait_job((eio_pool *)pool, (eio_job *)j, 0, NULL, 1) : EINVAL;
             }
             if (misses) *misses = m;
-            free(miss_buf);
             return err;
         }
         // Large read (prefill): probe and fill in parallel across the thread pool.
@@ -756,7 +801,19 @@ static int64_t unique_plan(const eio_table *t, int64_t tokens, int64_t heads,
             }
         }
     }
-    if (m > 1) qsort(keys, (size_t)m, sizeof(int64_t), cmp_i64);
+    if (m > 1 && m <= 32) {
+        for (int64_t i = 1; i < m; i++) {
+            int64_t key = keys[i];
+            int64_t j = i - 1;
+            while (j >= 0 && keys[j] > key) {
+                keys[j + 1] = keys[j];
+                j--;
+            }
+            keys[j + 1] = key;
+        }
+    } else if (m > 32) {
+        qsort(keys, (size_t)m, sizeof(int64_t), cmp_i64);
+    }
     int64_t u = 0;
     for (int64_t k = 0; k < m; k++) {
         int64_t id = keys[k] >> 32;
@@ -776,8 +833,14 @@ int eio_stage_tables(void *pool, eio_table *tables, int ntables, int64_t tokens,
     for (int i = 0; i < ntables; i++) { tables[i].num_unique = 0; tables[i].misses = 0; }
     if (slots == 0) return 0;
     // Scratch: keys[slots], offsets[slots], miss_idx[slots], miss_ids[slots]
-    int64_t *scratch = (int64_t *)malloc((size_t)slots * 4 * sizeof(int64_t));
-    if (scratch == NULL) return ENOMEM;
+    int64_t stack_scratch[EIO_CACHE_INLINE_MAX * 4];
+    int64_t *heap_scratch = NULL;
+    int64_t *scratch = stack_scratch;
+    if (slots > EIO_CACHE_INLINE_MAX) {
+        heap_scratch = (int64_t *)malloc((size_t)slots * 4 * sizeof(int64_t));
+        if (heap_scratch == NULL) return ENOMEM;
+        scratch = heap_scratch;
+    }
     int64_t *keys = scratch;
     int64_t *offsets = scratch + slots;
     int64_t *miss_idx = scratch + 2 * slots;
@@ -822,9 +885,9 @@ int eio_stage_tables(void *pool, eio_table *tables, int ntables, int64_t tokens,
                 }
                 t->misses = m;
                 if (m > 0) {
+                    int64_t mb = (m <= 64) ? 1 : (batch < 4 ? batch : 4);
                     jobs[i] = submit_job(p, c, t->fd, t->dfd, mode, miss_ids, offsets, miss_idx,
-                                         m, t->w_bytes, t->dst_w, t->dst_w_stride,
-                                         batch < 4 ? batch : 4, 1, 0, 1);
+                                         m, t->w_bytes, t->dst_w, t->dst_w_stride, mb, 1, 0, 1);
                     job_miss_preset[i] = 1;
                     if (jobs[i] == NULL) err = EINVAL;
                 }
@@ -857,6 +920,6 @@ int eio_stage_tables(void *pool, eio_table *tables, int ntables, int64_t tokens,
                          job_miss_preset[i] ? NULL : &tables[i].misses, 1);
         if (e && !err) err = e;
     }
-    free(scratch);
+    free(heap_scratch);
     return err;
 }
