@@ -1,10 +1,9 @@
 # DeepSeek-V4.1-Flash FITQ 2.0 Serving Stack for Ampere (`sm_80`)
 
-Clean-room Apache-2.0 CUDA kernels (`csrc_v2/_fitq2_C.so`), C11 `O_DIRECT` asymmetric LFU-Clock Engram offload (`serve/engram_fastio.c`), and vLLM `0.35.0` / `0.36.0` serving overlays built for **2× 80 GB NVIDIA Ampere (`sm_80`)** GPUs (A100 80 GB PCIe/SXM and unlocked 80 GB CMP 170HX).
+Clean-room Apache-2.0 CUDA kernels (`csrc_v2/_fitq2_C.so`), C11 `O_DIRECT` asymmetric LFU-Clock Engram offload (`serve/engram_fastio.c`), and vLLM `0.35.0` serving overlays built for **2× 80 GB NVIDIA Ampere (`sm_80`)** GPUs (A100 80 GB PCIe/SXM and unlocked 80 GB CMP 170HX).
 
 - **Pre-quantized & HEALED weights on Hugging Face:**
   - **DeepSeek-V4.1-Flash-1214 (unpruned 384E, 2.12 bpw HEALED, full vision, uncompressed `int8row` Engram):** [`alexvnesta/DeepSeek-V4.1-Flash-1214-FITQ2-2.12bpw`](https://huggingface.co/alexvnesta/DeepSeek-V4.1-Flash-1214-FITQ2-2.12bpw)
-  - **Hy4.1-Flash (6.00 bpw FITQ 2.0):** [`alexvnesta/Hy4.1-flash-FITQ2-6.0bpw`](https://huggingface.co/alexvnesta/Hy4.1-flash-FITQ2-6.0bpw)
 
 ---
 
@@ -100,7 +99,6 @@ Useful launcher environment overrides:
 - `csrc_v2/`: FITQ 2.0 SM80 CUDA/C++ kernels (`_fitq2_C.so`) and optional INT8 DSpark shortlist kernel (`_dspark_shortlist_C.so`).
 - `serve/`: vLLM `0.35.0` patchers, FITQ 2.0 loader/MoE runtime, C11 Engram FastIO, standalone Dockerfile (`Dockerfile.dsv41-fitq2-standalone`), build script (`build_dsv41_fitq2_image.sh`), and portable launcher (`run_dsv41_fitq2_serve.sh`).
 - `personalize/`: Zero-copy MTP compressor (`compress_dsv41_mtp_fq2.py`) and overlay relinker (`relink_mtp_overlay.py`).
-- `hy41_sm80/`: Hy4.1-Flash SM80 (`vLLM 0.36.0`) runtime, Triton IndexPool kernels, and steering modules.
 - `csrc/` & `ref/`: Clean-room FITQ 1.0 CUDA kernels and NumPy reference oracle.
 - `tools/`: Kernel build driver (`build_v2.py`), release chart generator (`generate_release_charts.py`), and benchmarking utilities.
 - `tests/`: Conformance, VRAM reclaim, Engram LFU-Clock, and GPU kernel test suites (`pytest -n auto`).
