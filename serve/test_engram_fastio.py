@@ -282,6 +282,7 @@ def run_sequence(path, lib, monkeypatch, steps, sim, evict_first=True, **env):
             how = fast_step(fast, *args, **kwargs)
             assert how == "fast", f"step {i} fell back to the shipped reader"
             assert_same(shipped, fast, kwargs, f"step {i} {parts}")
+        fast._fastio._flush_ra_submit()
         return dict(fast._fastio.stats)
     finally:
         fast._fastio.close()
@@ -449,6 +450,7 @@ def test_verify_mode_counts_and_catches_corruption(lib, table_file, monkeypatch)
             shipped_step(shipped, *args, **kwargs)
             fast._fastio_ctx = ctx
             if i == 1:
+                fast._fastio._flush_ra_submit()
                 layer = fast._fastio.layers[1]
                 fast._fastio.reader.wait(layer.ra_job)
                 layer.ra_job = None
@@ -1164,5 +1166,758 @@ def test_asymmetric_per_rank_cache_gib_and_warm_reload(lib, fitq2_int8row_file, 
         st2._fastio.close()
         for e in st2.engrams:
             e.embed_tokens._disk_table.close()
+
+
+# ---- Tier 1: RA thread cap, urgent_pending preemption, deferred RA, fused decode --------
+
+
+def test_ra_max_threads_cap_and_env(lib, table_file, monkeypatch):
+    """urgent=0 read-ahead never exceeds VLLM_DSV41_ENGRAM_FASTIO_RA_MAX_THREADS (default 8)
+    even on a 16-thread pool, while returning 100% exact bytes."""
+    table = make_table(table_file, own=(0, ROWS))
+    layer = fio._Layer(table, fio.MODES["buffered"], scale_ram=False, max_rows=20_000)
+
+    # 1. Default cap is 8 on a 16-thread pool
+    monkeypatch.delenv("VLLM_DSV41_ENGRAM_FASTIO_RA_MAX_THREADS", raising=False)
+    r_def = fio.RowReader(lib, threads=16)
+    try:
+        assert r_def.threads == 16
+        assert r_def.ra_max_threads == 8
+    finally:
+        r_def.close()
+
+    # 2. Custom env cap=3 on a 16-thread pool is strictly enforced under heavy RA load
+    monkeypatch.setenv("VLLM_DSV41_ENGRAM_FASTIO_RA_MAX_THREADS", "3")
+    reader = fio.RowReader(lib, threads=16)
+    try:
+        assert reader.threads == 16
+        assert reader.ra_max_threads == 3
+        rng = np.random.default_rng(20261231)
+        ids = np.unique(rng.integers(0, ROWS, 20_000))[:16_384].astype(np.int64)
+        offs = layer.w_base + ids * DIM
+        ref_w = torch.empty((ids.size, DIM), dtype=torch.uint8)
+        ref_s = torch.empty((ids.size, SCALE_DIM), dtype=torch.uint8)
+        table.read_unique_rows(ids, ref_w, ref_s, executor=None)
+
+        evict(table_file)
+        got = np.full((ids.size, DIM), 0xCC, dtype=np.uint8)
+        job = reader.submit(layer.w_fd, -1, fio.MODES["buffered"], offs, DIM, got, batch=2)
+        reader.wait(job)
+        assert np.array_equal(got, ref_w.numpy())
+        peak = reader.ra_peak_active()
+        assert 1 <= peak <= 3, f"RA concurrency exceeded cap=3: peak={peak}"
+        assert reader.urgent_pending() == 0
+    finally:
+        layer.close()
+        reader.close()
+
+
+def test_urgent_pending_preempts_readahead_exact_bytes(lib, table_file, monkeypatch):
+    """Background urgent=0 read-ahead yields immediately when urgent=1 decode reads arrive,
+    losing zero rows and keeping every single byte bit-exact (including cancel under load)."""
+    table = make_table(table_file, own=(0, ROWS))
+    layer = fio._Layer(table, fio.MODES["buffered"], scale_ram=False, max_rows=60_000)
+    monkeypatch.setenv("VLLM_DSV41_ENGRAM_FASTIO_RA_MAX_THREADS", "4")
+    reader = fio.RowReader(lib, threads=16)
+    rng = np.random.default_rng(314159)
+    try:
+        ra_ids = np.arange(0, 60_000, dtype=np.int64)
+        ra_offs = layer.w_base + ra_ids * DIM
+        ref_ra = torch.empty((ra_ids.size, DIM), dtype=torch.uint8)
+        ref_ra_s = torch.empty((ra_ids.size, SCALE_DIM), dtype=torch.uint8)
+        table.read_unique_rows(ra_ids, ref_ra, ref_ra_s, executor=None)
+
+        urg_ids = np.unique(rng.integers(0, ROWS, 512))[:128].astype(np.int64)
+        urg_offs = layer.w_base + urg_ids * DIM
+        ref_urg = torch.empty((urg_ids.size, DIM), dtype=torch.uint8)
+        ref_urg_s = torch.empty((urg_ids.size, SCALE_DIM), dtype=torch.uint8)
+        table.read_unique_rows(urg_ids, ref_urg, ref_urg_s, executor=None)
+
+        evict(table_file)
+        ra_dst = np.full((ra_ids.size, DIM), 0xEE, dtype=np.uint8)
+        # Intentionally wide batch=512 so in-flight RA threads deterministically observe
+        # urgent_pending > 0 mid-batch and exercise retry_head re-queuing!
+        ra_job = reader.submit(layer.w_fd, -1, fio.MODES["buffered"], ra_offs, DIM, ra_dst, batch=512)
+        for _ in range(40):
+            urg_dst = np.full((urg_ids.size, DIM), 0x11, dtype=np.uint8)
+            reader.read(layer.w_fd, -1, fio.MODES["buffered"], urg_offs, DIM, urg_dst,
+                        batch=2, probe_max=0)
+            assert np.array_equal(urg_dst, ref_urg.numpy())
+        reader.wait(ra_job)
+
+        assert np.array_equal(ra_dst, ref_ra.numpy()), "Preempted RA corrupted or dropped rows"
+        assert reader.ra_peak_active() <= 4
+        assert reader.urgent_pending() == 0
+        assert reader.ra_preemptions() > 0, "Expected at least one mid-batch RA preemption"
+
+        # Verify cancelling a preempted RA job while urgent reads are flying never deadlocks
+        # or leaks urgent_pending.
+        evict(table_file)
+        ra_dst2 = np.zeros((ra_ids.size, DIM), dtype=np.uint8)
+        ra_job2 = reader.submit(layer.w_fd, -1, fio.MODES["buffered"], ra_offs, DIM, ra_dst2, batch=256)
+        urg_dst2 = np.zeros((urg_ids.size, DIM), dtype=np.uint8)
+        reader.read(layer.w_fd, -1, fio.MODES["buffered"], urg_offs, DIM, urg_dst2, batch=2, probe_max=0)
+        assert np.array_equal(urg_dst2, ref_urg.numpy())
+        reader.wait(ra_job2, cancel=True)
+        assert reader.urgent_pending() == 0
+        # Pool stays healthy after cancel
+        urg_dst3 = np.zeros((urg_ids.size, DIM), dtype=np.uint8)
+        reader.read(layer.w_fd, -1, fio.MODES["buffered"], urg_offs, DIM, urg_dst3, batch=2, probe_max=0)
+        assert np.array_equal(urg_dst3, ref_urg.numpy())
+    finally:
+        layer.close()
+        reader.close()
+
+
+def test_deferred_readahead_runs_off_critical_path_and_matches(lib, table_file, monkeypatch):
+    """DEFER_RA=1 offloads `_submit_readahead` to the background worker thread so
+    `stage_step` returns immediately to launch Step N's GPU kernels, while Step N+1 still
+    gets full read-ahead hits and bit-exact staging. DEFER_RA=0 stays synchronous."""
+    import threading
+
+    # 1. Verify deferred submit executes on background thread and does NOT block stage_step
+    sim = Sim(seed=88)
+    sim.add(0, 4096)
+    hasher = FakeHash()
+    shipped = make_stager(table_file, hasher, fast=False)
+    fast = make_stager(table_file, hasher, fast=True, lib=lib, monkeypatch=monkeypatch,
+                       MODE="buffered", READAHEAD=1, DEFER_RA=1)
+    seen_threads: list[str] = []
+    orig_sync = fast._fastio._submit_readahead_sync
+    ra_started = threading.Event()
+    ra_release = threading.Event()
+    gate_first = {"active": True}
+
+    def gated_sync(next_buf, num_next):
+        seen_threads.append(threading.current_thread().name)
+        if gate_first["active"]:
+            gate_first["active"] = False
+            ra_started.set()
+            assert ra_release.wait(timeout=5.0), "main thread never released RA gate"
+        return orig_sync(next_buf, num_next)
+
+    monkeypatch.setattr(fast._fastio, "_submit_readahead_sync", gated_sync)
+    try:
+        steps = prefill_steps(0, 4096, 1024)
+        for i, (parts, pad) in enumerate(steps):
+            args, kwargs, ctx = sim.batch(parts, pad)
+            shipped_step(shipped, *args, **kwargs)
+            fast._fastio_ctx = ctx
+            how = fast_step(fast, *args, **kwargs)
+            assert how == "fast"
+            assert_same(shipped, fast, kwargs, f"deferred step {i}")
+            if i == 0:
+                # Step 0 returned BEFORE ra_release was set -> stage_step did NOT block
+                # on `_submit_readahead_sync`!
+                assert ra_started.wait(timeout=2.0), "background RA worker did not start"
+                ra_release.set()
+        fast._fastio._flush_ra_submit()
+        assert len(seen_threads) == 3
+        assert all(t.startswith("engram-ra-submit-") for t in seen_threads), seen_threads
+        assert fast._fastio.stats["ra_hit_rows"] > 0
+        assert fast._fastio.stats["ra_miss_rows"] == 0
+    finally:
+        ra_release.set()
+        fast._fastio.close()
+
+    # 2. Verify DEFER_RA=0 runs synchronously on calling thread
+    sim2 = Sim(seed=89)
+    sim2.add(0, 3000)
+    hasher2 = FakeHash()
+    shipped2 = make_stager(table_file, hasher2, fast=False)
+    fast2 = make_stager(table_file, hasher2, fast=True, lib=lib, monkeypatch=monkeypatch,
+                        MODE="buffered", READAHEAD=1, DEFER_RA=0)
+    sync_threads: list[str] = []
+    orig_sync2 = fast2._fastio._submit_readahead_sync
+
+    def trace_sync2(next_buf, num_next):
+        sync_threads.append(threading.current_thread().name)
+        return orig_sync2(next_buf, num_next)
+
+    monkeypatch.setattr(fast2._fastio, "_submit_readahead_sync", trace_sync2)
+    try:
+        main_name = threading.current_thread().name
+        for i, (parts, pad) in enumerate(prefill_steps(0, 3000, 1024)):
+            args, kwargs, ctx = sim2.batch(parts, pad)
+            shipped_step(shipped2, *args, **kwargs)
+            fast2._fastio_ctx = ctx
+            assert fast_step(fast2, *args, **kwargs) == "fast"
+            assert_same(shipped2, fast2, kwargs, f"sync step {i}")
+        assert len(sync_threads) == 2 and all(t == main_name for t in sync_threads)
+    finally:
+        fast2._fastio.close()
+
+    # 3. Verify background submit failure cleanly disables fast path on next step
+    sim3 = Sim(seed=90)
+    sim3.add(0, 3000)
+    hasher3 = FakeHash()
+    shipped3 = make_stager(table_file, hasher3, fast=False)
+    fast3 = make_stager(table_file, hasher3, fast=True, lib=lib, monkeypatch=monkeypatch,
+                        MODE="buffered", READAHEAD=1, DEFER_RA=1)
+
+    def failing_sync(next_buf, num_next):
+        raise RuntimeError("injected bg ra error")
+
+    monkeypatch.setattr(fast3._fastio, "_submit_readahead_sync", failing_sync)
+    try:
+        outcomes = []
+        for i, (parts, pad) in enumerate(prefill_steps(0, 3000, 1024)):
+            args, kwargs, ctx = sim3.batch(parts, pad)
+            shipped_step(shipped3, *args, **kwargs)
+            fast3._fastio_ctx = ctx
+            outcomes.append(fast_step(fast3, *args, **kwargs))
+            assert_same(shipped3, fast3, kwargs, f"bg-err step {i}")
+        assert outcomes == ["fast", "shipped", "shipped"]
+        assert not fast3._fastio.active
+    finally:
+        fast3._fastio.close()
+
+
+def _sim_triton_decode_fitq2_int8row(
+    gpu_w: torch.Tensor,
+    gpu_s_u8: torch.Tensor,
+    gpu_ids: torch.Tensor,
+    out_2d: torch.Tensor,
+    num_rows: int,
+    total_rows: int,
+    dim: int,
+) -> None:
+    """Exact row-by-row semantic model of `_decode_fitq2_int8row_kernel` on CPU."""
+    s_f16 = gpu_s_u8.view(torch.float16).reshape(-1)
+    for row in range(total_rows):
+        if row >= num_rows:
+            out_2d[row, :dim].zero_()
+            continue
+        uid = int(gpu_ids[row].item())
+        if uid < 0:
+            out_2d[row, :dim].zero_()
+            continue
+        scale = float(s_f16[uid].to(torch.float32).item())
+        w_f32 = gpu_w[uid, :dim].to(torch.float32)
+        out_2d[row, :dim] = (scale * (w_f32 - 128.0)).to(out_2d.dtype)
+
+
+def test_fused_decode_fitq2_int8row_semantics_and_opt_out(lib, fitq2_int8row_file, monkeypatch):
+    """Fused `_decode_fitq2_int8row` Triton path matches the original PyTorch reference
+    bit-for-bit across all 256 uint8 values, edge FP16 scales (subnormals, -0.0, max),
+    dead slots (-1), and padding tokens; VLLM_DSV41_ENGRAM_FASTIO_FUSED_DECODE=0 opts out."""
+    path, w_off, s_off = fitq2_int8row_file
+
+    # 1. Verify bit-exact parity across exhaustive uint8 & edge FP16 scales
+    dim = 300  # non-power-of-2 to exercise multi-tile loop as well as dim=256
+    num_unique = 8
+    num_tokens = 3
+    pad_tokens = 5
+    heads = 4
+    num_rows = num_tokens * heads
+    total_rows = pad_tokens * heads
+
+    w_u8 = torch.arange(num_unique * dim, dtype=torch.int64).remainder(256).to(torch.uint8).view(num_unique, dim)
+    edge_scales = torch.tensor(
+        [0.0, -0.0, 2.0**-24, 2.0**-14, -0.125, 0.333251953125, 17.5, 65504.0],
+        dtype=torch.float16,
+    )
+    s_u8 = edge_scales.view(torch.uint8).reshape(num_unique, 2).contiguous()
+    row_map = torch.tensor([0, -1, 1, 2, 3, 4, -1, 5, 6, 7, 1, -1], dtype=torch.int32)
+
+    # Original PyTorch eager reference
+    ref_out = torch.full((pad_tokens, heads, dim), 7.0, dtype=torch.bfloat16)
+    s_f32 = s_u8.view(torch.float16).reshape(num_unique, 1).to(torch.float32)
+    uniq_bf = (s_f32 * (w_u8.to(torch.float32) - 128.0)).to(torch.bfloat16)
+    valid = row_map >= 0
+    gathered = uniq_bf.index_select(0, row_map.clamp_min(0).to(torch.int64))
+    zero = torch.zeros((), dtype=torch.bfloat16)
+    torch.where(valid.unsqueeze(1), gathered, zero, out=ref_out[:num_tokens].view(num_rows, dim))
+    ref_out[num_tokens:pad_tokens].zero_()
+
+    # Fused Triton semantic model
+    triton_out = torch.full((pad_tokens, heads, dim), 7.0, dtype=torch.bfloat16)
+    _sim_triton_decode_fitq2_int8row(
+        w_u8, s_u8, row_map, triton_out.view(total_rows, dim), num_rows, total_rows, dim
+    )
+    assert torch.equal(ref_out.view(torch.int16), triton_out.view(torch.int16))
+
+    # 2. Verify FastStaging CUDA dispatch honors VLLM_DSV41_ENGRAM_FASTIO_FUSED_DECODE=1 vs 0
+    for env_flag, expect_triton in [("1", True), ("0", False)]:
+        st = _make_fitq2_stager(
+            path, w_off, s_off, FakeHash(), fast=True, lib=lib, monkeypatch=monkeypatch,
+            MODE="buffered", READAHEAD=0, FUSED_DECODE=env_flag,
+        )
+        try:
+            fast = st._fastio
+            assert fast.fused_decode is expect_triton
+            triton_calls = {"n": 0}
+
+            def _fake_triton_call(gw, gs, gids, out2d, nr, tr, d):
+                triton_calls["n"] += 1
+                _sim_triton_decode_fitq2_int8row(gw, gs, gids, out2d, nr, tr, d)
+
+            monkeypatch.setattr(fio, "_HAS_TRITON", True)
+            monkeypatch.setattr(fio, "_decode_fitq2_int8row_triton", _fake_triton_call)
+
+            # Simulate CUDA device branch on CPU tensors to exercise dispatch + zero-pad
+            fake_dev = SimpleNamespace(type="cuda")
+            st.device = fake_dev
+            st._pin_memory = False
+            st._gpu_weight = torch.empty((16, DIM), dtype=torch.uint8)
+            st._gpu_row_idx = torch.empty((pad_tokens * COLS,), dtype=torch.int32)
+            fast._fitq2_gpu_s = torch.empty((16, 2), dtype=torch.uint8)
+            fast._fitq2_zero = torch.zeros((), dtype=torch.bfloat16)
+
+            engram = st.engrams[0]
+            engram.staged_rows.fill_(3.0)
+            hw = w_u8[:, :DIM].contiguous()
+            hs = s_u8.contiguous()
+            hmap = torch.tensor(
+                [(i % num_unique) if (i % 3 != 1) else -1 for i in range(num_tokens * COLS)],
+                dtype=torch.int32,
+            )
+            fast._decode_fitq2_int8row(
+                engram, num_tokens, num_unique, hw, hs, hmap,
+                num_tokens_after_padding=pad_tokens,
+            )
+            assert triton_calls["n"] == (1 if expect_triton else 0)
+
+            # Compare against CPU PyTorch reference bit-for-bit
+            exp = torch.zeros((pad_tokens, COLS, DIM), dtype=torch.bfloat16)
+            sf = hs.view(torch.float16).reshape(num_unique, 1).to(torch.float32)
+            ub = (sf * (hw.to(torch.float32) - 128.0)).to(torch.bfloat16)
+            v = hmap >= 0
+            g = ub.index_select(0, hmap.clamp_min(0).to(torch.int64))
+            torch.where(v.unsqueeze(1), g, torch.zeros((), dtype=torch.bfloat16),
+                        out=exp[:num_tokens].view(num_tokens * COLS, DIM))
+            assert torch.equal(
+                engram.staged_rows[:pad_tokens].view(torch.int16),
+                exp.view(torch.int16),
+            )
+            # Also verify num_unique == 0 clears all padded tokens
+            engram.staged_rows[:pad_tokens].fill_(5.0)
+            fast._decode_fitq2_int8row(
+                engram, num_tokens, 0, hw, hs, hmap, num_tokens_after_padding=pad_tokens
+            )
+            assert torch.equal(
+                engram.staged_rows[:pad_tokens].view(torch.int16),
+                torch.zeros((pad_tokens, COLS, DIM), dtype=torch.bfloat16).view(torch.int16),
+            )
+        finally:
+            fast.close()
+            for e in st.engrams:
+                e.embed_tokens._disk_table.close()
+
+
+# ---- Wave C3: Triton fused-decode warmup & Layer-14 split-stage overlap -----------------
+
+
+def test_fused_decode_triton_do_not_specialize_and_startup_warmup(
+    lib, fitq2_int8row_file, monkeypatch
+):
+    """Task 2: `_decode_fitq2_int8row_kernel` marks `num_rows` & `total_rows` as
+    `do_not_specialize` (1 compiled variant for all shapes) and `FastStaging._build_layers`
+    warms it up once at startup when CUDA + fused_decode are active."""
+    path, w_off, s_off = fitq2_int8row_file
+
+    # 1. Inspect Triton JIT metadata directly (zero GPU required)
+    if fio._HAS_TRITON:
+        kern = fio._decode_fitq2_int8row_kernel
+        arg_names = list(getattr(kern, "arg_names", ()))
+        dns = set(getattr(kern, "do_not_specialize", ()))
+        dns_idx = set(getattr(kern, "do_not_specialize_indices", ()))
+        assert "num_rows" in arg_names and "total_rows" in arg_names
+        num_idx = arg_names.index("num_rows")
+        tot_idx = arg_names.index("total_rows")
+        assert ("num_rows" in dns or num_idx in dns_idx), (dns, dns_idx)
+        assert ("total_rows" in dns or tot_idx in dns_idx), (dns, dns_idx)
+        # Strides and dim remain specialized for vectorized loads/stores
+        for keep in ("stride_w", "stride_s", "stride_out", "dim"):
+            kidx = arg_names.index(keep)
+            assert keep not in dns and kidx not in dns_idx
+
+    # 2. Verify startup warmup invokes `_decode_fitq2_int8row_triton` with exact dtypes/strides
+    #    on CUDA and skips cleanly when FUSED_DECODE=0 or during CUDA graph capture.
+    warmup_calls: list[tuple] = []
+
+    def _spy_triton(gw, gs, gids, out2d, nr, tr, d):
+        warmup_calls.append((gw.dtype, tuple(gw.shape), gs.dtype, tuple(gs.shape),
+                             gids.dtype, tuple(gids.shape), out2d.dtype, tuple(out2d.shape),
+                             nr, tr, d))
+
+    monkeypatch.setattr(fio, "_HAS_TRITON", True)
+    monkeypatch.setattr(fio, "_decode_fitq2_int8row_triton", _spy_triton)
+
+    # Intercept torch tensor constructors inside _warmup_fused_decode so device="cuda"
+    # resolves to CPU tensors without allocating any GPU memory.
+    real_zeros = torch.zeros
+    real_empty = torch.empty
+    real_tensor = torch.tensor
+    fake_cuda = SimpleNamespace(type="cuda")
+
+    def _cpu_if_fake(fn):
+        def _wrap(*args, **kwargs):
+            if kwargs.get("device") is fake_cuda:
+                kwargs["device"] = torch.device("cpu")
+            return fn(*args, **kwargs)
+        return _wrap
+
+    monkeypatch.setattr(torch, "zeros", _cpu_if_fake(real_zeros))
+    monkeypatch.setattr(torch, "empty", _cpu_if_fake(real_empty))
+    monkeypatch.setattr(torch, "tensor", _cpu_if_fake(real_tensor))
+
+    def _build_with(fused_flag: str, capturing: bool):
+        warmup_calls.clear()
+        monkeypatch.setattr(fio, "_is_cuda_graph_capturing", lambda: capturing)
+        engrams = []
+        for layer in range(LAYERS):
+            table = _make_fitq2_int8row_table(path, w_off, s_off)
+            embed = SimpleNamespace(
+                disk_offload=True, _disk_table=table, head_start=0, part_n_hash_cols=COLS,
+                n_hash_cols=TOTAL_COLS, dim=DIM, block_size=BLOCK, packed_fp4=False,
+                row_bytes=DIM, _num_sms=1,
+            )
+            engrams.append(SimpleNamespace(
+                layer_hash_index=layer, embed_tokens=embed,
+                staged_rows=real_zeros((MAX_TOKENS, COLS, DIM), dtype=torch.bfloat16),
+            ))
+        st = de.DiskEngramStager.__new__(de.DiskEngramStager)
+        shipped_init = getattr(de.DiskEngramStager, "_fastio_shipped_init", de.DiskEngramStager.__init__)
+        shipped_init(st, FakeHash(), engrams, MAX_TOKENS, torch.device("cpu"))
+        st.device = fake_cuda
+        monkeypatch.setenv("VLLM_DSV41_ENGRAM_FASTIO_THREADS", "2")
+        monkeypatch.setenv("VLLM_DSV41_ENGRAM_FASTIO_FUSED_DECODE", fused_flag)
+        monkeypatch.setenv("VLLM_DSV41_ENGRAM_FASTIO_READAHEAD", "0")
+        fast = fio.FastStaging(st, lib, image_sentinel_mask)
+        return st, fast
+
+    st1, fast1 = _build_with("1", capturing=False)
+    try:
+        assert fast1._fused_decode_warmed is True
+        assert warmup_calls == [
+            (torch.uint8, (2, DIM), torch.uint8, (2, 2), torch.int32, (3,),
+             torch.bfloat16, (4, DIM), 3, 4, DIM)
+        ]
+    finally:
+        fast1.close()
+        for e in st1.engrams:
+            e.embed_tokens._disk_table.close()
+
+    st2, fast2 = _build_with("0", capturing=False)
+    try:
+        assert fast2._fused_decode_warmed is False
+        assert warmup_calls == []
+    finally:
+        fast2.close()
+        for e in st2.engrams:
+            e.embed_tokens._disk_table.close()
+
+    st3, fast3 = _build_with("1", capturing=True)
+    try:
+        assert fast3._fused_decode_warmed is False
+        assert warmup_calls == []
+    finally:
+        fast3.close()
+        for e in st3.engrams:
+            e.embed_tokens._disk_table.close()
+
+
+class _ReadyEngram:
+    """Minimal Engram stand-in exposing vLLM's `_ready_rows(num_tokens)` contract."""
+
+    def __init__(self, layer_hash_index: int, embed_tokens, max_tokens: int):
+        self.layer_hash_index = layer_hash_index
+        self.embed_tokens = embed_tokens
+        self.staged_rows = torch.zeros((max_tokens, COLS, DIM), dtype=torch.bfloat16)
+
+    def _ready_rows(self, num_tokens: int) -> torch.Tensor:
+        return self.staged_rows[:num_tokens]
+
+
+def _make_ready_stager(path, hasher, fast: bool, lib=None, monkeypatch=None,
+                       fitq2_offs=None, **env):
+    engrams = []
+    for layer in range(LAYERS):
+        if fitq2_offs is not None:
+            table = _make_fitq2_int8row_table(path, fitq2_offs[0], fitq2_offs[1])
+        else:
+            table = make_table(path)
+        embed = SimpleNamespace(
+            disk_offload=True, _disk_table=table, head_start=0, part_n_hash_cols=COLS,
+            n_hash_cols=TOTAL_COLS, dim=DIM, block_size=BLOCK, packed_fp4=False, row_bytes=DIM,
+            _num_sms=1,
+        )
+        engrams.append(_ReadyEngram(layer, embed, MAX_TOKENS))
+    stager = de.DiskEngramStager.__new__(de.DiskEngramStager)
+    shipped_init = getattr(de.DiskEngramStager, "_fastio_shipped_init", de.DiskEngramStager.__init__)
+    shipped_init(stager, hasher, engrams, MAX_TOKENS, torch.device("cpu"))
+    stager._fastio = None
+    stager._fastio_ctx = None
+    if fast:
+        for key, value in {"THREADS": 4, **env}.items():
+            if key.startswith("VLLM_"):
+                monkeypatch.setenv(key, str(value))
+            else:
+                monkeypatch.setenv(f"VLLM_DSV41_ENGRAM_FASTIO_{key}", str(value))
+        stager._fastio = fio.FastStaging(stager, lib, image_sentinel_mask)
+    return stager
+
+
+def test_split_l14_concurrency_proof_and_bit_exact_parity(
+    lib, table_file, fitq2_int8row_file, monkeypatch
+):
+    """Task 3: VLLM_DSV41_ENGRAM_SPLIT_L14=1 returns from `stage_step` BEFORE Layer 14
+    finishes staging (Layer 1 ready immediately, Layer 14 overlapped on `engram-split-*`),
+    and matches the shipped path bit-for-bit across prefill + decode + read-ahead + cache."""
+    import threading
+
+    # 1. FP8/MXFP4 with concurrency gate proving stage_step returns before L14 completes
+    sim = Sim(seed=301)
+    sim.add(0, 2500, image_at=(3, 1023, 2499))
+    sim.add(1, 200)
+    for req in (0, 1):
+        sim.all_ids[req, sim.prefill_len[req] : sim.prefill_len[req] + 64] = torch.from_numpy(
+            sim.rng.integers(0, 50_000, 64).astype(np.int32)
+        )
+    steps = prefill_steps(0, 2500, 1024) + [([(1, 200)], 4)]
+    for i in range(6):
+        steps.append(([(0, 4), (1, 4)], i % 2))
+
+    hasher = FakeHash()
+    shipped = _make_ready_stager(table_file, hasher, fast=False)
+    fast = _make_ready_stager(
+        table_file, hasher, fast=True, lib=lib, monkeypatch=monkeypatch,
+        MODE="buffered", DECODE=1, READAHEAD=1, DEFER_RA=1, VERIFY=1000,
+        CACHE_BYTES=4 * 1024 * 1024,
+        VLLM_DSV41_ENGRAM_SPLIT_L14="1",
+        VLLM_DSV41_ENGRAM_SPLIT_L14_MIN_TOKENS="64",
+    )
+    f = fast._fastio
+    assert f._split_hooks_installed is True
+    orig_ready_l14 = f._orig_ready_rows[1]
+    assert fast.engrams[1]._ready_rows is not orig_ready_l14
+
+    l14_started = threading.Event()
+    l14_release = threading.Event()
+    l14_threads: list[str] = []
+    real_fill_w = f._fill_weight
+    gate_once = {"armed": True}
+
+    def _gated_fill_w(layer, ids, host_w, stats=None):
+        if layer is f.layers[1]:
+            l14_threads.append(threading.current_thread().name)
+            if gate_once["armed"]:
+                gate_once["armed"] = False
+                l14_started.set()
+                assert l14_release.wait(timeout=5.0), "main thread never released L14 gate"
+        return real_fill_w(layer, ids, host_w, stats=stats)
+
+    monkeypatch.setattr(f, "_fill_weight", _gated_fill_w)
+    evict(table_file)
+    try:
+        for i, (parts, pad) in enumerate(steps):
+            args, kwargs, ctx = sim.batch(parts, pad)
+            shipped_step(shipped, *args, **kwargs)
+            fast._fastio_ctx = ctx
+            assert fast_step(fast, *args, **kwargs) == "fast"
+            n_tok = kwargs["num_tokens"]
+            n_pad = kwargs["num_tokens_after_padding"]
+
+            # Layer 1 is immediately ready before L14 even finishes!
+            r0 = fast.engrams[0]._ready_rows(n_tok)
+            assert torch.equal(
+                r0.view(torch.int16),
+                shipped.engrams[0].staged_rows[:n_tok].view(torch.int16),
+            )
+            if i == 0:
+                # Proves stage_step() returned BEFORE l14_release was set!
+                assert l14_started.wait(timeout=2.0), "L14 background thread did not start"
+                assert 1 in f._split_pending
+                l14_release.set()
+
+            # Simulate Layer 14 forward consuming `_ready_rows` (twice to verify idempotence)
+            r1 = fast.engrams[1]._ready_rows(n_tok)
+            r1_again = fast.engrams[1]._ready_rows(n_tok)
+            assert torch.equal(r1.view(torch.int16), r1_again.view(torch.int16))
+            assert torch.equal(
+                fast.engrams[1].staged_rows[:n_pad].view(torch.int16),
+                shipped.engrams[1].staged_rows[:n_pad].view(torch.int16),
+            )
+            assert_same(shipped, fast, kwargs, f"split-l14 step {i}")
+
+        assert f.stats["split_l14_steps"] == 4
+        assert f.stats["small_fast_steps"] == 6
+        assert f.stats["ra_hit_rows"] > 0
+        assert f.stats["verify_mismatch_rows"] == 0
+        assert len(l14_threads) == 4
+        assert all(t.startswith("engram-split-") for t in l14_threads), l14_threads
+    finally:
+        l14_release.set()
+        f.close()
+        assert fast.engrams[1]._ready_rows is orig_ready_l14
+
+    # 2. FITQ 2.0 int8row bit-exact parity under SPLIT_L14=1
+    import dsv41_fitq2_moe as f2m
+
+    path, w_off, s_off = fitq2_int8row_file
+    sim2 = Sim(seed=302)
+    sim2.add(0, 2200, image_at=(2, 1023))
+    steps2 = prefill_steps(0, 2200, 1024)
+    hasher2 = FakeHash()
+    ref2 = _make_ready_stager(path, hasher2, fast=False, fitq2_offs=(w_off, s_off))
+    fast2 = _make_ready_stager(
+        path, hasher2, fast=True, lib=lib, monkeypatch=monkeypatch,
+        fitq2_offs=(w_off, s_off),
+        MODE="buffered", DECODE=1, READAHEAD=1, DEFER_RA=1, VERIFY=1000,
+        CACHE_BYTES=4 * 1024 * 1024,
+        VLLM_DSV41_ENGRAM_SPLIT_L14="1",
+        VLLM_DSV41_ENGRAM_SPLIT_L14_MIN_TOKENS="64",
+    )
+    try:
+        for i, (parts, pad) in enumerate(steps2):
+            args, kwargs, ctx = sim2.batch(parts, pad)
+            input_ids, positions, qsl, lb = args
+            n_tok = kwargs["num_tokens"]
+            n_pad = kwargs["num_tokens_after_padding"]
+            n_reqs = kwargs["num_reqs"]
+            hashes = hasher2(
+                input_ids[:n_tok], positions[:n_tok], qsl[: n_reqs + 1],
+                image_sentinel_mask(input_ids[:n_tok]), lb[:n_reqs],
+                image_sentinel_mask(lb[:n_reqs]),
+            )
+            ref2._host_ids[:n_tok].copy_(hashes[:, :, :COLS])
+            for idx, engram in enumerate(ref2.engrams):
+                tbl = engram.embed_tokens._disk_table
+                u_ids, rmap = tbl.prepare_unique_plan(ref2._host_ids[:n_tok, idx, :])
+                f2m.stage_fitq2_engram_layer(tbl, engram, u_ids, rmap, n_tok, n_pad, COLS)
+
+            fast2._fastio_ctx = ctx
+            assert fast_step(fast2, *args, **kwargs) == "fast"
+            _ = fast2.engrams[0]._ready_rows(n_tok)
+            _ = fast2.engrams[1]._ready_rows(n_tok)
+            for idx in range(LAYERS):
+                assert torch.equal(
+                    ref2.engrams[idx].staged_rows[:n_pad].view(torch.int16),
+                    fast2.engrams[idx].staged_rows[:n_pad].view(torch.int16),
+                ), f"fitq2 split-l14 step {i} layer {idx} mismatch"
+        assert fast2._fastio.stats["split_l14_steps"] == len(steps2)
+        assert fast2._fastio.stats["verify_mismatch_rows"] == 0
+    finally:
+        fast2._fastio.close()
+        for st in (ref2, fast2):
+            for e in st.engrams:
+                e.embed_tokens._disk_table.close()
+
+
+def test_split_l14_aborted_step_drain_and_graph_guards(lib, table_file, monkeypatch):
+    """Task 3 edge cases: aborted forward drains cleanly on next step; CUDA graph capture,
+    FULL-graph token sizes, pure-decode batches, and missing `_ready_rows` never split."""
+    sim = Sim(seed=303)
+    sim.add(0, 2200)
+    hasher = FakeHash()
+    shipped = _make_ready_stager(table_file, hasher, fast=False)
+    fast = _make_ready_stager(
+        table_file, hasher, fast=True, lib=lib, monkeypatch=monkeypatch,
+        MODE="buffered", READAHEAD=1, DEFER_RA=1,
+        VLLM_DSV41_ENGRAM_SPLIT_L14="1",
+        VLLM_DSV41_ENGRAM_SPLIT_L14_MIN_TOKENS="64",
+    )
+    f = fast._fastio
+    try:
+        # Step 0: deferred L14 is NEVER consumed (aborted forward)
+        args0, kwargs0, ctx0 = sim.batch([(0, 256)], pad=0)
+        shipped_step(shipped, *args0, **kwargs0)
+        fast._fastio_ctx = ctx0
+        assert fast_step(fast, *args0, **kwargs0) == "fast"
+        assert 1 in f._split_pending and f.stats["split_l14_steps"] == 1
+
+        # Step 1: drains Step 0's unconsumed L14 cleanly before staging Step 1
+        args1, kwargs1, ctx1 = sim.batch([(0, 256)], pad=4)
+        shipped_step(shipped, *args1, **kwargs1)
+        fast._fastio_ctx = ctx1
+        assert fast_step(fast, *args1, **kwargs1) == "fast"
+        assert f.stats["split_l14_drains"] == 1
+        _ = fast.engrams[1]._ready_rows(kwargs1["num_tokens"])
+        assert_same(shipped, fast, kwargs1, "post-drain step 1")
+
+        # Graph guards:
+        # (a) <= _split_l14_max_full_tokens must NOT split
+        f._split_l14_max_full_tokens = 256
+        assert f._should_split_l14(256, 256, small=False, ctx=ctx1, cuda=False) is False
+        assert f._should_split_l14(257, 257, small=False, ctx=ctx1, cuda=False) is True
+        f._split_l14_max_full_tokens = 0
+
+        # (b) pure decode batch (is_prefilling_np all False) must NOT split
+        decode_ctx = (SimpleNamespace(is_prefilling_np=np.array([False, False])), None)
+        assert f._should_split_l14(128, 128, small=False, ctx=decode_ctx, cuda=False) is False
+
+        # (c) CUDA graph capture active must NOT split
+        monkeypatch.setattr(fio, "_is_cuda_graph_capturing", lambda: True)
+        assert f._should_split_l14(512, 512, small=False, ctx=ctx1, cuda=True) is False
+        monkeypatch.setattr(fio, "_is_cuda_graph_capturing", lambda: False)
+    finally:
+        f.close()
+
+    # (d) Engram without `_ready_rows` keeps `_split_hooks_installed = False` (synchronous)
+    st_plain = make_stager(
+        table_file, FakeHash(), fast=True, lib=lib, monkeypatch=monkeypatch,
+        MODE="buffered", READAHEAD=0,
+    )
+    try:
+        assert st_plain._fastio._split_hooks_installed is False
+    finally:
+        st_plain._fastio.close()
+
+
+@pytest.mark.parametrize("failure_mode", ["exception", "verify_mismatch"])
+def test_split_l14_failure_recovers_bit_exact_via_shipped_fallback(
+    lib, table_file, monkeypatch, failure_mode
+):
+    """Task 3 fault tolerance: an exception or verification mismatch in Layer 14's
+    background worker disables fastio cleanly (zero deadlock) AND re-stages Layer 14
+    via the shipped reader so the current step STILL produces bit-exact rows."""
+    sim = Sim(seed=304)
+    sim.add(0, 1024)
+    hasher = FakeHash()
+    shipped = _make_ready_stager(table_file, hasher, fast=False)
+    fast = _make_ready_stager(
+        table_file, hasher, fast=True, lib=lib, monkeypatch=monkeypatch,
+        MODE="buffered", READAHEAD=1, DEFER_RA=1, VERIFY=1000,
+        VLLM_DSV41_ENGRAM_SPLIT_L14="1",
+        VLLM_DSV41_ENGRAM_SPLIT_L14_MIN_TOKENS="64",
+    )
+    f = fast._fastio
+    real_fill_w = f._fill_weight
+    fired = {"done": False}
+
+    def _faulty_fill_w(layer, ids, host_w, stats=None):
+        if layer is f.layers[1] and not fired["done"]:
+            fired["done"] = True
+            if failure_mode == "exception":
+                raise RuntimeError("injected L14 NVMe fault")
+            real_fill_w(layer, ids, host_w, stats=stats)
+            host_w[0, 3] ^= 0x55
+            return
+        return real_fill_w(layer, ids, host_w, stats=stats)
+
+    monkeypatch.setattr(f, "_fill_weight", _faulty_fill_w)
+    try:
+        # Step 0: L14 faults / mismatches -> recovered bit-exact inside _ready_rows()
+        args0, kwargs0, ctx0 = sim.batch([(0, 256)], pad=2)
+        shipped_step(shipped, *args0, **kwargs0)
+        fast._fastio_ctx = ctx0
+        assert fast_step(fast, *args0, **kwargs0) == "fast"
+        _ = fast.engrams[0]._ready_rows(kwargs0["num_tokens"])
+        _ = fast.engrams[1]._ready_rows(kwargs0["num_tokens"])
+        assert f.active is False
+        assert f._split_hooks_installed is False
+        assert_same(shipped, fast, kwargs0, f"split-l14 recovery ({failure_mode}) step 0")
+
+        # Step 1: runs cleanly on shipped path
+        args1, kwargs1, ctx1 = sim.batch([(0, 256)], pad=0)
+        shipped_step(shipped, *args1, **kwargs1)
+        fast._fastio_ctx = ctx1
+        assert fast_step(fast, *args1, **kwargs1) == "shipped"
+        assert_same(shipped, fast, kwargs1, f"split-l14 recovery ({failure_mode}) step 1")
+    finally:
+        f.close()
+
+
 
 

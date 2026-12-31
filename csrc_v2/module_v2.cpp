@@ -81,6 +81,27 @@ void fitq2_moe_prefill_a8(const at::Tensor& x, const at::Tensor& topk_ids, const
                           const at::Tensor& expert_map, int64_t gu_rot_in, int64_t gu_rot_out, int64_t dn_rot_in,
                           int64_t dn_rot_out, int64_t a8_block_size, int64_t inter, double swiglu_limit,
                           at::Tensor& out, at::Tensor& ws, int64_t max_w);
+
+void fitq2_fused_dual_plain8_a8(const at::Tensor& x, const at::Tensor& streams_a, const at::Tensor& s_row_a,
+                                const at::Tensor& sign_in_a, const at::Tensor& out_signs_a, int64_t rot_in_a,
+                                int64_t rot_out_a, double unit_a, double centre_a, const at::Tensor& streams_b,
+                                const at::Tensor& s_row_b, const at::Tensor& sign_in_b, const at::Tensor& out_signs_b,
+                                int64_t rot_in_b, int64_t rot_out_b, double unit_b, double centre_b,
+                                int64_t a8_block_size, at::Tensor& out);
+
+void fitq2_repack_moe_stage_major(at::Tensor& gu_streams, at::Tensor& dn_streams, const at::Tensor& expert_meta,
+                                  int64_t hidden, int64_t inter);
+
+int64_t fitq2_moe_waved_kernel_info(bool gu, bool decode, int64_t ctas, int64_t what, int64_t max_w, int64_t layout,
+                                    int64_t code_family);
+
+void fitq2_moe_fused_ex(const at::Tensor& x, const at::Tensor& topk_ids, const at::Tensor& topk_w,
+                        const at::Tensor& gu_streams, const at::Tensor& dn_streams, const at::Tensor& gu_srow,
+                        const at::Tensor& dn_srow, const at::Tensor& gu_out_signs, const at::Tensor& dn_out_signs,
+                        const at::Tensor& gu_sign_in, const at::Tensor& dn_sign_in, const at::Tensor& expert_meta,
+                        const at::Tensor& expert_map, int64_t gu_rot_in, int64_t gu_rot_out, int64_t dn_rot_in,
+                        int64_t dn_rot_out, int64_t a8_block_size, int64_t inter, double swiglu_limit, at::Tensor& out,
+                        at::Tensor& ws, int64_t max_w, int64_t layout, int64_t code_family);
 #endif
 
 TORCH_LIBRARY(_fitq2_C, m) {
@@ -127,6 +148,24 @@ TORCH_LIBRARY(_fitq2_C, m) {
       "Tensor dn_sign_in, Tensor expert_meta, Tensor expert_map, int gu_rot_in, int gu_rot_out, "
       "int dn_rot_in, int dn_rot_out, int a8_block_size, int inter, float swiglu_limit, "
       "Tensor(a!) out, Tensor(b!) ws, int max_w=0) -> ()");
+  m.def(
+      "fitq2_fused_dual_plain8_a8(Tensor x, Tensor streams_a, Tensor s_row_a, Tensor sign_in_a, Tensor out_signs_a, "
+      "int rot_in_a, int rot_out_a, float unit_a, float centre_a, Tensor streams_b, Tensor s_row_b, "
+      "Tensor sign_in_b, Tensor out_signs_b, int rot_in_b, int rot_out_b, float unit_b, float centre_b, "
+      "int a8_block_size, Tensor(a!) out) -> ()");
+  m.def(
+      "fitq2_repack_moe_stage_major(Tensor(a!) gu_streams, Tensor(b!) dn_streams, Tensor expert_meta, "
+      "int hidden, int inter) -> ()");
+  m.def(
+      "fitq2_moe_waved_kernel_info(bool gu, bool decode, int ctas, int what, int max_w=48, int layout=0, "
+      "int code_family=0) -> int",
+      &fitq2_moe_waved_kernel_info);
+  m.def(
+      "fitq2_moe_fused_ex(Tensor x, Tensor topk_ids, Tensor topk_w, Tensor gu_streams, Tensor dn_streams, "
+      "Tensor gu_srow, Tensor dn_srow, Tensor gu_out_signs, Tensor dn_out_signs, Tensor gu_sign_in, "
+      "Tensor dn_sign_in, Tensor expert_meta, Tensor expert_map, int gu_rot_in, int gu_rot_out, "
+      "int dn_rot_in, int dn_rot_out, int a8_block_size, int inter, float swiglu_limit, "
+      "Tensor(a!) out, Tensor(b!) ws, int max_w=0, int layout=0, int code_family=0) -> ()");
 #endif
 }
 
@@ -138,6 +177,9 @@ TORCH_LIBRARY_IMPL(_fitq2_C, CUDA, m) {
   m.impl("fitq2_shared_mlp_a8", &fitq2_shared_mlp_a8);
   m.impl("fitq2_linear_prefill_a8", &fitq2_linear_prefill_a8);
   m.impl("fitq2_moe_prefill_a8", &fitq2_moe_prefill_a8);
+  m.impl("fitq2_fused_dual_plain8_a8", &fitq2_fused_dual_plain8_a8);
+  m.impl("fitq2_repack_moe_stage_major", &fitq2_repack_moe_stage_major);
+  m.impl("fitq2_moe_fused_ex", &fitq2_moe_fused_ex);
 #endif
 }
 

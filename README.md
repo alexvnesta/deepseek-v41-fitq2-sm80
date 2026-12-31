@@ -1,6 +1,6 @@
 # DeepSeek-V4.1-Flash FITQ 2.0 Serving Stack for Ampere (`sm_80`)
 
-Clean-room Apache-2.0 CUDA kernels (`csrc_v2/_fitq2_C.so`), C11 `O_DIRECT` asymmetric LFU-Clock Engram offload (`serve/engram_fastio.c`), and vLLM `0.35.0` serving overlays built for **2× 80 GB NVIDIA Ampere (`sm_80`)** GPUs (A100 80 GB PCIe/SXM and unlocked 80 GB CMP 170HX).
+Clean-room Apache-2.0 CUDA kernels (`csrc_v2/_fitq2_C.so`, `csrc_v2/_sm80_router_C.so`), C11 `O_DIRECT` asymmetric LFU-Clock Engram offload (`serve/engram_fastio.c`), and vLLM `0.35.0` serving overlays built for **2× 80 GB NVIDIA Ampere (`sm_80`)** GPUs (A100 80 GB PCIe/SXM and unlocked 80 GB CMP 170HX).
 
 - **Pre-quantized & HEALED weights on Hugging Face:**
   - **DeepSeek-V4.1-Flash-1214 (unpruned 384E, 2.12 bpw HEALED, full vision, uncompressed `int8row` Engram):** [`alexvnesta/DeepSeek-V4.1-Flash-1214-FITQ2-2.12bpw`](https://huggingface.co/alexvnesta/DeepSeek-V4.1-Flash-1214-FITQ2-2.12bpw)
@@ -17,11 +17,12 @@ Clean-room Apache-2.0 CUDA kernels (`csrc_v2/_fitq2_C.so`), C11 `O_DIRECT` asymm
 
 | Metric | Result (`2× A100 80 GB PCIe`, `TP=2`, `409.6K` ctx) |
 |---|---|
-| **Official `local-llm-bench` decode (`T=1.0`, `c=1`)** | **`136.8–145.6 tok/s`** (`145.6` @ 2K; `5.3×–5.6×` local `Hy4.1-Flash 6.0 bpw`) |
-| **12-domain paired probe (`c=1` / `c=4` agg, `T=1.0`)** | **`177.7 tok/s` (`c=1`) / `343.9 tok/s` (`c=4` agg)** · **`358.6 tok/s`** code-edit (`T=0.0`) |
-| **Cold 32K–138.1K prefill (0% prefix cache)** | **`7,024–7,061 tok/s`** (32K) — **`6,848 tok/s`** at `138.1K` (**`9/9` NIAH PASS**) |
-| **Cached 32K prefix prefill** | **`137,067–138,359 tok/s`** (`0.18s` TTFT) |
-| **HBM KV capacity (`fp8` MLA)** | **`1,826,441` tokens (`4.46×` full 409.6K context)** *(calibrated `fq2` MTP)* |
+| **Official `local-llm-bench` decode (`T=1.0`, `c=1`)** | **`144.5–150.8 tok/s`** (`149.4` @ 1K, `150.8` @ 2K; `5.8×` local `Hy4.1-Flash 6.0 bpw`) |
+| **12-domain paired probe (`c=1` / `c=4` agg, `T=1.0`)** | **`186.5 tok/s` (`c=1`, `15.86 ms/step`) / `372.6 tok/s` (`c=4` agg)** · **`203.6 tok/s`** at `T=1.0, top_p=0.95` (`0.00 ms` top-p overhead) |
+| **Mixed concurrency (`3` decoders + `1` cold `24K` prefill)** | **`130.7 ms` ITL p99** (`-57.9%` vs `310.5 ms`) · **`115–127 tok/s`** concurrent decode (`+49.6%`) with `LONG_PREFILL_THRESHOLD=512` |
+| **Cold 32K–162.2K prefill (0% prefix cache)** | **`7,786–8,046 tok/s`** (`32K–64K`) — **`7,598 tok/s`** at **`162.2K`** (**`9/9` NIAH PASS**, `94.4%` of peak) |
+| **Cached 32K prefix prefill** | **`122,031–137,067 tok/s`** (`0.18–0.20s` TTFT, `99.5%` hit) |
+| **HBM KV capacity (`fp8` MLA)** | **`1,755,949` tokens (`4.29×` full 409.6K context)** *(calibrated `fq2` MTP + pinned L2 ARC CPU offload)* |
 | **Held-out 7-domain `fitq eval` (post-`+0 B` HEAL)** | **`0.0190` geom-mean KL** (`7/7` domains improved, Wilcoxon `p = 4.44e-9`, `0` code/structured HC flips) |
 | **Official `local-llm-bench` accuracy (`effort=high`)** | **`48/48 (100%)` Reasoning** (`8.4s` med) · **`22/22 (100%)` Agency** · **`57/60 (95%)` HumanEval-Remix** |
 | **Vision** | **Full exact BF16 vision tower**, CPU-offloaded with async 2-buffer H2D prefetch (`0 B` persistent VRAM) |
@@ -30,7 +31,7 @@ Clean-room Apache-2.0 CUDA kernels (`csrc_v2/_fitq2_C.so`), C11 `O_DIRECT` asymm
 
 ## Quick Start: Build the Patched vLLM `0.35.0` Container
 
-Our DeepSeek-V4.1-Flash container layers cleanly on top of official `vllm/vllm-openai:v0.35.0` + [`ToyBox456/vllm-dsv41-fitq`](https://github.com/ToyBox456/vllm-dsv41-fitq), compiling our SM80 FITQ 2.0 CUDA kernels (`csrc_v2/_fitq2_C.so`, strict IEEE RNE, zero `--use_fast_math`) and applying all serving patches automatically:
+Our DeepSeek-V4.1-Flash container layers cleanly on top of official `vllm/vllm-openai:v0.35.0` + [`ToyBox456/vllm-dsv41-fitq`](https://github.com/ToyBox456/vllm-dsv41-fitq), compiling our SM80 FITQ 2.0 CUDA kernels (`csrc_v2/_fitq2_C.so` and `csrc_v2/_sm80_router_C.so`, strict IEEE RNE, zero `--use_fast_math`) and applying all serving patches automatically:
 
 ```bash
 git clone https://github.com/alexvnesta/deepseek-v41-fitq2-sm80.git
@@ -40,7 +41,7 @@ cd deepseek-v41-fitq2-sm80
 ./serve/build_dsv41_fitq2_image.sh
 ```
 
-> **Why vLLM `0.35.0` instead of `0.36.0`?** Diffing `vllm/models/deepseek_v41/nvidia/` between `v0.35.0` and `v0.36.0` shows 9/11 files are byte-for-byte identical, and the two small changes only affect `PP>1` sequence-parallelism and helper module moves. `ToyBox456/vllm-dsv41-fitq` and our SHA-256-pinned SM80 patches cleanly target `v0.35.0` with zero SM80 performance left on the table.
+> **Why vLLM `0.35.0` instead of `0.36.0`?** Upstream `v0.35.0` retains the native `specialized_decode/ampere/` CuTe DSL kernels (Sparse MLA, mHC, Lamport AllGather, Sharded Markov) while we cherry-pick the key `v0.36.0` wins directly into our SHA-256-pinned overlay (`PR #66792` exact Triton top-k/top-p, `PR #72219` lossless `draft_temperature_scale`, and `#74126`/`#74588`/`#70550`/`#77451` stability fixes).
 
 ---
 
@@ -80,24 +81,28 @@ Useful launcher environment overrides:
 ## Key Optimizations Included
 
 1. **SM80 FITQ 2.0 CUDA Kernels (`csrc_v2/`):**
-   - `fitq2_fast.cu`: persistent `mma.m16n8k32` (`u8 × s8`) fused MoE with `cp.async` staging, dynamic `GemmSmem` sizing (`max_w`), carry-free `IADD3` decode for `fq0p5..fq6` + `plain8`, and `FITQ2_HEAVY_FIRST` expert scheduling.
-   - `fitq2_grouped_woa_and_prefill.cu`: single-launch batched `wo_a`, cooperative-grid fused shared-MLP (`M <= 32`), and tiled `TR=64` prefill GEMM/MoE (`M >= 192` / `M >= 2048`).
-   - Full FITQ 2.0 VRAM reclaim (`VLLM_FITQ2_LINEAR_MODE=a8`, `WO_A_A8=1`, `LM_HEAD_A8=1`, `EMBED_INT8=1`).
-2. **Native C11 ABI 3 Engram FastIO (`serve/engram_fastio.c`, `serve/dsv41_engram_fastio.py`):**
-   - Multi-threaded `O_DIRECT` + `preadv` reader with scan-resistant two-pass 2-bit LFU-Clock RAM cache (`+0 B` metadata overhead), asymmetric per-rank sizing (`TP0,TP1`), `batch=1` parallel decode miss fan-out, and async background hot-row persistence (`VLLM_DSV41_ENGRAM_FASTIO_WARM_DIR`).
-3. **Engram WKV & TP=2 Comm (`serve/dsv41_engram_wkv_opt.py`, `serve/patch_ampere_one_shot_tp2.py`):**
-   - Compact/replicated Engram WKV prefill eliminating ~200 MiB/chunk PCIe AllGather, plus one-shot Lamport TP=2 all-reduce.
-4. **CPU-Offloaded Exact Vision (`serve/dsv41_vision_offload.py`):**
-   - Keeps the exact BF16 vision tower in host RAM with 2-buffer async H2D prefetch (`0 B` persistent VRAM).
-5. **Lossless DSpark Speculative Decoding (`DSpark k=5`, `probabilistic` + `block` rejection) & Calibrated MTP Compression (`personalize/compress_dsv41_mtp_fq2.py`):**
+   - `fitq2_fast.cu`: persistent `mma.m16n8k32` (`u8 × s8`) fused MoE with load-time in-place `(kt0, kt1)`-interleaved **`stage_major`** repack (`0-ULP` bit-exact, `LDS.64`/`LDS.128`, bank-conflict-free `perm_wc20` for `fq2p5`, `0.2 s` load-time repack, `0 B` permanent VRAM), specialized 5-code DSv4.1 L1-Icache decode kernels (`63.5 / 69.2 KiB`), cooperative `V=8` `fq1p5` warp-shuffle decode, odd-`c2` `0.5f` unit-fold + `IADD3` offload, `L2::evict_first` streaming hints, and `FITQ2_HEAVY_FIRST` scheduling.
+   - `fitq2_grouped_woa_and_prefill.cu` & `fitq2_linear_fast.cu`: dedicated `shared_mlp_coop_plain8` (`M <= 24`, `120 <= 124` CTAs), `grouped_woa` decode Split-K extended to `M <= 32`, 1-launch dual-`sign_in` `fused_wqa_wkv`, `OCC=3` `linear_plain8` (`1,456 GB/s` on `lm_head`), and tiled `TR=64` prefill GEMM/MoE.
+   - `sm80_router_mma.cu` (`_sm80_router_C.so`): 2-launch non-cooperative SM80 BF16 MMA + `REDUX.SYNC.MAX.U32` fused `sqrtsoftplus` / VL-sentinel / Top-K router (`0.0000%` flip rate, `1.54×–2.20×` faster than stock cuBLAS + Triton top-k across `M=1..64`).
+   - Full FITQ 2.0 VRAM reclaim (`VLLM_FITQ2_LINEAR_MODE=a8`, `WO_A_A8=1`, `LM_HEAD_A8=1`, `EMBED_INT8=1`, `WorkspaceManager` aliasing).
+2. **PCIe Gen4 TP=2 Comm & Concurrency (`serve/sm80_ce_all_reduce.py`, `serve/patch_sm80_prefill_ar_overlap.py`, `serve/patch_ampere_one_shot_tp2.py`):**
+   - One-shot Lamport TP=2 AllReduce for decode (`M <= 128`), Copy-Engine DMA (`cuMemcpyDtoDAsync` over `symm_mem` UVA, `0 B` CachingAllocator overhead) for `M >= 512`, and zero-double-MoE split-half prefill AR overlap for `M >= 1536` (`+13.3%` cold 64K prefill, `+14.0%` 135K–162K prefill).
+   - Mixed-concurrency defaults (`LONG_PREFILL_THRESHOLD=512`, `KV_EVICTION_POLICY=arc`, expanded decode/replay CUDA graphs, cache-aware admission, and `32 MiB` chunked `cudaHostRegister` fix for pinned L2 CPU KV DMA on both TP ranks).
+3. **SM80 Speculative Decoding & Sampling (`serve/patch_sm80_sharded_markov.py`, `serve/patch_topk_topp_triton.py`, `serve/patch_draft_temp_scale.py`):**
+   - Unlocked CuTe DSL `ShardedMarkovSampling` on SM80 (`probabilistic` + `block` lossless DSpark `k=5`, skipping draft LM-head AllGather), exact vLLM `0.36.0` Triton `top-k/top-p` (`PR #66792`, `0.00 ms` `top_p=0.95` penalty), and configurable lossless `draft_temperature_scale` (`PR #72219`).
+4. **Native C11 ABI 3 Engram FastIO (`serve/engram_fastio.c`, `serve/dsv41_engram_fastio.py`, `serve/dsv41_engram_wkv_opt.py`):**
+   - Multi-threaded `O_DIRECT` + `preadv` reader with scan-resistant 2-bit LFU-Clock RAM cache (`18,74` GiB asymmetric / `auto`), `ra_max=8` thread cap + atomic `urgent_pending` decode preemption, deferred background read-ahead, pre-warmed fused Triton `int8row` decode, eager/breakable-PIECEWISE Layer-14 split-stage overlap, and compact/replicated Engram WKV prefill.
+5. **CPU-Offloaded Exact Vision & Optional Runtime Weightless Abliteration (`serve/dsv41_vision_offload.py`, `serve/dsv41_ablation.py`):**
+   - Full exact BF16 vision tower in host RAM with 2-buffer async H2D prefetch (`0 B` persistent VRAM), plus optional CUDA-graph-safe rank-1 orthogonal residual projection (`VLLM_DSV41_ABLATION_GGUF`, disabled by default).
+6. **Calibrated MTP Compression (`personalize/compress_dsv41_mtp_fq2.py`):**
    - Zero-copy MTP overlay builder supporting live target-aligned activation Hessians, batched GPU LDLQ, `rot_out=128`, `srow_refit`, and routing-aware mixed-precision expert code maps.
 
 ---
 
 ## Repository Layout
 
-- `csrc_v2/`: FITQ 2.0 SM80 CUDA/C++ kernels (`_fitq2_C.so`) and optional INT8 DSpark shortlist kernel (`_dspark_shortlist_C.so`).
-- `serve/`: vLLM `0.35.0` patchers, FITQ 2.0 loader/MoE runtime, C11 Engram FastIO, standalone Dockerfile (`Dockerfile.dsv41-fitq2-standalone`), build script (`build_dsv41_fitq2_image.sh`), and portable launcher (`run_dsv41_fitq2_serve.sh`).
+- `csrc_v2/`: FITQ 2.0 SM80 CUDA/C++ kernels (`_fitq2_C.so`, `_sm80_router_C.so`) and optional INT8 DSpark shortlist kernel (`_dspark_shortlist_C.so`).
+- `serve/`: vLLM `0.35.0` patchers, FITQ 2.0 loader/MoE runtime, C11 Engram FastIO, SM80 CE-DMA AllReduce, standalone Dockerfile (`Dockerfile.dsv41-fitq2-standalone`), build script (`build_dsv41_fitq2_image.sh`), and portable launcher (`run_dsv41_fitq2_serve.sh`).
 - `personalize/`: Zero-copy MTP compressor (`compress_dsv41_mtp_fq2.py`) and overlay relinker (`relink_mtp_overlay.py`).
 - `csrc/` & `ref/`: Clean-room FITQ 1.0 CUDA kernels and NumPy reference oracle.
 - `tools/`: Kernel build driver (`build_v2.py`), release chart generator (`generate_release_charts.py`), and benchmarking utilities.

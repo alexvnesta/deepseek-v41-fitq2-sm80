@@ -34,6 +34,11 @@ Environment variables:
   - ``VLLM_FITQ2_PACK_THREADS``: parallel ``os.preadv`` threads per rank (default 8)
   - ``VLLM_FITQ2_PREPACK_CACHE_DIR``: optional fast TP=2 prepack cache directory
   - ``VLLM_FITQ2_VERIFY_HASHES``: ``open`` (default), ``lazy``, or ``full``
+  - ``VLLM_FITQ2_MOE_STAGE_MAJOR``: ``1`` (default) repacks MoE weights in-place at load time
+    into CTA-stage-contiguous ``(kt0, kt1)``-interleaved ``stage_major`` layout (0-ULP bit-exact,
+    ~8 MiB temp scratch, ~0.2s total across 43L); ``0`` keeps ``input_major`` for A/B comparison
+  - ``VLLM_FITQ2_MOE_DSV41_ICACHE``: ``1`` (default) uses specialized 5-code DSv4.1 L1-Icache
+    MoE kernels (``fq1p5..fq3``) when all layer experts fall within codes ``4..8``
 """
 from __future__ import annotations
 
@@ -380,6 +385,46 @@ def _get_checkpoint(model_dir: str | Path):
     return ckpt
 
 
+def _try_get_vllm_workspace_manager(device: torch.device) -> Any | None:
+    """Return vLLM's active ``WorkspaceManager`` for ``device`` when aliasing is enabled."""
+    if os.environ.get("VLLM_FITQ2_SHARE_WORKSPACE", "1").strip() == "0":
+        return None
+    if device.type != "cuda":
+        return None
+    try:
+        from vllm.v1.worker.workspace import (
+            current_workspace_manager,
+            is_workspace_manager_initialized,
+        )
+    except Exception:
+        return None
+    if not is_workspace_manager_initialized():
+        return None
+    try:
+        wm = current_workspace_manager()
+    except Exception:
+        return None
+    wm_dev = getattr(wm, "_device", None)
+    if wm_dev is not None:
+        dev_idx = device.index if device.index is not None else torch.cuda.current_device()
+        wm_idx = wm_dev.index if wm_dev.index is not None else dev_idx
+        if wm_dev.type != device.type or wm_idx != dev_idx:
+            return None
+    return wm
+
+
+def _workspace_manager_can_fit(wm: Any, req_bytes: int) -> bool:
+    """Return True if ``wm`` is unlocked (can grow) or already holds at least ``req_bytes``."""
+    try:
+        if not wm.is_locked():
+            return True
+        ws_id = wm._get_workspace_id()
+        cur_ws = wm._current_workspaces[ws_id]
+        return int(wm._workspace_size_bytes(cur_ws)) >= int(req_bytes)
+    except Exception:
+        return False
+
+
 def _get_shared_workspace(
     device: torch.device,
     max_rows: int,
@@ -388,19 +433,22 @@ def _get_shared_workspace(
     topk: int,
     local_experts: int,
     a8_block_size: int,
+    *,
+    req_words: int | None = None,
 ) -> tuple[torch.Tensor, int]:
     """Allocate or reuse one shared ``int32`` GPU workspace across all FITQ 2.0 layers."""
-    fitq2_ops = _load_fitq2_ops()
-    req_words = int(
-        fitq2_ops.fitq2_moe_workspace_size(
-            int(max_rows),
-            int(hidden_size),
-            int(intermediate_size),
-            int(topk),
-            int(local_experts),
-            int(a8_block_size),
+    if req_words is None:
+        fitq2_ops = _load_fitq2_ops()
+        req_words = int(
+            fitq2_ops.fitq2_moe_workspace_size(
+                int(max_rows),
+                int(hidden_size),
+                int(intermediate_size),
+                int(topk),
+                int(local_experts),
+                int(a8_block_size),
+            )
         )
-    )
     key = (device.type, device.index if device.index is not None else 0)
     prev = _FITQ2_SHARED_WS.get(key)
     if prev is not None and prev[0].numel() >= req_words and prev[1] >= max_rows:
@@ -753,8 +801,15 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
         self.a8_block_size = 128
         self._has_plain8_experts = False
         self._max_w = 48
+        self._stage_major = False
+        self._dsv41_5code = False
+        self._can_use_waved_ex = False
 
         self._ws_max_rows = 0
+        self._ws_topk = 0
+        self._ws_req_words = 0
+        self._ws_words_by_m: dict[int, int] = {}
+        self._use_vllm_workspace = False
         self._ws: torch.Tensor | None = None
 
     @property
@@ -905,17 +960,132 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
                     self.layer_idx,
                 )
 
-            ws, ws_rows = _get_shared_workspace(
-                device=device,
-                max_rows=self._max_num_batched_tokens,
-                hidden_size=self.hidden_size,
-                intermediate_size=self.intermediate_size,
-                topk=int(layer.top_k),
-                local_experts=self.num_local_experts,
-                a8_block_size=self.a8_block_size,
+            fitq2_ops = _load_fitq2_ops()
+            self._ws_topk = int(layer.top_k)
+
+            # Wave D: 5-code DSv4.1 L1-Icache dispatch (codes 4..8: fq1p5..fq3) and in-place
+            # load-time stage_major repack (zero checkpoint change, <=8.4 MiB temp scratch).
+            all_codes = tuple(packed_t["gu_codes_present"]) + tuple(packed_t["dn_codes_present"])
+            want_dsv41_icache = (
+                os.environ.get("VLLM_FITQ2_MOE_DSV41_ICACHE", "1").strip().lower()
+                not in ("", "0", "false", "off")
             )
-            self._ws = ws
-            self._ws_max_rows = ws_rows
+            self._dsv41_5code = (
+                bool(all_codes)
+                and all(4 <= int(c) <= 8 for c in all_codes)
+                and want_dsv41_icache
+            )
+            def _is_pow2(v: int) -> bool:
+                return v > 0 and (v & (v - 1)) == 0
+
+            force_gen_active = False
+            if hasattr(fitq2_ops, "fitq2_moe_debug_knob"):
+                try:
+                    force_gen_active = int(fitq2_ops.fitq2_moe_debug_knob(_KNOB_FORCE_GENERAL, -1)) != 0
+                except Exception:
+                    force_gen_active = False
+
+            fast2_ok = (
+                not self._force_plain8_general
+                and not force_gen_active
+                and layer.fitq2_gu_streams.is_cuda
+                and layer.fitq2_dn_streams.is_cuda
+                and (layer.fitq2_gu_streams.data_ptr() & 15) == 0
+                and (layer.fitq2_dn_streams.data_ptr() & 15) == 0
+                and self.hidden_size >= 256
+                and (self.hidden_size % 256) == 0
+                and self.intermediate_size >= 128
+                and (self.intermediate_size % 128) == 0
+                and self.a8_block_size == 128
+                and 1 <= self._ws_topk <= 64
+                and 1 <= self.num_local_experts <= 4096
+                and self.num_global_experts >= 1
+                and _is_pow2(self.gu_rot_in)
+                and self.gu_rot_in <= 4096
+                and (self.hidden_size % self.gu_rot_in) == 0
+                and _is_pow2(self.gu_rot_out)
+                and self.gu_rot_out <= 128
+                and (self.intermediate_size % self.gu_rot_out) == 0
+                and _is_pow2(self.dn_rot_in)
+                and self.dn_rot_in <= 4096
+                and (self.intermediate_size % self.dn_rot_in) == 0
+                and _is_pow2(self.dn_rot_out)
+                and self.dn_rot_out <= 128
+                and (self.hidden_size % self.dn_rot_out) == 0
+                and (self.gu_rot_in <= 128 or self.hidden_size * 4 <= 48 * 1024)
+                and (self.dn_rot_in <= 128 or self.intermediate_size * 4 <= 48 * 1024)
+                and (self.gu_rot_in <= 1 or layer.fitq2_gu_sign_in.numel() > 0)
+                and (self.gu_rot_out <= 1 or layer.fitq2_gu_out_signs.numel() > 0)
+                and (self.dn_rot_in <= 1 or layer.fitq2_dn_sign_in.numel() > 0)
+                and (self.dn_rot_out <= 1 or layer.fitq2_dn_out_signs.numel() > 0)
+            )
+            self._can_use_waved_ex = fast2_ok and hasattr(fitq2_ops, "fitq2_moe_fused_ex")
+            want_stage_major = (
+                os.environ.get("VLLM_FITQ2_MOE_STAGE_MAJOR", "1").strip().lower()
+                not in ("", "0", "false", "off")
+            )
+            if (
+                want_stage_major
+                and self._can_use_waved_ex
+                and hasattr(fitq2_ops, "fitq2_repack_moe_stage_major")
+            ):
+                fitq2_ops.fitq2_repack_moe_stage_major(
+                    layer.fitq2_gu_streams,
+                    layer.fitq2_dn_streams,
+                    layer.fitq2_expert_meta,
+                    int(self.hidden_size),
+                    int(self.intermediate_size),
+                )
+                self._stage_major = True
+                logger.info_once(
+                    "FITQ 2.0 MoE Wave D stage_major repack enabled (VLLM_FITQ2_MOE_STAGE_MAJOR=1, "
+                    "dsv41_5code=%s, 0-ULP bit-exact)",
+                    self._dsv41_5code,
+                )
+            else:
+                self._stage_major = False
+
+            req_words = int(
+                fitq2_ops.fitq2_moe_workspace_size(
+                    int(self._max_num_batched_tokens),
+                    int(self.hidden_size),
+                    int(self.intermediate_size),
+                    int(self._ws_topk),
+                    int(self.num_local_experts),
+                    int(self.a8_block_size),
+                )
+            )
+            self._ws_req_words = req_words
+            self._ws_words_by_m.clear()
+            wm = _try_get_vllm_workspace_manager(device)
+            if wm is not None and _workspace_manager_can_fit(wm, req_words * 4):
+                # Reserve peak prefill capacity before lock_workspace() without retaining
+                # a persistent tensor reference (so later WorkspaceManager growth frees
+                # the old buffer cleanly and reclaims the entire standalone workspace).
+                if not wm.is_locked():
+                    wm.get_simultaneous(((req_words,), torch.int32))
+                self._ws = None
+                self._ws_max_rows = int(self._max_num_batched_tokens)
+                self._use_vllm_workspace = True
+                logger.info_once(
+                    "FITQ 2.0 MoE workspace aliased into vLLM WorkspaceManager "
+                    "(%.2f MiB peak; VLLM_FITQ2_SHARE_WORKSPACE=1)",
+                    (req_words * 4) / (1024.0 * 1024.0),
+                )
+            else:
+                ws, ws_rows = _get_shared_workspace(
+                    device=device,
+                    max_rows=self._max_num_batched_tokens,
+                    hidden_size=self.hidden_size,
+                    intermediate_size=self.intermediate_size,
+                    topk=int(layer.top_k),
+                    local_experts=self.num_local_experts,
+                    a8_block_size=self.a8_block_size,
+                    req_words=req_words,
+                )
+                self._ws = ws
+                self._ws_max_rows = ws_rows
+                self._use_vllm_workspace = False
 
             logger.debug(
                 "FITQ 2.0 MoE layer %d%s rank %d/%d: %d/%d experts, gu_codes=%s, dn_codes=%s, "
@@ -983,6 +1153,16 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
                 fitq2_ops.fitq2_moe_debug_knob(_KNOB_FORCE_GENERAL, prev)
             return
 
+        # Wave D: stage_major layout (0-ULP bit-exact, beats TR=64 input_major even at M=2048).
+        if getattr(self, "_stage_major", False):
+            fitq2_ops.fitq2_moe_fused_ex(
+                *base_args,
+                self._max_w,
+                1,
+                1 if getattr(self, "_dsv41_5code", False) else 0,
+            )
+            return
+
         # Track 3 Kernel C2: dispatch very large MoE prefill batches (M >= 2048) to TR=64
         # (measured +2-5% at M=2048 on A100; TR=32 stays faster for M <= 1024).
         m_cur = int(x_slice.shape[0])
@@ -996,7 +1176,54 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
             fitq2_ops.fitq2_moe_prefill_a8(*call_args)
             return
 
+        # Wave D fallback when VLLM_FITQ2_MOE_STAGE_MAJOR=0: still use 5-code L1-Icache kernel.
+        if getattr(self, "_dsv41_5code", False) and getattr(self, "_can_use_waved_ex", False):
+            fitq2_ops.fitq2_moe_fused_ex(*base_args, self._max_w, 0, 1)
+            return
+
         fitq2_ops.fitq2_moe_fused(*call_args)
+
+    def _acquire_moe_workspace(
+        self,
+        fitq2_ops: Any,
+        m_rows: int,
+        device: torch.device,
+    ) -> torch.Tensor:
+        if self._use_vllm_workspace:
+            wm = _try_get_vllm_workspace_manager(device)
+            if wm is not None:
+                m_key = int(m_rows)
+                req_words = self._ws_words_by_m.get(m_key)
+                if req_words is None:
+                    req_words = int(
+                        fitq2_ops.fitq2_moe_workspace_size(
+                            m_key,
+                            int(self.hidden_size),
+                            int(self.intermediate_size),
+                            int(self._ws_topk),
+                            int(self.num_local_experts),
+                            int(self.a8_block_size),
+                        )
+                    )
+                    self._ws_words_by_m[m_key] = req_words
+                if _workspace_manager_can_fit(wm, req_words * 4):
+                    (ws_view,) = wm.get_simultaneous(((req_words,), torch.int32))
+                    return ws_view
+            # Clean fallback if WorkspaceManager was reset or locked below required size.
+            if self._ws is None:
+                ws, ws_rows = _get_shared_workspace(
+                    device=device,
+                    max_rows=max(self._ws_max_rows, int(m_rows)),
+                    hidden_size=self.hidden_size,
+                    intermediate_size=self.intermediate_size,
+                    topk=int(self._ws_topk),
+                    local_experts=self.num_local_experts,
+                    a8_block_size=self.a8_block_size,
+                )
+                self._ws = ws
+                self._ws_max_rows = ws_rows
+        assert self._ws is not None
+        return self._ws
 
     def apply(
         self,
@@ -1028,16 +1255,16 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
         )
 
         out = torch.empty_like(x_bf)
-        ws = self._ws
-        assert ws is not None
 
         if M <= self._ws_max_rows:
+            ws = self._acquire_moe_workspace(fitq2_ops, M, x_bf.device)
             self._launch_moe_fused(fitq2_ops, layer, x_bf, ids_i32, w_f, out, ws)
             return out
 
         step = self._ws_max_rows
         for s0 in range(0, M, step):
             s1 = min(M, s0 + step)
+            ws = self._acquire_moe_workspace(fitq2_ops, s1 - s0, x_bf.device)
             self._launch_moe_fused(
                 fitq2_ops, layer, x_bf[s0:s1], ids_i32[s0:s1], w_f[s0:s1], out[s0:s1], ws
             )
@@ -1567,9 +1794,10 @@ class Fitq2LinearMethod(LinearMethodBase):
         fitq2_ops = _load_fitq2_ops()
         # Track 3 Kernel C1: TR=64 / 128x96 high-occupancy prefill GEMM (measured 1.3-1.95x
         # faster on A100 for M >= 192; keep fitq2_linear_a8 for smaller M).
+        is_cuda = bool(getattr(x_bf, "is_cuda", False))
         prefill_ok = (
             M >= 192
-            and x_bf.is_cuda
+            and is_cuda
             and os.environ.get("VLLM_FITQ2_LINEAR_PREFILL_FAST", "1").strip() != "0"
             and hasattr(fitq2_ops, "fitq2_linear_prefill_a8")
             and (x_bf.shape[1] % 128) == 0
@@ -1603,35 +1831,91 @@ class Fitq2LinearMethod(LinearMethodBase):
                 out_2d,
             )
         else:
-            part_outs: list[torch.Tensor] = []
-            for idx, n_i, cid, ri, ro, a8_bs, unit, centre in self._part_specs:
-                out_i = torch.empty((M, n_i), dtype=torch.bfloat16, device=x_bf.device)
-                lin_fn = (
-                    fitq2_ops.fitq2_linear_prefill_a8
-                    if (
-                        prefill_ok
-                        and a8_bs == 128
-                        and (n_i % 128) == 0
-                        and ro <= 128
+            # Wave A: 1-launch dual-sign_in fused plain8 (e.g. L*.attn.wq_a + L*.attn.wkv),
+            # collapsing 7 launches (2x (prep+gemm+split_epi) + torch.cat) into 1 launch!
+            used_fused_dual = False
+            if (
+                len(self._part_specs) == 2
+                and M <= 24
+                and is_cuda
+                and (x_bf.shape[1] % 128) == 0
+                and os.environ.get("VLLM_FITQ2_FUSED_WQA_WKV", "1").strip() != "0"
+                and hasattr(fitq2_ops, "fitq2_fused_dual_plain8_a8")
+            ):
+                p0_spec, p1_spec = self._part_specs
+                idx0, n0, cid0, ri0, ro0, a8_0, u0, c0 = p0_spec
+                idx1, n1, cid1, ri1, ro1, a8_1, u1, c1 = p1_spec
+                if (
+                    cid0 == _PLAIN8_CODE_ID
+                    and cid1 == _PLAIN8_CODE_ID
+                    and a8_0 == 128
+                    and a8_1 == 128
+                    and ri0 <= 128
+                    and ri1 <= 128
+                    and ro0 <= 128
+                    and ro1 <= 128
+                    and (n0 % 128) == 0
+                    and (n1 % 128) == 0
+                    and float(c0) == 128.0
+                    and float(c1) == 128.0
+                ):
+                    out_2d = torch.empty(
+                        (M, self.output_size_per_partition),
+                        dtype=torch.bfloat16,
+                        device=x_bf.device,
                     )
-                    else fitq2_ops.fitq2_linear_a8
-                )
-                lin_fn(
-                    x_bf,
-                    getattr(layer, f"fitq2_p{idx}_streams"),
-                    getattr(layer, f"fitq2_p{idx}_srow"),
-                    getattr(layer, f"fitq2_p{idx}_sign_in"),
-                    getattr(layer, f"fitq2_p{idx}_out_signs"),
-                    cid,
-                    ri,
-                    ro,
-                    a8_bs,
-                    unit,
-                    centre,
-                    out_i,
-                )
-                part_outs.append(out_i)
-            out_2d = torch.cat(part_outs, dim=-1)
+                    fitq2_ops.fitq2_fused_dual_plain8_a8(
+                        x_bf,
+                        getattr(layer, f"fitq2_p{idx0}_streams"),
+                        getattr(layer, f"fitq2_p{idx0}_srow"),
+                        getattr(layer, f"fitq2_p{idx0}_sign_in"),
+                        getattr(layer, f"fitq2_p{idx0}_out_signs"),
+                        ri0,
+                        ro0,
+                        u0,
+                        c0,
+                        getattr(layer, f"fitq2_p{idx1}_streams"),
+                        getattr(layer, f"fitq2_p{idx1}_srow"),
+                        getattr(layer, f"fitq2_p{idx1}_sign_in"),
+                        getattr(layer, f"fitq2_p{idx1}_out_signs"),
+                        ri1,
+                        ro1,
+                        u1,
+                        c1,
+                        128,
+                        out_2d,
+                    )
+                    used_fused_dual = True
+            if not used_fused_dual:
+                part_outs: list[torch.Tensor] = []
+                for idx, n_i, cid, ri, ro, a8_bs, unit, centre in self._part_specs:
+                    out_i = torch.empty((M, n_i), dtype=torch.bfloat16, device=x_bf.device)
+                    lin_fn = (
+                        fitq2_ops.fitq2_linear_prefill_a8
+                        if (
+                            prefill_ok
+                            and a8_bs == 128
+                            and (n_i % 128) == 0
+                            and ro <= 128
+                        )
+                        else fitq2_ops.fitq2_linear_a8
+                    )
+                    lin_fn(
+                        x_bf,
+                        getattr(layer, f"fitq2_p{idx}_streams"),
+                        getattr(layer, f"fitq2_p{idx}_srow"),
+                        getattr(layer, f"fitq2_p{idx}_sign_in"),
+                        getattr(layer, f"fitq2_p{idx}_out_signs"),
+                        cid,
+                        ri,
+                        ro,
+                        a8_bs,
+                        unit,
+                        centre,
+                        out_i,
+                    )
+                    part_outs.append(out_i)
+                out_2d = torch.cat(part_outs, dim=-1)
 
         if bias is not None:
             out_2d.add_(bias)
@@ -1648,7 +1932,8 @@ def _get_woa_workspace(
     key = (dev_idx, groups, n_group, k)
     ws = _WOA_WS_BY_DEV.get(key)
     if ws is None:
-        words = int(fitq2_ops.fitq2_grouped_woa_workspace_size(16, groups, n_group, k))
+        # Wave A: decode Split-K extended to M <= 32 (M-invariant kcnt/parts layout).
+        words = int(fitq2_ops.fitq2_grouped_woa_workspace_size(32, groups, n_group, k))
         ws = torch.zeros((words,), dtype=torch.int32, device=device)
         _WOA_WS_BY_DEV[key] = ws
     return ws
@@ -1741,11 +2026,14 @@ _SHARED_MLP_WS_BY_DEV: dict[tuple[int, int, int], torch.Tensor] = {}
 
 
 def apply_fitq2_shared_mlp(mlp: torch.nn.Module, x: torch.Tensor) -> torch.Tensor | None:
-    """Single-launch cooperative-grid SwiGLU MLP for decode ``M <= 8`` (1.20-1.34x faster).
+    """Single-launch cooperative-grid SwiGLU MLP for decode ``M <= 32``.
 
-    Returns ``None`` if not eligible (e.g. ``M > 8``, CPU, or non-a8 weights) so the caller
-    falls through to standard ``gate_up_proj + act_fn + down_proj`` (which uses Kernel C1
-    for prefill ``M >= 192``).
+    Automatically dispatches dedicated ``plain8``-only ``shared_mlp_coop_plain8_kernel``
+    inside ``fitq2_shared_mlp_a8`` when ``gate_up_proj`` and ``down_proj`` are both
+    ``plain8`` (opt-out via ``VLLM_FITQ2_SHARED_MLP_PLAIN8=0``).
+
+    Returns ``None`` if not eligible (e.g. ``M > max_m``, CPU, or non-a8 weights) so the
+    caller falls through to standard ``gate_up_proj + act_fn + down_proj``.
     """
     if (
         not x.is_cuda

@@ -73,6 +73,7 @@
 #define EIO_CACHE_STRIPES 4096
 #define EIO_CACHE_EMPTY (-1)
 #define EIO_CACHE_INLINE_MAX 1024
+#define EIO_DEFAULT_RA_MAX_THREADS 8
 
 // ---- 4-way set-associative scan-resistant 2-bit LFU-Clock row cache (ABI 3) ---------
 
@@ -320,6 +321,12 @@ void eio_cache_stats(void *cache, int64_t *out_stats) {
 
 // ---- Thread pool & positioned I/O ---------------------------------------------------
 
+typedef struct eio_range {
+    int64_t lo;
+    int64_t hi;
+    struct eio_range *next;
+} eio_range;
+
 typedef struct eio_job {
     int fd;                // buffered descriptor
     int dfd;               // O_DIRECT descriptor of the same file, or -1
@@ -334,13 +341,16 @@ typedef struct eio_job {
     uint8_t *dst;          // NULL allowed only for cache preload
     int64_t dst_stride;
     int64_t batch;         // rows claimed per grab
-    // Guarded by the pool mutex.
+    // Guarded by the pool mutex (cancel also read atomically inside batch loop).
     int64_t next;          // first unclaimed row
     int64_t done;          // rows finished or skipped
     int cancel;
     int urgent;            // a step is waiting for it (other waiters may help with it)
+    int urgent_counted;    // 1 while this job holds an urgent_pending reference
+    int in_queue;          // 1 while linked in pool->head..pool->tail
     int error;             // first errno seen, 0 if none
     int64_t misses;        // rows that missed cache / page cache
+    eio_range *retry_head; // preempted read-ahead row slices awaiting resume
     struct eio_job *link;
 } eio_job;
 
@@ -351,6 +361,11 @@ typedef struct eio_pool {
     eio_job *head, *tail;   // jobs with unclaimed rows
     int stop;
     int nthreads;
+    int ra_max_threads;     // max concurrent workers running urgent==0 read-ahead
+    int ra_active;          // currently running urgent==0 worker batches (guarded by mu)
+    int ra_peak_active;     // high-water mark of ra_active (guarded by mu)
+    int urgent_pending;     // atomic count of active/queued urgent==1 jobs
+    int64_t ra_preemptions; // atomic count of read-ahead batches yielded to urgent I/O
     pthread_t *threads;
 } eio_pool;
 
@@ -457,34 +472,134 @@ static int read_row(const eio_job *j, int64_t i, int *missed) {
     return read_row_disk(j, dst, off, missed);
 }
 
+static void enqueue_job(eio_pool *p, eio_job *j) {
+    if (j->in_queue) return;
+    j->in_queue = 1;
+    if (j->urgent) {
+        j->link = p->head;
+        p->head = j;
+        if (p->tail == NULL) p->tail = j;
+    } else {
+        j->link = NULL;
+        if (p->tail) p->tail->link = j; else p->head = j;
+        p->tail = j;
+    }
+}
+
+static void unlink_job(eio_pool *p, eio_job *j) {
+    if (!j->in_queue) return;
+    eio_job *prev = NULL, *cur = p->head;
+    while (cur != NULL && cur != j) {
+        prev = cur;
+        cur = cur->link;
+    }
+    if (cur == j) {
+        if (prev != NULL) prev->link = j->link; else p->head = j->link;
+        if (p->tail == j) p->tail = prev;
+    }
+    j->link = NULL;
+    j->in_queue = 0;
+}
+
+static void finish_urgent_if_done(eio_pool *p, eio_job *j) {
+    if (j->done >= j->n && j->urgent_counted) {
+        j->urgent_counted = 0;
+        int prev = __atomic_fetch_sub(&p->urgent_pending, 1, __ATOMIC_ACQ_REL);
+        if (prev == 1 && p->head != NULL) {
+            pthread_cond_broadcast(&p->work_cv);
+        }
+    }
+}
+
+static int worker_can_run(eio_pool *p) {
+    if (p->head == NULL) return 0;
+    if (p->head->urgent) return 1;
+    return p->ra_active < p->ra_max_threads &&
+           __atomic_load_n(&p->urgent_pending, __ATOMIC_ACQUIRE) == 0;
+}
+
 // Claim and run one batch of the job at the head of the queue. Called with the mutex
 // held; returns with it held. Returns 0 if there was nothing to claim.
-static int run_one_batch(eio_pool *p) {
+static int run_one_batch(eio_pool *p, int caller_is_waiter) {
     eio_job *j = p->head;
     if (j == NULL) return 0;
-    int64_t lo = j->next;
-    int64_t hi = lo + j->batch;
-    if (hi > j->n) hi = j->n;
-    j->next = hi;
-    if (hi >= j->n) {  // fully claimed: unlink
+    int is_urgent = j->urgent;
+    if (!is_urgent && !caller_is_waiter) {
+        if (p->ra_active >= p->ra_max_threads ||
+            __atomic_load_n(&p->urgent_pending, __ATOMIC_ACQUIRE) > 0) {
+            return 0;
+        }
+    }
+    int64_t lo, hi;
+    if (j->retry_head != NULL) {
+        eio_range *r = j->retry_head;
+        j->retry_head = r->next;
+        lo = r->lo;
+        hi = r->hi;
+        free(r);
+    } else {
+        lo = j->next;
+        hi = lo + j->batch;
+        if (hi > j->n) hi = j->n;
+        j->next = hi;
+    }
+    if (j->next >= j->n && j->retry_head == NULL) {  // fully claimed: unlink
         p->head = j->link;
         if (p->head == NULL) p->tail = NULL;
         j->link = NULL;
+        j->in_queue = 0;
     }
-    int skip = j->cancel || j->error;
+    int track_ra = (!is_urgent && !caller_is_waiter);
+    if (track_ra) {
+        p->ra_active++;
+        if (p->ra_active > p->ra_peak_active) p->ra_peak_active = p->ra_active;
+    }
+    int skip = __atomic_load_n(&j->cancel, __ATOMIC_ACQUIRE) || j->error;
     pthread_mutex_unlock(&p->mu);
     int err = 0, missed = 0;
+    int64_t completed = hi - lo;
+    eio_range *preempted = NULL;
     if (!skip) {
         for (int64_t i = lo; i < hi; i++) {
+            if (__atomic_load_n(&j->cancel, __ATOMIC_ACQUIRE)) break;
+            if (track_ra &&
+                __atomic_load_n(&p->urgent_pending, __ATOMIC_ACQUIRE) > 0) {
+                preempted = (eio_range *)malloc(sizeof(eio_range));
+                if (preempted != NULL) {
+                    preempted->lo = i;
+                    preempted->hi = hi;
+                    preempted->next = NULL;
+                    completed = i - lo;
+                    break;
+                }
+            }
             err = read_row(j, i, &missed);
             if (err) break;
         }
     }
     pthread_mutex_lock(&p->mu);
+    if (track_ra) p->ra_active--;
     if (err && !j->error) j->error = err;
     j->misses += missed;
-    j->done += hi - lo;
+    if (preempted != NULL) {
+        if (__atomic_load_n(&j->cancel, __ATOMIC_ACQUIRE) || j->error) {
+            free(preempted);
+            j->done += hi - lo;
+        } else {
+            j->done += completed;
+            preempted->next = j->retry_head;
+            j->retry_head = preempted;
+            enqueue_job(p, j);
+            __atomic_fetch_add(&p->ra_preemptions, 1, __ATOMIC_RELAXED);
+        }
+    } else {
+        j->done += hi - lo;
+    }
+    finish_urgent_if_done(p, j);
     if (j->done >= j->n) pthread_cond_broadcast(&p->done_cv);
+    if (track_ra && worker_can_run(p)) {
+        pthread_cond_signal(&p->work_cv);
+    }
     return 1;
 }
 
@@ -492,9 +607,9 @@ static void *worker_main(void *arg) {
     eio_pool *p = (eio_pool *)arg;
     pthread_mutex_lock(&p->mu);
     for (;;) {
-        while (!p->stop && p->head == NULL) pthread_cond_wait(&p->work_cv, &p->mu);
+        while (!p->stop && !worker_can_run(p)) pthread_cond_wait(&p->work_cv, &p->mu);
         if (p->stop) break;
-        run_one_batch(p);
+        run_one_batch(p, 0);
     }
     pthread_mutex_unlock(&p->mu);
     free(tl_buf);
@@ -502,6 +617,21 @@ static void *worker_main(void *arg) {
     free(tl_row_buf);
     tl_row_buf = NULL;
     return NULL;
+}
+
+static int parse_env_ra_max_threads(int nthreads) {
+    int cap = EIO_DEFAULT_RA_MAX_THREADS;
+    const char *raw = getenv("VLLM_DSV41_ENGRAM_FASTIO_RA_MAX_THREADS");
+    if (raw != NULL && raw[0] != '\0') {
+        char *end = NULL;
+        long v = strtol(raw, &end, 10);
+        if (end != raw && v > 0 && v <= INT_MAX) {
+            cap = (int)v;
+        }
+    }
+    if (cap < 1) cap = 1;
+    if (cap > nthreads) cap = nthreads;
+    return cap;
 }
 
 int eio_abi_version(void) { return EIO_ABI_VERSION; }
@@ -513,16 +643,61 @@ void *eio_pool_create(int nthreads) {
     pthread_mutex_init(&p->mu, NULL);
     pthread_cond_init(&p->work_cv, NULL);
     pthread_cond_init(&p->done_cv, NULL);
+    p->ra_max_threads = parse_env_ra_max_threads(nthreads);
     p->threads = (pthread_t *)calloc((size_t)nthreads, sizeof(pthread_t));
     if (p->threads == NULL) { free(p); return NULL; }
     for (int i = 0; i < nthreads; i++) {
         if (pthread_create(&p->threads[i], NULL, worker_main, p) != 0) break;
         p->nthreads++;
     }
+    if (p->ra_max_threads > p->nthreads && p->nthreads > 0) {
+        p->ra_max_threads = p->nthreads;
+    }
     return p;
 }
 
 int eio_pool_threads(void *pool) { return ((eio_pool *)pool)->nthreads; }
+
+int eio_pool_get_ra_max_threads(void *pool) {
+    eio_pool *p = (eio_pool *)pool;
+    if (p == NULL) return 0;
+    pthread_mutex_lock(&p->mu);
+    int v = p->ra_max_threads;
+    pthread_mutex_unlock(&p->mu);
+    return v;
+}
+
+void eio_pool_set_ra_max_threads(void *pool, int max_threads) {
+    eio_pool *p = (eio_pool *)pool;
+    if (p == NULL) return;
+    pthread_mutex_lock(&p->mu);
+    if (max_threads < 1) max_threads = 1;
+    if (p->nthreads > 0 && max_threads > p->nthreads) max_threads = p->nthreads;
+    p->ra_max_threads = max_threads;
+    if (worker_can_run(p)) pthread_cond_broadcast(&p->work_cv);
+    pthread_mutex_unlock(&p->mu);
+}
+
+int eio_pool_ra_peak_active(void *pool) {
+    eio_pool *p = (eio_pool *)pool;
+    if (p == NULL) return 0;
+    pthread_mutex_lock(&p->mu);
+    int v = p->ra_peak_active;
+    pthread_mutex_unlock(&p->mu);
+    return v;
+}
+
+int64_t eio_pool_ra_preemptions(void *pool) {
+    eio_pool *p = (eio_pool *)pool;
+    if (p == NULL) return 0;
+    return __atomic_load_n(&p->ra_preemptions, __ATOMIC_RELAXED);
+}
+
+int eio_pool_urgent_pending(void *pool) {
+    eio_pool *p = (eio_pool *)pool;
+    if (p == NULL) return 0;
+    return __atomic_load_n(&p->urgent_pending, __ATOMIC_ACQUIRE);
+}
 
 // Stops the workers. Every job must have been waited for (eio_wait) before this.
 void eio_pool_destroy(void *pool) {
@@ -580,19 +755,27 @@ static void *submit_job(eio_pool *p, eio_cache *cache, int fd, int dfd, int mode
     if (n == 0) return j;
 
     pthread_mutex_lock(&p->mu);
-    if (urgent) {
-        j->link = p->head;
-        p->head = j;
-        if (p->tail == NULL) p->tail = j;
-    } else {
-        if (p->tail) p->tail->link = j; else p->head = j;
-        p->tail = j;
+    if (j->urgent) {
+        j->urgent_counted = 1;
+        __atomic_fetch_add(&p->urgent_pending, 1, __ATOMIC_RELEASE);
     }
+    enqueue_job(p, j);
     int64_t batches = (n + j->batch - 1) / j->batch;
-    if (wake_all || batches > p->nthreads) {
-        pthread_cond_broadcast(&p->work_cv);
-    } else {
-        for (int64_t i = 1; i < batches; i++) pthread_cond_signal(&p->work_cv);
+    if (j->urgent) {
+        if (wake_all || batches >= p->nthreads) {
+            pthread_cond_broadcast(&p->work_cv);
+        } else {
+            for (int64_t i = 0; i < batches; i++) pthread_cond_signal(&p->work_cv);
+        }
+    } else if (__atomic_load_n(&p->urgent_pending, __ATOMIC_ACQUIRE) == 0 &&
+               p->ra_active < p->ra_max_threads) {
+        int avail = p->ra_max_threads - p->ra_active;
+        int64_t to_wake = batches < (int64_t)avail ? batches : (int64_t)avail;
+        if (to_wake >= p->nthreads) {
+            pthread_cond_broadcast(&p->work_cv);
+        } else {
+            for (int64_t i = 0; i < to_wake; i++) pthread_cond_signal(&p->work_cv);
+        }
     }
     pthread_mutex_unlock(&p->mu);
     return j;
@@ -617,10 +800,24 @@ void *eio_submit(void *pool, int fd, int dfd, int mode, const int64_t *offsets, 
 static int wait_job(eio_pool *p, eio_job *j, int cancel, int64_t *misses, int help_urgent) {
     if (j == NULL) return EINVAL;
     pthread_mutex_lock(&p->mu);
-    if (cancel) j->cancel = 1;
+    if (cancel) {
+        __atomic_store_n(&j->cancel, 1, __ATOMIC_RELEASE);
+        if (j->next < j->n) {
+            j->done += j->n - j->next;
+            j->next = j->n;
+        }
+        while (j->retry_head != NULL) {
+            eio_range *r = j->retry_head;
+            j->retry_head = r->next;
+            j->done += r->hi - r->lo;
+            free(r);
+        }
+        unlink_job(p, j);
+        finish_urgent_if_done(p, j);
+    }
     while (j->done < j->n) {
         if (p->head == j || (help_urgent && p->head != NULL && p->head->urgent)) {
-            run_one_batch(p);
+            run_one_batch(p, 1);
         } else {
             pthread_cond_wait(&p->done_cv, &p->mu);
         }
@@ -628,6 +825,11 @@ static int wait_job(eio_pool *p, eio_job *j, int cancel, int64_t *misses, int he
     int err = j->error;
     if (misses) *misses = j->misses;
     pthread_mutex_unlock(&p->mu);
+    while (j->retry_head != NULL) {
+        eio_range *r = j->retry_head;
+        j->retry_head = r->next;
+        free(r);
+    }
     free(j->dst_indices);
     free(j->row_ids);
     free(j->offsets);
