@@ -109,6 +109,9 @@ RUN set -eux; \
        /opt/fitq2-build/serve/dsv41_engram_wkv_opt.py \
        /opt/fitq2-build/serve/dsv41_pld_drafter.py \
        /opt/fitq2-build/serve/patch_track4_engram_pld.py \
+       /opt/fitq2-build/serve/dsv41_ablation_spec.py \
+       /opt/fitq2-build/serve/dsv41_ablation.py \
+       /opt/fitq2-build/serve/patch_dsv41_ablation.py \
        /opt/fitq2/; \
     cd /opt/fitq2; \
     python3 /opt/fitq2/patch_engram_fastio.py --apply; \
@@ -121,6 +124,8 @@ RUN set -eux; \
     python3 /opt/fitq2/patch_dspark_opt.py --check; \
     python3 /opt/fitq2/patch_track4_engram_pld.py --apply; \
     python3 /opt/fitq2/patch_track4_engram_pld.py --check; \
+    python3 /opt/fitq2/patch_dsv41_ablation.py --apply; \
+    python3 /opt/fitq2/patch_dsv41_ablation.py --check; \
     python3 -m compileall -q \
         /opt/fitq2 \
         "$(python3 -c 'import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec("vllm").origin).parent)')"; \
