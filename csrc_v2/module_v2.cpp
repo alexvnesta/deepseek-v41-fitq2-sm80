@@ -102,6 +102,23 @@ void fitq2_moe_fused_ex(const at::Tensor& x, const at::Tensor& topk_ids, const a
                         const at::Tensor& expert_map, int64_t gu_rot_in, int64_t gu_rot_out, int64_t dn_rot_in,
                         int64_t dn_rot_out, int64_t a8_block_size, int64_t inter, double swiglu_limit, at::Tensor& out,
                         at::Tensor& ws, int64_t max_w, int64_t layout, int64_t code_family);
+
+void fitq2_repack_linear_stage_major(at::Tensor& streams, int64_t code_id, int64_t n, int64_t k, int64_t groups);
+
+void fitq2_linear_a8_ex(const at::Tensor& x, const at::Tensor& streams, const at::Tensor& s_row,
+                        const at::Tensor& sign_in, const at::Tensor& out_signs, int64_t code_id, int64_t rot_in,
+                        int64_t rot_out, int64_t a8_block_size, double unit, double centre, at::Tensor& out,
+                        int64_t layout);
+
+void fitq2_grouped_woa_a8_ex(const at::Tensor& x, const at::Tensor& streams, const at::Tensor& s_row,
+                             const at::Tensor& sign_in, const at::Tensor& out_signs, int64_t code_id, int64_t rot_in,
+                             int64_t rot_out, int64_t a8_block_size, double unit, double centre, at::Tensor& out,
+                             at::Tensor& ws, int64_t layout);
+
+void fitq2_linear_prefill_a8_ex(const at::Tensor& x, const at::Tensor& streams, const at::Tensor& s_row,
+                                const at::Tensor& sign_in, const at::Tensor& out_signs, int64_t code_id,
+                                int64_t rot_in, int64_t rot_out, int64_t a8_block_size, double unit, double centre,
+                                at::Tensor& out, int64_t layout);
 #endif
 
 TORCH_LIBRARY(_fitq2_C, m) {
@@ -166,6 +183,20 @@ TORCH_LIBRARY(_fitq2_C, m) {
       "Tensor dn_sign_in, Tensor expert_meta, Tensor expert_map, int gu_rot_in, int gu_rot_out, "
       "int dn_rot_in, int dn_rot_out, int a8_block_size, int inter, float swiglu_limit, "
       "Tensor(a!) out, Tensor(b!) ws, int max_w=0, int layout=0, int code_family=0) -> ()");
+  m.def(
+      "fitq2_repack_linear_stage_major(Tensor(a!) streams, int code_id, int n, int k, int groups=1) -> ()");
+  m.def(
+      "fitq2_linear_a8_ex(Tensor x, Tensor streams, Tensor s_row, Tensor sign_in, Tensor out_signs, "
+      "int code_id, int rot_in, int rot_out, int a8_block_size, float unit, float centre, "
+      "Tensor(a!) out, int layout=0) -> ()");
+  m.def(
+      "fitq2_grouped_woa_a8_ex(Tensor x, Tensor streams, Tensor s_row, Tensor sign_in, Tensor out_signs, "
+      "int code_id, int rot_in, int rot_out, int a8_block_size, float unit, float centre, "
+      "Tensor(a!) out, Tensor(b!) ws, int layout=0) -> ()");
+  m.def(
+      "fitq2_linear_prefill_a8_ex(Tensor x, Tensor streams, Tensor s_row, Tensor sign_in, Tensor out_signs, "
+      "int code_id, int rot_in, int rot_out, int a8_block_size, float unit, float centre, "
+      "Tensor(a!) out, int layout=0) -> ()");
 #endif
 }
 
@@ -180,6 +211,10 @@ TORCH_LIBRARY_IMPL(_fitq2_C, CUDA, m) {
   m.impl("fitq2_fused_dual_plain8_a8", &fitq2_fused_dual_plain8_a8);
   m.impl("fitq2_repack_moe_stage_major", &fitq2_repack_moe_stage_major);
   m.impl("fitq2_moe_fused_ex", &fitq2_moe_fused_ex);
+  m.impl("fitq2_repack_linear_stage_major", &fitq2_repack_linear_stage_major);
+  m.impl("fitq2_linear_a8_ex", &fitq2_linear_a8_ex);
+  m.impl("fitq2_grouped_woa_a8_ex", &fitq2_grouped_woa_a8_ex);
+  m.impl("fitq2_linear_prefill_a8_ex", &fitq2_linear_prefill_a8_ex);
 #endif
 }
 

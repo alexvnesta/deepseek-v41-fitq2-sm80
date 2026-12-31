@@ -65,10 +65,10 @@ def _clean_spines(ax: plt.Axes) -> None:
 def make_serving_speedup_chart(
     out_path: Path,
     *,
-    final_label: str = "SM80 Wave A-D\n(Final)",
-    final_prefill: float = 8045.0,
-    final_solo: float = 186.5,
-    final_c4: float = 372.6,
+    final_label: str = "SM80 Wave A-E\n(Final)",
+    final_prefill: float = 8333.0,
+    final_solo: float = 193.8,
+    final_c4: float = 382.4,
 ) -> None:
     stages = [
         "Baseline\n(Python IO)",
@@ -91,8 +91,8 @@ def make_serving_speedup_chart(
     )
     fig.text(
         0.068, 0.892,
-        "TP=2, 409.6K context, 1.76M HBM KV (4.29x), DSpark k=5 (prob/block), stage-major MoE, CE-DMA AR, SM80 sharded Markov, LPT=512 (-57.9% mixed ITL p99)",
-        fontsize=9.1, color=SLATE, ha="left",
+        "TP=2, 409.6K context, 1.70M HBM KV (4.15x), DSpark k=5 (prob/block), stage-major MoE & dense, TR=64 prefill, CE-DMA AR, LPT=512 (-57.9% mixed p99)",
+        fontsize=8.9, color=SLATE, ha="left",
     )
 
     x = np.arange(len(stages))
@@ -125,7 +125,7 @@ def make_serving_speedup_chart(
 
     # Panel B: Decode (Solo c=1 & c=4 Concurrent Aggregate, T=1.0)
     w = 0.36
-    b_c1 = ax2.bar(x - w / 2, solo_c1, width=w, label="Solo c=1 (T=1.0, p=1.0; up to 204 @ p=0.95)", color=TEAL, zorder=3)
+    b_c1 = ax2.bar(x - w / 2, solo_c1, width=w, label="Solo c=1 (T=1.0, p=1.0; up to 208 @ p=0.95)", color=TEAL, zorder=3)
     b_c4 = ax2.bar(x + w / 2, c4_agg, width=w, label="Concurrent c=4 aggregate (T=1.0, p=1.0)", color=NAVY, zorder=3)
     ax2.set_title("Decode Throughput — Solo (c=1) & Concurrent (c=4)", loc="left", pad=12)
     ax2.set_ylabel("Tokens / second")
@@ -214,7 +214,7 @@ def make_quality_and_heal_chart(out_path: Path) -> None:
     )
 
     # Panel B: Official local-llm-bench Accuracy & NIAH Gate
-    suites_acc = ["Reasoning\n(48Q)", "Agency\n(22 multi-step)", "HumanEval-Remix\n(60 tasks, c=4)", "Cold NIAH\n(45.4K-162.2K)"]
+    suites_acc = ["Reasoning\n(48Q)", "Agency\n(22 multi-step)", "HumanEval-Remix\n(60 tasks, c=4)", "Cold NIAH\n(48.8K-168.0K)"]
     ds_acc = [100.0, 100.0, 95.0, 100.0]
     hy_acc = [97.9, 100.0, 60.0]
 
@@ -238,7 +238,7 @@ def make_quality_and_heal_chart(out_path: Path) -> None:
     ax2.legend(loc="lower left", bbox_to_anchor=(0.0, 1.01), ncol=2, fontsize=8.4, columnspacing=1.2, handletextpad=0.5)
     _clean_spines(ax2)
 
-    ds_notes = ["48/48\n8.4s med", "22/22\n4.1s", "57/60\n27.0s", "9/9 PASS\n7.60-8.05K/s"]
+    ds_notes = ["48/48\n8.4s med", "22/22\n3.2s*", "57/60\n27.0s", "9/9 PASS\n7.82-8.22K/s"]
     for b, val, note in zip(b_ds, ds_acc, ds_notes):
         ax2.text(
             b.get_x() + b.get_width() / 2, val + 2.0,
@@ -252,9 +252,9 @@ def make_quality_and_heal_chart(out_path: Path) -> None:
         )
 
     fig.text(
-        0.095, 0.032,
-        "*Hy4.1-Flash hit 32K thinking cutoffs on 23/60 HumanEval-Remix tasks (97.3% on answered). DeepSeek-V4.1 2.12 bpw HEALED runs 5.8x faster in decode (149-151 vs. 25.8 tok/s) and uses 3.0x fewer reasoning tokens.",
-        ha="left", va="bottom", fontsize=8.2, color=SLATE,
+        0.095, 0.024,
+        "*Hy4.1-Flash hit 32K thinking cutoffs on 23/60 HumanEval-Remix tasks (97.3% on answered). DeepSeek-V4.1 2.12 bpw HEALED runs 5.8x faster in decode (147-150 vs. 25.8 tok/s),\n uses 3.0x fewer reasoning tokens, and maintains 22/22 Agency (3.2s avg) and 47/48 Reasoning with always-on Maya L25 abliteration.",
+        ha="left", va="bottom", fontsize=8.0, color=SLATE, linespacing=1.3,
     )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -276,25 +276,25 @@ def make_niah_and_ram_chart(out_path: Path) -> None:
         fontsize=9.4, color=SLATE, ha="left",
     )
 
-    # Panel A: Cold NIAH throughput vs context length (post-Sprint 3 verified 9/9 PASS)
-    ctx_k = [45.38, 51.12, 67.37, 69.42, 74.11, 87.03, 89.48, 93.68, 162.20]
-    tps = [8009.0, 8045.7, 7966.9, 7947.0, 7880.7, 7837.6, 7812.5, 7810.9, 7598.4]
+    # Panel A: Cold NIAH throughput vs context length (post-Sprint 4 Wave E verified 9/9 PASS)
+    ctx_k = [48.76, 52.90, 61.24, 64.80, 71.51, 83.59, 86.94, 90.52, 168.04]
+    tps = [8193.4, 8215.8, 8207.4, 8153.3, 8189.8, 8130.6, 8108.3, 8093.2, 7822.0]
 
     ax1.plot(ctx_k, tps, color=TEAL, lw=2.3, marker="o", markersize=7.2, markerfacecolor=TEAL, markeredgecolor="#FFFFFF", markeredgewidth=1.2, zorder=4)
-    ax1.fill_between(ctx_k, 6400, tps, color=TEAL, alpha=0.08, zorder=2)
+    ax1.fill_between(ctx_k, 6600, tps, color=TEAL, alpha=0.08, zorder=2)
     ax1.set_title("Cold Multi-Depth NIAH Prefill Speed (9/9 PASS)", loc="left", pad=12)
     ax1.set_xlabel("Prompt Length (thousands of tokens, 0% prefix cache)")
     ax1.set_ylabel("End-to-End Cold Prefill (tok/s)")
-    ax1.set_xlim(35, 175)
-    ax1.set_ylim(6450, 8650)
+    ax1.set_xlim(38, 180)
+    ax1.set_ylim(6650, 8850)
     _clean_spines(ax1)
 
     # Well-separated non-overlapping annotations
     annotations = [
-        (1, (56, 8390), "51.1K (20%)\n8,046 tok/s (6.4s)"),
-        (4, (86, 8250), "74.1K (65%)\n7,881 tok/s (9.4s)"),
-        (7, (108, 7440), "93.7K (98%)\n7,811 tok/s (12.0s)"),
-        (8, (147, 7990), "162.2K (52%)\n7,598 tok/s (21.3s)"),
+        (1, (58, 8580), "52.9K (20%)\n8,216 tok/s (6.4s)"),
+        (4, (86, 8500), "71.5K (65%)\n8,190 tok/s (8.7s)"),
+        (7, (108, 7650), "90.5K (98%)\n8,093 tok/s (11.2s)"),
+        (8, (151, 8240), "168.0K (52%)\n7,822 tok/s (21.5s)"),
     ]
     for idx, xy_txt, lbl in annotations:
         ax1.annotate(
@@ -305,7 +305,7 @@ def make_niah_and_ram_chart(out_path: Path) -> None:
         )
     ax1.text(
         0.03, 0.08,
-        "All 9/9 needles retrieved verbatim\nSustains 94.4% of peak speed at 162.2K",
+        "All 9/9 needles retrieved verbatim\nSustains 95.2% of peak speed at 168.0K",
         transform=ax1.transAxes, fontsize=8.7, color=TEAL, fontweight="bold",
         bbox=dict(boxstyle="round,pad=0.4", facecolor="#F0FDFA", edgecolor="#99F6E4", lw=0.8),
     )
@@ -353,10 +353,10 @@ def make_niah_and_ram_chart(out_path: Path) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parents[1] / "docs" / "images")
-    ap.add_argument("--final-label", default="SM80 Wave A-D\n(Final)")
-    ap.add_argument("--final-prefill", type=float, default=8045.0)
-    ap.add_argument("--final-solo", type=float, default=186.5)
-    ap.add_argument("--final-c4", type=float, default=372.6)
+    ap.add_argument("--final-label", default="SM80 Wave A-E\n(Final)")
+    ap.add_argument("--final-prefill", type=float, default=8333.0)
+    ap.add_argument("--final-solo", type=float, default=193.8)
+    ap.add_argument("--final-c4", type=float, default=382.4)
     args = ap.parse_args()
 
     _apply_editorial_style()

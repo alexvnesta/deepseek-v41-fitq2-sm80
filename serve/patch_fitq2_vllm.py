@@ -370,14 +370,14 @@ PATCHES: tuple[FilePatch, ...] = (
         pristine_sha256="0dd6db7d147dac5ed38353d40ac848748244992265666cffae854301a30ad0af",
         edits=(
             (
-                "dispatch FITQ 2.0 cooperative-grid shared MLP on decode M <= 8",
+                "dispatch FITQ 2.0 cooperative-grid shared MLP on decode M <= 32",
                 "    def forward(self, x):\n"
                 "        gate_up, _ = self.gate_up_proj(x)\n"
                 "        x = self.act_fn(gate_up)\n"
                 "        x, _ = self.down_proj(x)\n"
                 "        return x\n",
                 f"    def forward(self, x):  {MARKER}\n"
-                "        if x.is_cuda and x.shape[0] <= 8:\n"
+                "        if x.is_cuda and x.shape[0] <= 32:\n"
                 "            from vllm.models.deepseek_v41.nvidia.fitq2_moe import (\n"
                 "                apply_fitq2_shared_mlp,\n"
                 "            )\n"
@@ -446,7 +446,7 @@ def verify_patched(patch: FilePatch, source: str) -> None:
 
 def apply(root: Path, src_dir: Path, force: bool = False) -> list[str]:
     notes: list[str] = []
-    plan: list[tuple[FilePatch, Path, str | None]] = []
+    plan: list[tuple[FilePatch, Path, str | None, str]] = []
 
     # Validate every patch & runtime file BEFORE mutating anything on disk.
     for patch in PATCHES:
@@ -455,16 +455,29 @@ def apply(root: Path, src_dir: Path, force: bool = False) -> list[str]:
             raise PatchError(f"target file missing: {target}")
         current = target.read_text(encoding="utf-8")
         if MARKER in current:
-            verify_patched(patch, current)
-            plan.append((patch, target, None))
-            continue
+            try:
+                verify_patched(patch, current)
+                plan.append((patch, target, None, "already patched"))
+                continue
+            except PatchError:
+                backup = target.with_name(target.name + BACKUP_SUFFIX)
+                if not backup.is_file():
+                    raise
+                backup_bytes = backup.read_bytes()
+                if not force and sha256_bytes(backup_bytes) != patch.pristine_sha256:
+                    raise PatchError(
+                        f"{backup} sha256 does not match pristine {patch.pristine_sha256}; "
+                        "refusing to upgrade patched file"
+                    )
+                plan.append((patch, target, patched_source(patch, backup_bytes.decode("utf-8")), "upgraded"))
+                continue
         digest = sha256_bytes(current.encode("utf-8"))
         if digest != patch.pristine_sha256 and not force:
             raise PatchError(
                 f"{target} has sha256 {digest}, expected pristine {patch.pristine_sha256}; "
                 "refusing to patch (pass --force to try exact anchors anyway)"
             )
-        plan.append((patch, target, patched_source(patch, current)))
+        plan.append((patch, target, patched_source(patch, current), "patched"))
 
     runtime_sources: list[tuple[Path, Path]] = []
     for src_name, dst_rel in RUNTIME_FILES:
@@ -474,9 +487,9 @@ def apply(root: Path, src_dir: Path, force: bool = False) -> list[str]:
         ast.parse(src_path.read_text(encoding="utf-8"), filename=str(src_path))
         runtime_sources.append((src_path, root / dst_rel))
 
-    for patch, target, new_source in plan:
+    for patch, target, new_source, action in plan:
         if new_source is None:
-            notes.append(f"{patch.target}: already patched")
+            notes.append(f"{patch.target}: {action}")
             continue
         backup = target.with_name(target.name + BACKUP_SUFFIX)
         if not backup.is_file():
@@ -484,7 +497,7 @@ def apply(root: Path, src_dir: Path, force: bool = False) -> list[str]:
         tmp = target.with_name(target.name + f".tmp.{os.getpid()}")
         tmp.write_text(new_source, encoding="utf-8")
         os.replace(tmp, target)
-        notes.append(f"{patch.target}: patched ({len(patch.edits)} edits)")
+        notes.append(f"{patch.target}: {action} ({len(patch.edits)} edits)")
 
     for src_path, dst_path in runtime_sources:
         dst_path.parent.mkdir(parents=True, exist_ok=True)

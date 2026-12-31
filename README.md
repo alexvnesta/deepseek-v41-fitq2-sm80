@@ -17,14 +17,14 @@ Clean-room Apache-2.0 CUDA kernels (`csrc_v2/_fitq2_C.so`, `csrc_v2/_sm80_router
 
 | Metric | Result (`2× A100 80 GB PCIe`, `TP=2`, `409.6K` ctx) |
 |---|---|
-| **Official `local-llm-bench` decode (`T=1.0`, `c=1`)** | **`144.5–150.8 tok/s`** (`149.4` @ 1K, `150.8` @ 2K; `5.8×` local `Hy4.1-Flash 6.0 bpw`) |
-| **12-domain paired probe (`c=1` / `c=4` agg, `T=1.0`)** | **`186.5 tok/s` (`c=1`, `15.86 ms/step`) / `372.6 tok/s` (`c=4` agg)** · **`203.6 tok/s`** at `T=1.0, top_p=0.95` (`0.00 ms` top-p overhead) |
-| **Mixed concurrency (`3` decoders + `1` cold `24K` prefill)** | **`130.7 ms` ITL p99** (`-57.9%` vs `310.5 ms`) · **`115–127 tok/s`** concurrent decode (`+49.6%`) with `LONG_PREFILL_THRESHOLD=512` |
-| **Cold 32K–162.2K prefill (0% prefix cache)** | **`7,786–8,046 tok/s`** (`32K–64K`) — **`7,598 tok/s`** at **`162.2K`** (**`9/9` NIAH PASS**, `94.4%` of peak) |
-| **Cached 32K prefix prefill** | **`122,031–137,067 tok/s`** (`0.18–0.20s` TTFT, `99.5%` hit) |
-| **HBM KV capacity (`fp8` MLA)** | **`1,755,949` tokens (`4.29×` full 409.6K context)** *(calibrated `fq2` MTP + pinned L2 ARC CPU offload)* |
+| **Official `local-llm-bench` decode (`T=1.0`, `c=1`)** | **`147.1–149.6 tok/s`** (`147.1` @ 256, `149.6` @ 1K, `147.9` @ 2K; `5.8×` local `Hy4.1-Flash 6.0 bpw`) |
+| **12-domain paired probe (`c=1` / `c=4` agg, `T=1.0`)** | **`193.8 tok/s` (`c=1`, `15.45–15.57 ms/step`) / `382.4 tok/s` (`c=4` agg, `30.48–31.88 ms/step` steady `M=24`)** · **`207.6 tok/s`** at `T=1.0, top_p=0.95` (`15.39 ms/step`, `0.00 ms` top-p tax) |
+| **Mixed concurrency (`3` decoders + `1` cold `24K` prefill)** | **`25.7 ms` median / `130.6 ms` p99 / `151.3 ms` max ITL** (`-57.9%` p99 vs `310.5 ms`) · **`118–122 tok/s`** concurrent decode with `LONG_PREFILL_THRESHOLD=512` |
+| **Cold 32K–168.0K prefill (0% prefix cache)** | **`8,185 tok/s`** (`local-llm-bench 32K`), **`8,275–8,333 tok/s`** (`62K`), **`8,107 tok/s`** (`127K`), **`7,822 tok/s`** at **`168.0K`** (**`9/9` NIAH PASS**, `95.2%` of peak) |
+| **Cached 32K prefix prefill** | **`135,213 tok/s`** (`0.181s` TTFT, `99.5%` hit) |
+| **HBM KV capacity (`fp8` MLA)** | **`1,699,287` tokens (`4.15×` full 409.6K context)** *(calibrated `fq2` MTP + pinned L2 ARC CPU offload)* |
 | **Held-out 7-domain `fitq eval` (post-`+0 B` HEAL)** | **`0.0190` geom-mean KL** (`7/7` domains improved, Wilcoxon `p = 4.44e-9`, `0` code/structured HC flips) |
-| **Official `local-llm-bench` accuracy (`effort=high`)** | **`48/48 (100%)` Reasoning** (`8.4s` med) · **`22/22 (100%)` Agency** · **`57/60 (95%)` HumanEval-Remix** |
+| **Official `local-llm-bench` accuracy (`effort=high`)** | **`48/48 (100%)` Reasoning** (`8.4s` med; `47/48` w/ L25 abliteration) · **`22/22 (100%)` Agency** (`3.17s` avg) · **`57/60 (95%)` HumanEval-Remix** |
 | **Vision** | **Full exact BF16 vision tower**, CPU-offloaded with async 2-buffer H2D prefetch (`0 B` persistent VRAM) |
 
 ---
@@ -81,8 +81,8 @@ Useful launcher environment overrides:
 ## Key Optimizations Included
 
 1. **SM80 FITQ 2.0 CUDA Kernels (`csrc_v2/`):**
-   - `fitq2_fast.cu`: persistent `mma.m16n8k32` (`u8 × s8`) fused MoE with load-time in-place `(kt0, kt1)`-interleaved **`stage_major`** repack (`0-ULP` bit-exact, `LDS.64`/`LDS.128`, bank-conflict-free `perm_wc20` for `fq2p5`, `0.2 s` load-time repack, `0 B` permanent VRAM), specialized 5-code DSv4.1 L1-Icache decode kernels (`63.5 / 69.2 KiB`), cooperative `V=8` `fq1p5` warp-shuffle decode, odd-`c2` `0.5f` unit-fold + `IADD3` offload, `L2::evict_first` streaming hints, and `FITQ2_HEAVY_FIRST` scheduling.
-   - `fitq2_grouped_woa_and_prefill.cu` & `fitq2_linear_fast.cu`: dedicated `shared_mlp_coop_plain8` (`M <= 24`, `120 <= 124` CTAs), `grouped_woa` decode Split-K extended to `M <= 32`, 1-launch dual-`sign_in` `fused_wqa_wkv`, `OCC=3` `linear_plain8` (`1,456 GB/s` on `lm_head`), and tiled `TR=64` prefill GEMM/MoE.
+   - `fitq2_fast.cu`: persistent `mma.m16n8k32` (`u8 × s8`) fused MoE with load-time in-place `(kt0, kt1)`-interleaved **`stage_major`** repack (`0-ULP` bit-exact, `LDS.64`/`LDS.128`, bank-conflict-free `perm_wc20` for `fq2p5`, `0.2 s` load-time repack, `0 B` permanent VRAM), specialized 5-code DSv4.1 L1-Icache decode kernels (`63.5 / 69.2 KiB`), **Wave E2 dual-kernel `OCC=2` `stage_major` prefill** (`gemm_pre_tr64_g8_only` for `rows > 32` + `gemm_pre_tr32_g1234` with exact `G=3` companion for `rows <= 32`, `VLLM_FITQ2_MOE_STAGE_MAJOR_TR64=1`), cooperative `V=8` `fq1p5` warp-shuffle decode, odd-`c2` `0.5f` unit-fold + `IADD3` offload, `L2::evict_first` streaming hints, and `FITQ2_HEAVY_FIRST` scheduling.
+   - `fitq2_grouped_woa_and_prefill.cu` & `fitq2_linear_fast.cu`: **Wave E1 load-time in-place `stage_major` dense linear & grouped `wo_a` repack** (`VLLM_FITQ2_LINEAR_STAGE_MAJOR=1`, unpredicated `LDS.128`, `__shfl_xor_sync` `fq5` fix, single-code `OCC=3` `REG<=80` `STACK=0` kernels, self-resetting Split-K, pre-quantized `wo_a` for `M>8`), hybrid fused `shared_mlp` (`coop_plain8` for `M <= 8` + non-cooperative `OCC=3/4` `shared_plain8_ext` for `M = 9..32` with `patch_fitq2_vllm.py` dispatch extended to `M <= 32`), 1-launch dual-`sign_in` `fused_wqa_wkv`, `OCC=3` `linear_plain8` (`1,456 GB/s` on `lm_head`), and padded-row `cp.async` anti-collision guarding.
    - `sm80_router_mma.cu` (`_sm80_router_C.so`): 2-launch non-cooperative SM80 BF16 MMA + `REDUX.SYNC.MAX.U32` fused `sqrtsoftplus` / VL-sentinel / Top-K router (`0.0000%` flip rate, `1.54×–2.20×` faster than stock cuBLAS + Triton top-k across `M=1..64`).
    - Full FITQ 2.0 VRAM reclaim (`VLLM_FITQ2_LINEAR_MODE=a8`, `WO_A_A8=1`, `LM_HEAD_A8=1`, `EMBED_INT8=1`, `WorkspaceManager` aliasing).
 2. **PCIe Gen4 TP=2 Comm & Concurrency (`serve/sm80_ce_all_reduce.py`, `serve/patch_sm80_prefill_ar_overlap.py`, `serve/patch_ampere_one_shot_tp2.py`):**

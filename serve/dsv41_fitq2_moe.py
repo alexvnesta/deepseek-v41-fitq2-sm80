@@ -39,6 +39,10 @@ Environment variables:
     ~8 MiB temp scratch, ~0.2s total across 43L); ``0`` keeps ``input_major`` for A/B comparison
   - ``VLLM_FITQ2_MOE_DSV41_ICACHE``: ``1`` (default) uses specialized 5-code DSv4.1 L1-Icache
     MoE kernels (``fq1p5..fq3``) when all layer experts fall within codes ``4..8``
+  - ``VLLM_FITQ2_LINEAR_STAGE_MAJOR``: ``1`` (default) repacks packed dense linears (``wo_b``,
+    ``wq_b``) and packed grouped ``wo_a`` in-place at load time into CTA-stage-contiguous
+    ``(kt0, kt1)``-interleaved ``stage_major`` layout (0-ULP bit-exact, 0 B permanent extra VRAM);
+    ``0`` keeps ``input_major`` for A/B comparison
 """
 from __future__ import annotations
 
@@ -170,6 +174,81 @@ def set_fitq2_ops_for_testing(ops: Any) -> None:
     global _FITQ2_OPS
     _FITQ2_OPS = ops
     _FITQ2_OPS_SUPPORTS_MAX_W.clear()
+
+
+def _linear_stage_major_enabled() -> bool:
+    return (
+        os.environ.get("VLLM_FITQ2_LINEAR_STAGE_MAJOR", "1").strip().lower()
+        not in ("", "0", "false", "off")
+    )
+
+
+def _is_canonical_code_centre(code_id: int, centre: float) -> bool:
+    try:
+        spec = _get_loader_mod().fitq2_code_spec(int(code_id))
+        return float(np.float32(centre)) == float(np.float32(spec.centre))
+    except Exception:
+        return False
+
+
+def _can_repack_linear_stage_major(
+    streams: torch.Tensor,
+    *,
+    code_id: int,
+    n_loc: int,
+    k_loc: int,
+    rot_in: int,
+    rot_out: int,
+    a8_block_size: int,
+    centre: float,
+    grouped_wo_a: bool = False,
+) -> Any | None:
+    """Return ``fitq2_ops`` iff this packed linear/wo_a tensor is eligible for Wave E1 stage_major repack."""
+    if not _linear_stage_major_enabled():
+        return None
+    if int(code_id) < 0 or int(code_id) >= _PLAIN8_CODE_ID:
+        return None
+    if not bool(getattr(streams, "is_cuda", False)) or (int(streams.data_ptr()) & 15) != 0:
+        return None
+    if int(a8_block_size) != 128:
+        return None
+    if int(n_loc) < 128 or (int(n_loc) % 128) != 0 or int(k_loc) < 128 or (int(k_loc) % 128) != 0:
+        return None
+    if (
+        int(rot_in) <= 0
+        or (int(rot_in) & (int(rot_in) - 1)) != 0
+        or int(rot_in) > 4096
+        or (int(k_loc) % int(rot_in)) != 0
+    ):
+        return None
+    if (
+        int(rot_out) <= 0
+        or (int(rot_out) & (int(rot_out) - 1)) != 0
+        or int(rot_out) > 128
+        or (int(n_loc) % int(rot_out)) != 0
+    ):
+        return None
+    if not _is_canonical_code_centre(int(code_id), float(centre)):
+        return None
+    try:
+        fitq2_ops = _load_fitq2_ops()
+    except Exception:
+        return None
+    if not (
+        hasattr(fitq2_ops, "fitq2_repack_linear_stage_major")
+        and hasattr(fitq2_ops, "fitq2_linear_a8_ex")
+        and hasattr(fitq2_ops, "fitq2_linear_prefill_a8_ex")
+    ):
+        return None
+    if grouped_wo_a and not hasattr(fitq2_ops, "fitq2_grouped_woa_a8_ex"):
+        return None
+    if hasattr(fitq2_ops, "fitq2_moe_debug_knob"):
+        try:
+            if int(fitq2_ops.fitq2_moe_debug_knob(_KNOB_FORCE_GENERAL, -1)) != 0:
+                return None
+        except Exception:
+            pass
+    return fitq2_ops
 
 
 def _compute_layer_max_w(
@@ -979,7 +1058,11 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
                 return v > 0 and (v & (v - 1)) == 0
 
             force_gen_active = False
-            if hasattr(fitq2_ops, "fitq2_moe_debug_knob"):
+            if (
+                hasattr(fitq2_ops, "fitq2_moe_fused_ex")
+                and bool(getattr(layer.fitq2_gu_streams, "is_cuda", False))
+                and hasattr(fitq2_ops, "fitq2_moe_debug_knob")
+            ):
                 try:
                     force_gen_active = int(fitq2_ops.fitq2_moe_debug_knob(_KNOB_FORCE_GENERAL, -1)) != 0
                 except Exception:
@@ -988,8 +1071,8 @@ class Fitq2TP2MoEMethod(FusedMoEMethodBase):
             fast2_ok = (
                 not self._force_plain8_general
                 and not force_gen_active
-                and layer.fitq2_gu_streams.is_cuda
-                and layer.fitq2_dn_streams.is_cuda
+                and bool(getattr(layer.fitq2_gu_streams, "is_cuda", False))
+                and bool(getattr(layer.fitq2_dn_streams, "is_cuda", False))
                 and (layer.fitq2_gu_streams.data_ptr() & 15) == 0
                 and (layer.fitq2_dn_streams.data_ptr() & 15) == 0
                 and self.hidden_size >= 256
@@ -1332,8 +1415,10 @@ class Fitq2LinearMethod(LinearMethodBase):
         self.a8_block_size = 128
         self.unit = 1.0
         self.centre = 0.0
+        self._stage_major: bool = False
         # Multi-part A8 state (empty when single-part or coalesced into one launch)
         self._part_specs: list[tuple[int, int, int, int, int, int, float, float]] = []
+        self._part_stage_major: list[bool] = []
         self._coalesced_parts: bool = False
 
     def _infer_sharding(self, tp_size: int) -> str:
@@ -1455,7 +1540,9 @@ class Fitq2LinearMethod(LinearMethodBase):
         tp_rank = get_tensor_model_parallel_rank()
         tp_size = get_tensor_model_parallel_world_size()
         self.resolved_sharding = self._infer_sharding(tp_size)
+        self._stage_major = False
         self._part_specs = []
+        self._part_stage_major = []
         self._coalesced_parts = False
 
         if self.linear_mode == "bf16":
@@ -1575,22 +1662,35 @@ class Fitq2LinearMethod(LinearMethodBase):
         self.centre = float(p0.centre)
         for idx, lp in enumerate(loaded_parts):
             pt = lp.to_torch(device)
+            n_part = int(lp.shape_local[0])
+            k_part = int(lp.shape_local[1])
+            p_cid = int(pt["code_id"])
+            p_ri = int(pt["rot_in"])
+            p_ro = int(pt["rot_out"])
+            p_a8 = int(pt["a8_block_size"])
+            p_unit = float(pt["unit"])
+            p_centre = float(pt["centre"])
+            sm_ops = _can_repack_linear_stage_major(
+                pt["streams"],
+                code_id=p_cid,
+                n_loc=n_part,
+                k_loc=k_part,
+                rot_in=p_ri,
+                rot_out=p_ro,
+                a8_block_size=p_a8,
+                centre=p_centre,
+                grouped_wo_a=False,
+            )
+            part_sm = False
+            if sm_ops is not None:
+                sm_ops.fitq2_repack_linear_stage_major(pt["streams"], p_cid, n_part, k_part, 1)
+                part_sm = True
             layer.register_buffer(f"fitq2_p{idx}_streams", pt["streams"], persistent=False)
             layer.register_buffer(f"fitq2_p{idx}_srow", pt["s_row"], persistent=False)
             layer.register_buffer(f"fitq2_p{idx}_sign_in", pt["sign_in"], persistent=False)
             layer.register_buffer(f"fitq2_p{idx}_out_signs", pt["out_signs"], persistent=False)
-            self._part_specs.append(
-                (
-                    idx,
-                    int(lp.shape_local[0]),
-                    int(pt["code_id"]),
-                    int(pt["rot_in"]),
-                    int(pt["rot_out"]),
-                    int(pt["a8_block_size"]),
-                    float(pt["unit"]),
-                    float(pt["centre"]),
-                )
-            )
+            self._part_specs.append((idx, n_part, p_cid, p_ri, p_ro, p_a8, p_unit, p_centre))
+            self._part_stage_major.append(part_sm)
 
     def _load_grouped_wo_a_a8(
         self,
@@ -1721,9 +1821,26 @@ class Fitq2LinearMethod(LinearMethodBase):
             sr_list.append(lp.s_row_f32[g * N_g : (g + 1) * N_g])
             if int(lp.rot_out) > 1:
                 os_list.append(lp.out_signs_i32[g * os_words_g : (g + 1) * os_words_g])
+        wo_a_streams_t = torch.from_numpy(np.ascontiguousarray(np.stack(st_list, axis=0))).to(device)
+        sm_ops = _can_repack_linear_stage_major(
+            wo_a_streams_t,
+            code_id=self.code_id,
+            n_loc=N_g,
+            k_loc=K_loc,
+            rot_in=self.rot_in,
+            rot_out=self.rot_out,
+            a8_block_size=self.a8_block_size,
+            centre=self.centre,
+            grouped_wo_a=True,
+        )
+        if sm_ops is not None:
+            sm_ops.fitq2_repack_linear_stage_major(wo_a_streams_t, self.code_id, N_g, K_loc, groups)
+            self._stage_major = True
+        else:
+            self._stage_major = False
         layer.register_buffer(
             "fitq2_wo_a_streams",
-            torch.from_numpy(np.ascontiguousarray(np.stack(st_list, axis=0))).to(device),
+            wo_a_streams_t,
             persistent=False,
         )
         layer.register_buffer(
@@ -1741,27 +1858,55 @@ class Fitq2LinearMethod(LinearMethodBase):
         layer.fitq2_wo_a_grouped = True
         logger.info_once(
             "FITQ 2.0 SM80 grouped wo_a active (VLLM_FITQ2_WO_A_A8=1): %d groups x [%d, %d], "
-            "code_id=%d, rot=(%d,%d)",
+            "code_id=%d, rot=(%d,%d), stage_major=%s",
             groups,
             N_g,
             K_loc,
             self.code_id,
             self.rot_in,
             self.rot_out,
+            self._stage_major,
         )
 
     def _register_single_a8_buffers(self, layer: torch.nn.Module, loaded_t: dict[str, Any]) -> None:
-        layer.register_buffer("fitq2_streams", loaded_t["streams"], persistent=False)
-        layer.register_buffer("fitq2_srow", loaded_t["s_row"], persistent=False)
-        layer.register_buffer("fitq2_sign_in", loaded_t["sign_in"], persistent=False)
-        layer.register_buffer("fitq2_out_signs", loaded_t["out_signs"], persistent=False)
-
         self.code_id = int(loaded_t["code_id"])
         self.rot_in = int(loaded_t["rot_in"])
         self.rot_out = int(loaded_t["rot_out"])
         self.a8_block_size = int(loaded_t["a8_block_size"])
         self.unit = float(loaded_t["unit"])
         self.centre = float(loaded_t["centre"])
+
+        streams_t = loaded_t["streams"]
+        sm_ops = _can_repack_linear_stage_major(
+            streams_t,
+            code_id=self.code_id,
+            n_loc=self.output_size_per_partition,
+            k_loc=self.input_size_per_partition,
+            rot_in=self.rot_in,
+            rot_out=self.rot_out,
+            a8_block_size=self.a8_block_size,
+            centre=self.centre,
+            grouped_wo_a=False,
+        )
+        if sm_ops is not None:
+            sm_ops.fitq2_repack_linear_stage_major(
+                streams_t,
+                self.code_id,
+                int(self.output_size_per_partition),
+                int(self.input_size_per_partition),
+                1,
+            )
+            self._stage_major = True
+            logger.info_once(
+                "FITQ 2.0 Wave E1 linear stage_major repack enabled (VLLM_FITQ2_LINEAR_STAGE_MAJOR=1, 0-ULP bit-exact)"
+            )
+        else:
+            self._stage_major = False
+
+        layer.register_buffer("fitq2_streams", streams_t, persistent=False)
+        layer.register_buffer("fitq2_srow", loaded_t["s_row"], persistent=False)
+        layer.register_buffer("fitq2_sign_in", loaded_t["sign_in"], persistent=False)
+        layer.register_buffer("fitq2_out_signs", loaded_t["out_signs"], persistent=False)
 
     def apply(
         self,
@@ -1806,30 +1951,49 @@ class Fitq2LinearMethod(LinearMethodBase):
             out_2d = torch.empty(
                 (M, self.output_size_per_partition), dtype=torch.bfloat16, device=x_bf.device
             )
-            lin_fn = (
-                fitq2_ops.fitq2_linear_prefill_a8
-                if (
-                    prefill_ok
-                    and self.a8_block_size == 128
-                    and (self.output_size_per_partition % 128) == 0
-                    and self.rot_out <= 128
+            use_prefill = (
+                prefill_ok
+                and self.a8_block_size == 128
+                and (self.output_size_per_partition % 128) == 0
+                and self.rot_out <= 128
+            )
+            if getattr(self, "_stage_major", False):
+                lin_ex = (
+                    fitq2_ops.fitq2_linear_prefill_a8_ex
+                    if use_prefill
+                    else fitq2_ops.fitq2_linear_a8_ex
                 )
-                else fitq2_ops.fitq2_linear_a8
-            )
-            lin_fn(
-                x_bf,
-                layer.fitq2_streams,
-                layer.fitq2_srow,
-                layer.fitq2_sign_in,
-                layer.fitq2_out_signs,
-                self.code_id,
-                self.rot_in,
-                self.rot_out,
-                self.a8_block_size,
-                self.unit,
-                self.centre,
-                out_2d,
-            )
+                lin_ex(
+                    x_bf,
+                    layer.fitq2_streams,
+                    layer.fitq2_srow,
+                    layer.fitq2_sign_in,
+                    layer.fitq2_out_signs,
+                    self.code_id,
+                    self.rot_in,
+                    self.rot_out,
+                    self.a8_block_size,
+                    self.unit,
+                    self.centre,
+                    out_2d,
+                    1,
+                )
+            else:
+                lin_fn = fitq2_ops.fitq2_linear_prefill_a8 if use_prefill else fitq2_ops.fitq2_linear_a8
+                lin_fn(
+                    x_bf,
+                    layer.fitq2_streams,
+                    layer.fitq2_srow,
+                    layer.fitq2_sign_in,
+                    layer.fitq2_out_signs,
+                    self.code_id,
+                    self.rot_in,
+                    self.rot_out,
+                    self.a8_block_size,
+                    self.unit,
+                    self.centre,
+                    out_2d,
+                )
         else:
             # Wave A: 1-launch dual-sign_in fused plain8 (e.g. L*.attn.wq_a + L*.attn.wkv),
             # collapsing 7 launches (2x (prep+gemm+split_epi) + torch.cat) into 1 launch!
@@ -1888,32 +2052,47 @@ class Fitq2LinearMethod(LinearMethodBase):
                     used_fused_dual = True
             if not used_fused_dual:
                 part_outs: list[torch.Tensor] = []
-                for idx, n_i, cid, ri, ro, a8_bs, unit, centre in self._part_specs:
+                part_sm_flags = getattr(self, "_part_stage_major", ())
+                for p_i, (idx, n_i, cid, ri, ro, a8_bs, unit, centre) in enumerate(self._part_specs):
                     out_i = torch.empty((M, n_i), dtype=torch.bfloat16, device=x_bf.device)
-                    lin_fn = (
-                        fitq2_ops.fitq2_linear_prefill_a8
-                        if (
-                            prefill_ok
-                            and a8_bs == 128
-                            and (n_i % 128) == 0
-                            and ro <= 128
+                    use_prefill_i = prefill_ok and a8_bs == 128 and (n_i % 128) == 0 and ro <= 128
+                    if p_i < len(part_sm_flags) and part_sm_flags[p_i]:
+                        lin_ex = (
+                            fitq2_ops.fitq2_linear_prefill_a8_ex
+                            if use_prefill_i
+                            else fitq2_ops.fitq2_linear_a8_ex
                         )
-                        else fitq2_ops.fitq2_linear_a8
-                    )
-                    lin_fn(
-                        x_bf,
-                        getattr(layer, f"fitq2_p{idx}_streams"),
-                        getattr(layer, f"fitq2_p{idx}_srow"),
-                        getattr(layer, f"fitq2_p{idx}_sign_in"),
-                        getattr(layer, f"fitq2_p{idx}_out_signs"),
-                        cid,
-                        ri,
-                        ro,
-                        a8_bs,
-                        unit,
-                        centre,
-                        out_i,
-                    )
+                        lin_ex(
+                            x_bf,
+                            getattr(layer, f"fitq2_p{idx}_streams"),
+                            getattr(layer, f"fitq2_p{idx}_srow"),
+                            getattr(layer, f"fitq2_p{idx}_sign_in"),
+                            getattr(layer, f"fitq2_p{idx}_out_signs"),
+                            cid,
+                            ri,
+                            ro,
+                            a8_bs,
+                            unit,
+                            centre,
+                            out_i,
+                            1,
+                        )
+                    else:
+                        lin_fn = fitq2_ops.fitq2_linear_prefill_a8 if use_prefill_i else fitq2_ops.fitq2_linear_a8
+                        lin_fn(
+                            x_bf,
+                            getattr(layer, f"fitq2_p{idx}_streams"),
+                            getattr(layer, f"fitq2_p{idx}_srow"),
+                            getattr(layer, f"fitq2_p{idx}_sign_in"),
+                            getattr(layer, f"fitq2_p{idx}_out_signs"),
+                            cid,
+                            ri,
+                            ro,
+                            a8_bs,
+                            unit,
+                            centre,
+                            out_i,
+                        )
                     part_outs.append(out_i)
                 out_2d = torch.cat(part_outs, dim=-1)
 
@@ -1969,6 +2148,7 @@ def apply_fitq2_grouped_wo_a(
     unit = float(qm.unit)
     centre = float(qm.centre)
 
+    is_stage_major = bool(getattr(qm, "_stage_major", False))
     if (
         x_bf.is_cuda
         and os.environ.get("VLLM_FITQ2_WO_A_BATCHED", "1").strip() != "0"
@@ -1981,21 +2161,39 @@ def apply_fitq2_grouped_wo_a(
             (num_tokens, groups * o_lora_rank), dtype=torch.bfloat16, device=x_bf.device
         )
         ws = _get_woa_workspace(fitq2_ops, x_bf.device, groups, o_lora_rank, k_group)
-        fitq2_ops.fitq2_grouped_woa_a8(
-            x_bf.view(num_tokens, groups, k_group),
-            wo_a_layer.fitq2_wo_a_streams,
-            wo_a_layer.fitq2_wo_a_srow,
-            sign_in,
-            wo_a_layer.fitq2_wo_a_out_signs,
-            code_id,
-            rot_in,
-            rot_out,
-            a8_bs,
-            unit,
-            centre,
-            out,
-            ws,
-        )
+        if is_stage_major:
+            fitq2_ops.fitq2_grouped_woa_a8_ex(
+                x_bf.view(num_tokens, groups, k_group),
+                wo_a_layer.fitq2_wo_a_streams,
+                wo_a_layer.fitq2_wo_a_srow,
+                sign_in,
+                wo_a_layer.fitq2_wo_a_out_signs,
+                code_id,
+                rot_in,
+                rot_out,
+                a8_bs,
+                unit,
+                centre,
+                out,
+                ws,
+                1,
+            )
+        else:
+            fitq2_ops.fitq2_grouped_woa_a8(
+                x_bf.view(num_tokens, groups, k_group),
+                wo_a_layer.fitq2_wo_a_streams,
+                wo_a_layer.fitq2_wo_a_srow,
+                sign_in,
+                wo_a_layer.fitq2_wo_a_out_signs,
+                code_id,
+                rot_in,
+                rot_out,
+                a8_bs,
+                unit,
+                centre,
+                out,
+                ws,
+            )
         return out
 
     x_grp = x_bf.view(num_tokens, groups, -1).transpose(0, 1).contiguous()
@@ -2005,20 +2203,37 @@ def apply_fitq2_grouped_wo_a(
     has_os = wo_a_layer.fitq2_wo_a_out_signs.numel() > 0
     empty_os = wo_a_layer.fitq2_wo_a_out_signs
     for g in range(groups):
-        fitq2_ops.fitq2_linear_a8(
-            x_grp[g],
-            wo_a_layer.fitq2_wo_a_streams[g],
-            wo_a_layer.fitq2_wo_a_srow[g],
-            sign_in,
-            wo_a_layer.fitq2_wo_a_out_signs[g] if has_os else empty_os,
-            code_id,
-            rot_in,
-            rot_out,
-            a8_bs,
-            unit,
-            centre,
-            out_grp[g],
-        )
+        if is_stage_major:
+            fitq2_ops.fitq2_linear_a8_ex(
+                x_grp[g],
+                wo_a_layer.fitq2_wo_a_streams[g],
+                wo_a_layer.fitq2_wo_a_srow[g],
+                sign_in,
+                wo_a_layer.fitq2_wo_a_out_signs[g] if has_os else empty_os,
+                code_id,
+                rot_in,
+                rot_out,
+                a8_bs,
+                unit,
+                centre,
+                out_grp[g],
+                1,
+            )
+        else:
+            fitq2_ops.fitq2_linear_a8(
+                x_grp[g],
+                wo_a_layer.fitq2_wo_a_streams[g],
+                wo_a_layer.fitq2_wo_a_srow[g],
+                sign_in,
+                wo_a_layer.fitq2_wo_a_out_signs[g] if has_os else empty_os,
+                code_id,
+                rot_in,
+                rot_out,
+                a8_bs,
+                unit,
+                centre,
+                out_grp[g],
+            )
     return out_grp.transpose(0, 1).reshape(num_tokens, groups * o_lora_rank)
 
 
@@ -2061,6 +2276,8 @@ def apply_fitq2_shared_mlp(mlp: torch.nn.Module, x: torch.Tensor) -> torch.Tenso
         or dn_qm.a8_block_size != 128
         or gu_qm.rot_in > 128
         or dn_qm.rot_in > 128
+        or getattr(gu_qm, "_stage_major", False)
+        or getattr(dn_qm, "_stage_major", False)
     ):
         return None
     H = int(gu_qm.output_size_per_partition) // 2
