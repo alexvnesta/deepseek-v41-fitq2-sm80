@@ -1187,7 +1187,7 @@ def run_engram_projection(hidden_states, staged_rows, wkv_weight, q_weight, k_we
 
     # 2. Realistic repeated JSON schema / structured records trace
     json_records = "\n".join(
-        f'{{"service": "drugadopt-dash", "layer": {i}, "quant_code": "fq4", '
+        f'{{"service": "example-app", "layer": {i}, "quant_code": "fq4", '
         f'"status": "verified", "max_abs_err": 0.0012, "tp_world_size": 2}}'
         for i in range(16)
     )
