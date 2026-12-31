@@ -1,4 +1,4 @@
-# DeepSeek-V4.1-Flash & Hy4.1-Flash FITQ 2.0 Serving Stack for Ampere (`sm_80`)
+# DeepSeek-V4.1-Flash FITQ 2.0 Serving Stack for Ampere (`sm_80`)
 
 Clean-room Apache-2.0 CUDA kernels (`csrc_v2/_fitq2_C.so`), C11 `O_DIRECT` asymmetric LFU-Clock Engram offload (`serve/engram_fastio.c`), and vLLM `0.35.0` / `0.36.0` serving overlays built for **2× 80 GB NVIDIA Ampere (`sm_80`)** GPUs (A100 80 GB PCIe/SXM and unlocked 80 GB CMP 170HX).
 
@@ -34,8 +34,8 @@ Clean-room Apache-2.0 CUDA kernels (`csrc_v2/_fitq2_C.so`), C11 `O_DIRECT` asymm
 Our DeepSeek-V4.1-Flash container layers cleanly on top of official `vllm/vllm-openai:v0.35.0` + [`ToyBox456/vllm-dsv41-fitq`](https://github.com/ToyBox456/vllm-dsv41-fitq), compiling our SM80 FITQ 2.0 CUDA kernels (`csrc_v2/_fitq2_C.so`, strict IEEE RNE, zero `--use_fast_math`) and applying all serving patches automatically:
 
 ```bash
-git clone -b fitq2-sm80 https://github.com/alexvnesta/hy41-fitq2-sm80.git
-cd hy41-fitq2-sm80
+git clone https://github.com/alexvnesta/deepseek-v41-fitq2-sm80.git
+cd deepseek-v41-fitq2-sm80
 
 # One-command CPU-only Docker build (~5-8 min; compiles SM80 CUDA kernels via nvcc)
 ./serve/build_dsv41_fitq2_image.sh
