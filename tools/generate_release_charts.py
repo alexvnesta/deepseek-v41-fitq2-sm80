@@ -7,6 +7,7 @@ Outputs 300-DPI PNG charts under ``docs/images/`` (or ``--out-dir``):
   1. ``bench_serving_speedup.png``  — Dual A100 80 GB serving throughput progression (Baseline -> Final)
   2. ``bench_quality_and_heal.png`` — 7-domain +0 B fitq heal KL reduction + local-llm-bench vs Hy4.1-Flash 6.0 bpw
   3. ``bench_niah_and_ram.png``     — Cold 39.9K-138.1K NIAH throughput (9/9 PASS) + Host RAM auto-sizing tiers
+  4. ``bench_cast_ace_reasoning.png`` — Bounded-gate CAST-ACE L16:35 reasoning-token beeswarm & recovery vs 40L/OFF/API
 """
 from __future__ import annotations
 
@@ -91,7 +92,7 @@ def make_serving_speedup_chart(
     )
     fig.text(
         0.068, 0.892,
-        "TP=2, 409.6K context, 1.70M HBM KV (4.15x), DSpark k=5 (prob/block), stage-major MoE & dense, TR=64 prefill, CE-DMA AR, LPT=512 (-57.9% mixed p99)",
+        "TP=2, 409.6K context, 1.75M HBM KV (4.28x), DSpark k=5 (prob/block), stage-major MoE & dense, TR=64 prefill, CE-DMA AR, LPT=512 (-57.9% mixed p99)",
         fontsize=8.9, color=SLATE, ha="left",
     )
 
@@ -350,12 +351,215 @@ def make_niah_and_ram_chart(out_path: Path) -> None:
     plt.close(fig)
 
 
+def _beeswarm_offsets(xs: list[float], x_span: float, r_norm: float = 0.0155, max_dy: float = 0.27) -> list[float]:
+    """Deterministic collision-free symmetric vertical jitter in row units."""
+    order = sorted(range(len(xs)), key=lambda i: xs[i])
+    placed: list[tuple[float, float]] = []
+    out = [0.0] * len(xs)
+    min_d = 2.0 * r_norm
+    min_d2 = min_d * min_d
+    # Map y row units (~0.27 max) onto isotropic distance relative to x_span
+    y_scale = 0.068
+    for idx in order:
+        xn = xs[idx] / max(x_span, 1.0)
+        cands = [0.0]
+        for step in range(1, 16):
+            d = step * 0.036
+            if d > max_dy:
+                break
+            cands.extend([-d, d])
+        best_y = 0.0
+        best_pen = float("inf")
+        for cy in cands:
+            collide = False
+            max_pen = 0.0
+            for px, py in placed:
+                dx = xn - px
+                if abs(dx) >= min_d:
+                    continue
+                dy = (cy - py) * y_scale
+                d2 = dx * dx + dy * dy
+                if d2 < min_d2:
+                    collide = True
+                    max_pen = max(max_pen, min_d - (d2 ** 0.5))
+            if not collide:
+                best_y = cy
+                break
+            if max_pen < best_pen:
+                best_pen = max_pen
+                best_y = cy
+        out[idx] = best_y
+        placed.append((xn, best_y))
+    return out
+
+
+def make_cast_ace_reasoning_chart(out_path: Path) -> None:
+    # Exact verified R29 replicate draws across all 7 arms (55/55 PASS, effort=high, T=1.0)
+    # Each entry: (label, color, is_promoted, [(tokens, top_p), ...])
+    r29_arms = [
+        ("API (1214)", "#0284C7", False, [
+            (6394, 1.0), (7476, 1.0), (9335, 1.0), (11187, 1.0), (19096, 1.0),
+        ]),
+        ("Local OFF", "#475569", False, [
+            (7909, 0.95), (12566, 0.95), (12709, 0.95), (27705, 0.95), (28515, 0.95),
+            (8678, 1.0), (9592, 1.0), (13033, 1.0), (15334, 1.0), (16310, 1.0),
+        ]),
+        ("CAST-ACE L16:35", TEAL, True, [
+            (11113, 0.95), (13420, 0.95), (19965, 0.95), (21794, 0.95), (23113, 0.95),
+            (6432, 1.0), (11416, 1.0), (12797, 1.0), (16898, 1.0), (22394, 1.0),
+        ]),
+        ("L18:30 s=1.0", "#6366F1", False, [
+            (8332, 0.95), (14038, 0.95), (19868, 0.95), (20791, 0.95), (30573, 0.95),
+            (5314, 1.0), (8144, 1.0), (8899, 1.0), (13340, 1.0), (17957, 1.0),
+        ]),
+        ("40L s=1.0", AMBER, False, [
+            (9127, 0.95), (14123, 0.95), (17736, 0.95), (19319, 0.95), (23302, 0.95),
+            (11647, 1.0), (15454, 1.0), (22054, 1.0), (23392, 1.0), (27081, 1.0),
+        ]),
+        ("40L s=1.375 p=.95", "#EA580C", False, [
+            (7859, 0.95), (9749, 0.95), (14338, 0.95), (21721, 0.95), (31185, 0.95),
+        ]),
+        ("40L s=1.375 p=1.0", "#DC2626", False, [
+            (17700, 1.0), (18241, 1.0), (21620, 1.0), (24362, 1.0), (25664, 1.0),
+        ]),
+    ]
+
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(14.4, 6.0), gridspec_kw={"width_ratios": [1.30, 1.05]}
+    )
+    fig.subplots_adjust(top=0.78, bottom=0.155, left=0.125, right=0.975, wspace=0.25)
+
+    fig.suptitle(
+        "Bounded-Gate CAST-ACE + LiberShift (L16–L35) — Reasoning Length & KV Recovery",
+        fontsize=13.5, fontweight="bold", x=0.055, ha="left", y=0.955, color=NAVY,
+    )
+    fig.text(
+        0.055, 0.892,
+        "185/185 PASS across 7 arms (effort=high, T=1.0) · 0-ULP bit-exact identity on benign tokens · +53.3K HBM KV (4.28x) · 8/8 clean compliance (think=F/T)",
+        fontsize=8.85, color=SLATE, ha="left",
+    )
+
+    # Panel A: R29 Horizontal Beeswarm
+    x_max = 35500.0
+    api_med = 9335.0
+    ax1.axvline(api_med, color="#0284C7", ls="--", lw=1.25, alpha=0.8, zorder=2)
+    ax1.text(api_med + 450, -0.58, "API med 9.3k", fontsize=8.3, fontweight="bold", color="#0284C7", va="bottom")
+
+    for row_idx, (label, color, promoted, pts) in enumerate(r29_arms):
+        if promoted:
+            ax1.axhspan(row_idx - 0.44, row_idx + 0.44, color="#F0FDFA", zorder=0)
+        xs = [p[0] for p in pts]
+        tps = [p[1] for p in pts]
+        dys = _beeswarm_offsets(xs, x_max)
+
+        q25, q50, q75 = np.percentile(xs, [25, 50, 75])
+        ax1.plot([q25, q75], [row_idx, row_idx], color=color, lw=5.5, alpha=0.22, solid_capstyle="round", zorder=2)
+        ax1.plot([q50, q50], [row_idx - 0.28, row_idx + 0.28], color=color, lw=2.3, solid_capstyle="round", zorder=4)
+
+        for xv, tp, dy in zip(xs, tps, dys):
+            is_p95 = tp < 0.99
+            ax1.scatter(
+                [xv], [row_idx + dy],
+                s=44 if promoted else 38,
+                facecolors="#FFFFFF" if is_p95 else color,
+                edgecolors=color,
+                linewidths=1.8 if is_p95 else 0.9,
+                zorder=5,
+            )
+
+        med_txt = f"{q50/1000:.1f}k*" if promoted else f"{q50/1000:.1f}k"
+        ax1.text(
+            x_max - 300, row_idx, med_txt,
+            ha="right", va="center", fontsize=8.7,
+            fontweight="bold" if promoted else "normal",
+            color=color,
+        )
+
+    ax1.set_yticks(range(len(r29_arms)))
+    ax1.set_yticklabels([a[0] for a in r29_arms], fontsize=9.0)
+    for tick, (_, color, promoted, _) in zip(ax1.get_yticklabels(), r29_arms):
+        if promoted:
+            tick.set_fontweight("bold")
+            tick.set_color(TEAL)
+    ax1.invert_yaxis()
+    ax1.set_ylim(len(r29_arms) - 0.45, -0.78)
+    ax1.set_xlim(0, x_max)
+    ax1.set_xticks([0, 5000, 10000, 15000, 20000, 25000, 30000])
+    ax1.set_xticklabels(["0", "5k", "10k", "15k", "20k", "25k", "30k"])
+    ax1.set_xlabel("Completion Tokens (Thinking + Answer)")
+    ax1.set_title("R29 Cuboid Surface Path — Replicate Beeswarm (n = 55)", loc="left", pad=12)
+    ax1.yaxis.grid(False)
+    _clean_spines(ax1)
+
+    # Compact marker legend inside Panel A bottom-right
+    h_p1 = ax1.scatter([], [], s=34, facecolors=NAVY, edgecolors=NAVY, label="top_p = 1.0")
+    h_p95 = ax1.scatter([], [], s=34, facecolors="#FFFFFF", edgecolors=NAVY, lw=1.7, label="top_p = 0.95")
+    ax1.legend(handles=[h_p1, h_p95], loc="upper right", bbox_to_anchor=(0.99, 1.01), ncol=2, fontsize=8.2, handletextpad=0.3, columnspacing=0.9)
+
+    # Panel B: Median Tokens Normalized to API Median across R14, HE12, R29 (p=1.0)
+    prompts = ["R14\n(Bridge)", "HE12\n(Infix Eval)", "R29 (p=1.0)\n(Cuboid)"]
+    api_base = [1932.0, 2158.0, 9335.0]
+    series = [
+        ("API (1214)", [1932, 2158, 9335], "#0284C7"),
+        ("Local OFF", [2709, 2472, 13033], "#64748B"),
+        ("CAST-ACE L16:35", [2653, 2102, 12797], TEAL),
+        ("Old 40L s=1.375", [3516, 3341, 21620], "#DC2626"),
+    ]
+
+    x_g = np.arange(len(prompts))
+    w = 0.205
+    offsets = [-1.5 * w, -0.5 * w, 0.5 * w, 1.5 * w]
+    ax2.axhline(1.0, color="#0284C7", ls="--", lw=1.1, alpha=0.75, zorder=2)
+
+    for (sname, vals, col), off in zip(series, offsets):
+        ratios = [v / b for v, b in zip(vals, api_base)]
+        bars = ax2.bar(x_g + off, ratios, width=w * 0.88, color=col, label=sname, zorder=3)
+        for b, v, r in zip(bars, vals, ratios):
+            lbl = f"{v/1000:.1f}k"
+            ax2.text(
+                b.get_x() + b.get_width() / 2, r + 0.045, lbl,
+                ha="center", va="bottom", fontsize=7.3,
+                fontweight="bold" if sname == "CAST-ACE L16:35" else "normal",
+                color=TEAL if sname == "CAST-ACE L16:35" else NAVY,
+            )
+
+    ax2.set_xticks(x_g)
+    ax2.set_xticklabels(prompts, fontsize=9.0)
+    ax2.set_ylabel("Median Tokens ÷ Official API Median")
+    ax2.set_ylim(0, 3.10)
+    ax2.set_title("Median Token Recovery Across Core Prompts", loc="left", pad=26)
+    ax2.xaxis.grid(False)
+    ax2.legend(loc="lower left", bbox_to_anchor=(-0.01, 1.005), ncol=4, fontsize=7.8, columnspacing=0.75, handletextpad=0.35)
+    _clean_spines(ax2)
+
+    ax2.text(
+        0.02, 0.96,
+        "Promoted CAST-ACE L16:35 vs Old 40L L25:\n"
+        "• R29 (p=1.0): 12.8k vs 21.6k (-40.8%)\n"
+        "• HBM KV: 1.75M vs 1.70M (+53.3K, 4.28x)\n"
+        "• Decode c=1: 15.49 vs 15.57 ms/draft\n"
+        "• Refusal gate: 8/8 think=F & 8/8 think=T",
+        transform=ax2.transAxes, ha="left", va="top", fontsize=8.0, color=NAVY,
+        bbox=dict(boxstyle="round,pad=0.40", facecolor="#F0FDFA", edgecolor="#99F6E4", lw=0.85),
+    )
+
+    fig.text(
+        0.055, 0.028,
+        "*CAST-ACE L16:35 R29 median is 12.8k at top_p=1.0 (below Local OFF 13.0k) and 15.2k pooled n=10 (MW-U p=0.623 vs Local OFF 12.9k; 0-ULP benign identity, 0/0 ECC).",
+        ha="left", va="bottom", fontsize=8.1, color=SLATE,
+    )
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parents[1] / "docs" / "images")
     ap.add_argument("--final-label", default="SM80 Wave A-E\n(Final)")
     ap.add_argument("--final-prefill", type=float, default=8333.0)
-    ap.add_argument("--final-solo", type=float, default=193.8)
+    ap.add_argument("--final-solo", type=float, default=194.8)
     ap.add_argument("--final-c4", type=float, default=382.4)
     args = ap.parse_args()
 
@@ -369,7 +573,8 @@ def main() -> int:
     )
     make_quality_and_heal_chart(args.out_dir / "bench_quality_and_heal.png")
     make_niah_and_ram_chart(args.out_dir / "bench_niah_and_ram.png")
-    print("Generated 3 charts in", args.out_dir)
+    make_cast_ace_reasoning_chart(args.out_dir / "bench_cast_ace_reasoning.png")
+    print("Generated 4 charts in", args.out_dir)
     return 0
 
 

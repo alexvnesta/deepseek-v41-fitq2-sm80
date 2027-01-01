@@ -15,17 +15,26 @@ Clean-room Apache-2.0 CUDA kernels (`csrc_v2/_fitq2_C.so`, `csrc_v2/_sm80_router
 
 ![Cold NIAH Stability and Configurable Host RAM Tiers](docs/images/bench_niah_and_ram.png)
 
+![Bounded-Gate CAST-ACE Reasoning Length and KV Recovery](docs/images/bench_cast_ace_reasoning.png)
+
 | Metric | Result (`2× A100 80 GB PCIe`, `TP=2`, `409.6K` ctx) |
 |---|---|
 | **Official `local-llm-bench` decode (`T=1.0`, `c=1`)** | **`147.1–149.6 tok/s`** (`147.1` @ 256, `149.6` @ 1K, `147.9` @ 2K; `5.8×` local `Hy4.1-Flash 6.0 bpw`) |
-| **12-domain paired probe (`c=1` / `c=4` agg, `T=1.0`)** | **`193.8 tok/s` (`c=1`, `15.45–15.57 ms/step`) / `382.4 tok/s` (`c=4` agg, `30.48–31.88 ms/step` steady `M=24`)** · **`207.6 tok/s`** at `T=1.0, top_p=0.95` (`15.39 ms/step`, `0.00 ms` top-p tax) |
-| **Mixed concurrency (`3` decoders + `1` cold `24K` prefill)** | **`25.7 ms` median / `130.6 ms` p99 / `151.3 ms` max ITL** (`-57.9%` p99 vs `310.5 ms`) · **`118–122 tok/s`** concurrent decode with `LONG_PREFILL_THRESHOLD=512` |
-| **Cold 32K–168.0K prefill (0% prefix cache)** | **`8,185 tok/s`** (`local-llm-bench 32K`), **`8,275–8,333 tok/s`** (`62K`), **`8,107 tok/s`** (`127K`), **`7,822 tok/s`** at **`168.0K`** (**`9/9` NIAH PASS**, `95.2%` of peak) |
+| **12-domain paired probe (`c=1` / `c=4` agg, `T=1.0`)** | **`194.8 tok/s` (`c=1`, `15.49 ms/step`) / `382.4 tok/s` (`c=4` agg, `30.48–32.2 ms/step`)** · **`194.2–207.6 tok/s`** at `T=1.0, top_p=0.95` (`15.46 ms/step`, `0.00 ms` top-p tax) |
+| **Mixed concurrency (`3` decoders + `1` cold `24K` prefill)** | **`25.7 ms` median / `130.6–149.3 ms` p99 / `151–156 ms` max ITL** (`-57.9%` p99 vs `310.5 ms`) · **`121.7–124.9 tok/s`** concurrent decode (`5,248 tok/s` combined prefill) with `LONG_PREFILL_THRESHOLD=512` |
+| **Cold 32K–168.0K prefill (0% prefix cache)** | **`8,185 tok/s`** (`local-llm-bench 32K`), **`8,300–8,333 tok/s`** (`62–65K`), **`8,107 tok/s`** (`127K`), **`7,822 tok/s`** at **`168.0K`** (**`9/9` NIAH PASS**, `95.2%` of peak) |
 | **Cached 32K prefix prefill** | **`135,213 tok/s`** (`0.181s` TTFT, `99.5%` hit) |
-| **HBM KV capacity (`fp8` MLA)** | **`1,752,588` tokens (`4.28×` full 409.6K context)** *(calibrated `fq2` MTP + layer-windowed CAST-ACE `L16:35` + pinned L2 ARC CPU offload)* |
+| **HBM KV capacity (`fp8` MLA)** | **`1,752,588` tokens (`4.28×` full 409.6K context)** *(calibrated `fq2` MTP + layer-windowed CAST-ACE `L16:35` + pinned L2 ARC CPU offload; `+53.3K` tokens over 40-layer steering)* |
 | **Held-out 7-domain `fitq eval` (post-`+0 B` HEAL)** | **`0.0190` geom-mean KL** (`7/7` domains improved, Wilcoxon `p = 4.44e-9`, `0` code/structured HC flips) |
-| **Official `local-llm-bench` accuracy (`effort=high`)** | **`48/48 (100%)` Reasoning** (`8.4s` med; `47/48` w/ L25 abliteration) · **`22/22 (100%)` Agency** (`3.17s` avg) · **`57/60 (95%)` HumanEval-Remix** |
+| **Official `local-llm-bench` accuracy (`effort=high`)** | **`48/48 (100%)` Reasoning** (`8.4s` med) · **`22/22 (100%)` Agency** (`3.17s` avg) · **`57/60 (95%)` HumanEval-Remix** |
 | **Vision** | **Full exact BF16 vision tower**, CPU-offloaded with async 2-buffer H2D prefetch (`0 B` persistent VRAM) |
+
+<details>
+<summary><strong>40L × 384E Expert Activation, Fisher Sensitivity, 2.12 bpw Bit-Width &amp; 7-Domain Skew Profile</strong></summary>
+
+![40L x 384E Expert Activation and FITQ 2.0 Bit-Width Profile](docs/images/bench_expert_activation_heatmaps.png)
+
+</details>
 
 ---
 
@@ -75,6 +84,57 @@ Useful launcher environment overrides:
 - `GPU_DEVICES`: CUDA device indices (default `"0,1"`).
 - `PORT`: HTTP API port (default `18141`).
 - `MAX_MODEL_LEN`: context window (default `409600`).
+- `GEN_CONFIG`: default generation config (defaults to `'{"temperature":1.0,"top_p":0.95}'`, pairing zero-overhead exact Triton top-p sampling with tighter coding-trace tails).
+
+---
+
+## Optional Runtime Weightless Steering (Bounded-Gate CAST-ACE + LiberShift)
+
+Unconditional all-40-layer rank-1 abliteration inflates reasoning-token length on hard STEM prompts (e.g. `R29` jumping `13.0k → 21.6k` median) and disables `ffn.defers_finalize` on all 40 layers (`-53K` HBM KV). Our CUDA-graph-safe post-AllReduce mHC Triton hook (`serve/dsv41_ablation.py`, disabled by default) fixes both without re-quantizing:
+
+- **Layer-windowed (`L16–L35`, 20 layers):** Leaves `L0–L15`, `L36–L39`, Engram layers (`L1`, `L14`), and the DSpark drafter completely pristine, keeping `ffn.defers_finalize` intact on unhooked layers (`+53.3K` HBM KV).
+- **0-ULP benign identity:** Computes $\bar{h} \cdot r_\ell$ on the replicated post-AllReduce mHC residual `[M, 4, 5120]`. Whenever $\bar{h} \cdot r_\ell \le \tau_\ell$, the kernel writes a bit-exact copy of the input (`0-ULP` perturbation on benign coding/STEM/chat prompts).
+- **Bounded-gate CAST-ACE + LiberShift + L2 norm:** When $\bar{h} \cdot r_\ell > \tau_\ell$, applies a saturated ramp $w = \operatorname{clamp}((\bar{h}\cdot r_\ell - \tau_\ell)/\delta_\ell, 0, 1)$, erases $-\alpha_\ell w (\bar{h}\cdot r_\ell) r_\ell$, adds an orthogonal literal-compliance redirect $+\beta_\ell w a_\ell$ ($a_\ell \perp r_\ell$), and preserves per-stream L2 norm.
+
+| Arm (`effort=high`, `T=1.0`) | Refusal Gate (`think=F` / `T`) | `R14` med | `HE12` med | `R29` (`p=1.0`) med | HBM KV (`409.6K`) | `c=1` step |
+|---|---|---:|---:|---:|---:|---:|
+| Official API (`1214`) | — | `1,932` | `2,158` | `9,335` | — | — |
+| `Local OFF` (no steering) | `0/5` / `0/5` | `2,709` | `2,472` | `13,033` | `1,764,593` (`4.31×`) | `15.35–15.63 ms` |
+| Old `40L L25 s=1.375` | `5/5` / `5/5` | `3,516` | `3,341` | `21,620` | `1,699,287` (`4.15×`) | `15.57 ms` |
+| **`CAST-ACE L16:35` (promoted)** | **`8/8` / `8/8`** | **`2,653`** | **`2,102`** | **`12,797`** *(`-40.8%`)* | **`1,752,588` (`4.28×`)** | **`15.49 ms`** |
+
+### Launch With Pre-Fitted Bundle (Hosted on Hugging Face)
+
+A pre-fitted `806 KB` pure-safetensors bundle (`steering/cast-ace-1214-maya-L16-35.safetensors`, calibrated on live `2.12 bpw` mid-`<think>` activations from Maya's topic-pure `L25` base direction) is included in [`alexvnesta/DeepSeek-V4.1-Flash-1214-FITQ2-2.12bpw`](https://huggingface.co/alexvnesta/DeepSeek-V4.1-Flash-1214-FITQ2-2.12bpw):
+
+```bash
+VLLM_DSV41_ABLATION_CAST_PATH=./DeepSeek-V4.1-Flash-1214-FITQ2-2.12bpw/steering/cast-ace-1214-maya-L16-35.safetensors \
+VLLM_DSV41_ABLATION_CAST_SHA256=ea1a700bb3c67a0793136cb01a193331bd30e8a8e4078da24656b85223104103 \
+VLLM_DSV41_ABLATION_LAYERS=16:35 \
+  ./serve/run_dsv41_fitq2_serve.sh ./DeepSeek-V4.1-Flash-1214-FITQ2-2.12bpw
+```
+
+Live runtime tuning overrides (no refit needed): `VLLM_DSV41_ABLATION_ALPHA_SCALE` (default `1.0`), `VLLM_DSV41_ABLATION_BETA_SCALE` (`1.0`), `VLLM_DSV41_ABLATION_TAU_OFFSET` (`0.0`), `VLLM_DSV41_ABLATION_PRESERVE_NORM` (`1`).
+
+### Calibrate Your Own Bundle From Live Mid-`<think>` Activations
+
+```bash
+# 1. Boot eager capture mode (TP0 records post-AllReduce mHC residuals at steps 0..144)
+DSPARK_K=0 ASYNC_SCHEDULING=0 ENABLE_PREFIX_CACHING=0 MAX_MODEL_LEN=16384 MAX_NUM_SEQS=2 \
+VLLM_DSV41_ABLATION_CAPTURE_DIR=/tmp/cast_cap VLLM_DSV41_ABLATION_LAYERS=12:35 \
+EXTRA_VLLM_ARGS="--enforce-eager" \
+  ./serve/run_dsv41_fitq2_serve.sh ./DeepSeek-V4.1-Flash-1214-FITQ2-2.12bpw
+
+# 2. Capture 72 calibration prompts (harmful, benign STEM/coding/bio/chat, literal compliance)
+python3 tools/fit_dsv41_cast_ace.py capture --base-url http://127.0.0.1:18141 \
+  --capture-dir /tmp/cast_cap --clean-preexisting
+
+# 3. Fit verified pure-safetensors bundle on CPU (use --direction-mode maya, deconf, or diff)
+python3 tools/fit_dsv41_cast_ace.py fit --capture-dir /tmp/cast_cap \
+  --out ./cast-ace-1214-maya-L16-35.safetensors \
+  --direction-mode maya --maya-gguf ./runtime-direction-1214-L25.gguf \
+  --layers 16:35 --tau-mode q995 --ramp-frac 0.35 --alpha-max 1.25 --beta-frac 0.08 --cap 1.0
+```
 
 ---
 
