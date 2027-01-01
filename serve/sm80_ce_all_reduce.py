@@ -1459,6 +1459,51 @@ def run_decoder_layer_prefill_overlap(
         )
         attn_out = _run_attn_up_to_o_proj(attn, positions, h_attn)
 
+    elif (
+        getattr(layer, "_ablation_cast_r", None) is not None
+        or getattr(layer, "_ablation_capture_hook", None) is not None
+    ):
+        if isinstance(x, PendingSplitAR):
+            x_red = x.materialize()
+        else:
+            x_red = boundary_all_reduce(x) if layer.fuse_mhc_all_reduce else x
+        residual = mhc_post_tilelang(x_red, residual, post_mix, res_mix)
+        del x_red
+        if capture_previous_aux:
+            previous_aux = residual.mean(dim=1)
+        _cap_hook = getattr(layer, "_ablation_capture_hook", None)
+        if _cap_hook is not None:
+            _cap_hook(residual)
+        if getattr(layer, "_ablation_cast_r", None) is not None:
+            _cp = layer._ablation_cast_params
+            residual = torch.ops.dsv41_residual_ablation.cast_ace_steer(
+                residual,
+                layer._ablation_cast_r,
+                layer._ablation_cast_a,
+                _cp[0],
+                _cp[1],
+                _cp[2],
+                _cp[3],
+                _cp[4],
+                _cp[5],
+            )
+        post_mix, res_mix, h_attn, attn_pre = mhc_pre(
+            residual,
+            layer.hc_attn_fn,
+            layer.hc_attn_scale,
+            layer.hc_attn_base,
+            layer.rms_norm_eps,
+            layer.hc_eps,
+            layer.hc_eps,
+            layer.hc_post_alpha,
+            layer.hc_sinkhorn_iters,
+            pre_mix=pre_mix,
+            norm_weight=layer.attn_norm.weight,
+            norm_eps=layer.attn_norm.variance_epsilon,
+        )
+        attn_out = _run_attn_up_to_o_proj(attn, positions, h_attn)
+        del h_attn
+
     elif full_mode and can_split_attn_frontend(attn):
         # Split-half Boundary A -> Attention front-end overlapped with FFN AR Half 1.
         # Release half-sized intermediates eagerly to match stock peak VRAM.

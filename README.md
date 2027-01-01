@@ -22,7 +22,7 @@ Clean-room Apache-2.0 CUDA kernels (`csrc_v2/_fitq2_C.so`, `csrc_v2/_sm80_router
 | **Mixed concurrency (`3` decoders + `1` cold `24K` prefill)** | **`25.7 ms` median / `130.6 ms` p99 / `151.3 ms` max ITL** (`-57.9%` p99 vs `310.5 ms`) · **`118–122 tok/s`** concurrent decode with `LONG_PREFILL_THRESHOLD=512` |
 | **Cold 32K–168.0K prefill (0% prefix cache)** | **`8,185 tok/s`** (`local-llm-bench 32K`), **`8,275–8,333 tok/s`** (`62K`), **`8,107 tok/s`** (`127K`), **`7,822 tok/s`** at **`168.0K`** (**`9/9` NIAH PASS**, `95.2%` of peak) |
 | **Cached 32K prefix prefill** | **`135,213 tok/s`** (`0.181s` TTFT, `99.5%` hit) |
-| **HBM KV capacity (`fp8` MLA)** | **`1,699,287` tokens (`4.15×` full 409.6K context)** *(calibrated `fq2` MTP + pinned L2 ARC CPU offload)* |
+| **HBM KV capacity (`fp8` MLA)** | **`1,752,588` tokens (`4.28×` full 409.6K context)** *(calibrated `fq2` MTP + layer-windowed CAST-ACE `L16:35` + pinned L2 ARC CPU offload)* |
 | **Held-out 7-domain `fitq eval` (post-`+0 B` HEAL)** | **`0.0190` geom-mean KL** (`7/7` domains improved, Wilcoxon `p = 4.44e-9`, `0` code/structured HC flips) |
 | **Official `local-llm-bench` accuracy (`effort=high`)** | **`48/48 (100%)` Reasoning** (`8.4s` med; `47/48` w/ L25 abliteration) · **`22/22 (100%)` Agency** (`3.17s` avg) · **`57/60 (95%)` HumanEval-Remix** |
 | **Vision** | **Full exact BF16 vision tower**, CPU-offloaded with async 2-buffer H2D prefetch (`0 B` persistent VRAM) |
@@ -92,8 +92,9 @@ Useful launcher environment overrides:
    - Unlocked CuTe DSL `ShardedMarkovSampling` on SM80 (`probabilistic` + `block` lossless DSpark `k=5`, skipping draft LM-head AllGather), exact vLLM `0.36.0` Triton `top-k/top-p` (`PR #66792`, `0.00 ms` `top_p=0.95` penalty), and configurable lossless `draft_temperature_scale` (`PR #72219`).
 4. **Native C11 ABI 3 Engram FastIO (`serve/engram_fastio.c`, `serve/dsv41_engram_fastio.py`, `serve/dsv41_engram_wkv_opt.py`):**
    - Multi-threaded `O_DIRECT` + `preadv` reader with scan-resistant 2-bit LFU-Clock RAM cache (`18,74` GiB asymmetric / `auto`), `ra_max=8` thread cap + atomic `urgent_pending` decode preemption, deferred background read-ahead, pre-warmed fused Triton `int8row` decode, eager/breakable-PIECEWISE Layer-14 split-stage overlap, and compact/replicated Engram WKV prefill.
-5. **CPU-Offloaded Exact Vision & Optional Runtime Weightless Abliteration (`serve/dsv41_vision_offload.py`, `serve/dsv41_ablation.py`):**
-   - Full exact BF16 vision tower in host RAM with 2-buffer async H2D prefetch (`0 B` persistent VRAM), plus optional CUDA-graph-safe rank-1 orthogonal residual projection (`VLLM_DSV41_ABLATION_GGUF`, disabled by default).
+5. **CPU-Offloaded Exact Vision & Optional Bounded-Gate CAST-ACE + LiberShift Steering (`serve/dsv41_vision_offload.py`, `serve/dsv41_ablation.py`, `tools/fit_dsv41_cast_ace.py`):**
+   - Full exact BF16 vision tower in host RAM with 2-buffer async H2D prefetch (`0 B` persistent VRAM).
+   - Optional CUDA-graph-safe, layer-windowed (`VLLM_DSV41_ABLATION_LAYERS`, e.g. `16:35`), bounded-gate CAST-ACE + per-stream L2 norm preservation + orthogonal LiberShift compliance steering (`VLLM_DSV41_ABLATION_CAST_PATH`, pure safetensors, disabled by default). Operates on the replicated post-AllReduce mHC residual (`0-ULP` bit-exact identity whenever $\bar{h} \cdot r_\ell \le \tau_\ell$, preserving `ffn.defers_finalize` on unhooked layers for `+53K` HBM KV and eliminating reasoning-token inflation on benign prompts while keeping `0.00 ms` decode overhead). Legacy unconditional GGUF projection (`VLLM_DSV41_ABLATION_GGUF`) remains supported.
 6. **Calibrated MTP Compression (`personalize/compress_dsv41_mtp_fq2.py`):**
    - Zero-copy MTP overlay builder supporting live target-aligned activation Hessians, batched GPU LDLQ, `rot_out=128`, `srow_refit`, and routing-aware mixed-precision expert code maps.
 
@@ -105,5 +106,5 @@ Useful launcher environment overrides:
 - `serve/`: vLLM `0.35.0` patchers, FITQ 2.0 loader/MoE runtime, C11 Engram FastIO, SM80 CE-DMA AllReduce, standalone Dockerfile (`Dockerfile.dsv41-fitq2-standalone`), build script (`build_dsv41_fitq2_image.sh`), and portable launcher (`run_dsv41_fitq2_serve.sh`).
 - `personalize/`: Zero-copy MTP compressor (`compress_dsv41_mtp_fq2.py`) and overlay relinker (`relink_mtp_overlay.py`).
 - `csrc/` & `ref/`: Clean-room FITQ 1.0 CUDA kernels and NumPy reference oracle.
-- `tools/`: Kernel build driver (`build_v2.py`), release chart generator (`generate_release_charts.py`), and benchmarking utilities.
+- `tools/`: Kernel build driver (`build_v2.py`), live mid-`<think>` CAST-ACE + LiberShift calibration fitter (`fit_dsv41_cast_ace.py`), release chart generator (`generate_release_charts.py`), and benchmarking utilities.
 - `tests/`: Conformance, VRAM reclaim, Engram LFU-Clock, and GPU kernel test suites (`pytest -n auto`).

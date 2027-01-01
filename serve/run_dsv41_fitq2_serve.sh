@@ -118,11 +118,23 @@ VLLM_DSV41_ENGRAM_EARLY_GATHER="${VLLM_DSV41_ENGRAM_EARLY_GATHER:-0}"
 VLLM_DSV41_ENGRAM_EARLY_GATHER_CAPTURE="${VLLM_DSV41_ENGRAM_EARLY_GATHER_CAPTURE:-0}"
 VLLM_DSV41_PLD_ENABLED="${VLLM_DSV41_PLD_ENABLED:-0}"
 
-# Optional runtime weightless abliteration (rank-1 orthogonal residual projection, GGUF v2/v3)
+# Optional runtime weightless steering:
+#   - CAST-ACE + L2-norm + LiberShift safetensors bundle (recommended; zero perturbation on benign prompts)
+#   - Legacy unconditional rank-1 GGUF projection (VLLM_DSV41_ABLATION_GGUF)
+VLLM_DSV41_ABLATION_CAST_PATH="${VLLM_DSV41_ABLATION_CAST_PATH:-}"
+VLLM_DSV41_ABLATION_CAST_SHA256="${VLLM_DSV41_ABLATION_CAST_SHA256:-}"
+VLLM_DSV41_ABLATION_ALPHA_SCALE="${VLLM_DSV41_ABLATION_ALPHA_SCALE:-1.0}"
+VLLM_DSV41_ABLATION_BETA_SCALE="${VLLM_DSV41_ABLATION_BETA_SCALE:-1.0}"
+VLLM_DSV41_ABLATION_TAU_OFFSET="${VLLM_DSV41_ABLATION_TAU_OFFSET:-0.0}"
+VLLM_DSV41_ABLATION_PRESERVE_NORM="${VLLM_DSV41_ABLATION_PRESERVE_NORM:-}"
 VLLM_DSV41_ABLATION_GGUF="${VLLM_DSV41_ABLATION_GGUF:-}"
 VLLM_DSV41_ABLATION_SHA256="${VLLM_DSV41_ABLATION_SHA256:-}"
 VLLM_DSV41_ABLATION_SCALE="${VLLM_DSV41_ABLATION_SCALE:-1.0}"
 VLLM_DSV41_ABLATION_TENSOR="${VLLM_DSV41_ABLATION_TENSOR:-direction.1}"
+VLLM_DSV41_ABLATION_LAYERS="${VLLM_DSV41_ABLATION_LAYERS:-}"
+VLLM_DSV41_ABLATION_CAPTURE_DIR="${VLLM_DSV41_ABLATION_CAPTURE_DIR:-}"
+VLLM_DSV41_ABLATION_CAPTURE_STEPS="${VLLM_DSV41_ABLATION_CAPTURE_STEPS:-0,16,32,48,64,80,96,112,128,144}"
+ENABLE_PREFIX_CACHING="${ENABLE_PREFIX_CACHING:-1}"
 
 EXTRA_ENV="${EXTRA_ENV:-}"
 
@@ -224,7 +236,7 @@ while IFS= read -r target_dir; do
     *) EXTRA_MOUNTS+=(-v "$target_dir:$target_dir:ro") ;;
   esac
 done < <(find "$MODEL_DIR" -maxdepth 1 -type l -exec readlink -f {} \; 2>/dev/null | xargs -r -n1 dirname | sort -u)
-DEFAULT_GEN_CONFIG='{"temperature":1.0,"top_p":1.0}'
+DEFAULT_GEN_CONFIG='{"temperature":1.0,"top_p":0.95}'
 GEN_CONFIG="${GEN_CONFIG:-$DEFAULT_GEN_CONFIG}"
 EXTRA_VLLM_ARGS="${EXTRA_VLLM_ARGS:-}"
 REASONING_CONFIG='{"reasoning_start_str": "<think>", "reasoning_end_str": "\n\nConsidering the limited time by the user, I have to give the solution based on the thinking directly now.\n</think>\n\n"}'
@@ -258,7 +270,27 @@ if [ -n "$VLLM_DSPARK_CAUSAL_PREFIX" ]; then
 fi
 
 ABLATION_ARGS=()
-if [ -n "$VLLM_DSV41_ABLATION_GGUF" ]; then
+if [ -n "$VLLM_DSV41_ABLATION_CAST_PATH" ]; then
+  CAST_HOST_PATH="$(readlink -f "$VLLM_DSV41_ABLATION_CAST_PATH")"
+  [ -f "$CAST_HOST_PATH" ] || { echo "REFUSED: missing VLLM_DSV41_ABLATION_CAST_PATH=$VLLM_DSV41_ABLATION_CAST_PATH" >&2; exit 2; }
+  CAST_CTR_PATH="/ablation/$(basename "$CAST_HOST_PATH")"
+  ABLATION_ARGS=(
+    -v "$CAST_HOST_PATH:$CAST_CTR_PATH:ro"
+    -e "VLLM_DSV41_ABLATION_CAST_PATH=$CAST_CTR_PATH"
+    -e "VLLM_DSV41_ABLATION_ALPHA_SCALE=$VLLM_DSV41_ABLATION_ALPHA_SCALE"
+    -e "VLLM_DSV41_ABLATION_BETA_SCALE=$VLLM_DSV41_ABLATION_BETA_SCALE"
+    -e "VLLM_DSV41_ABLATION_TAU_OFFSET=$VLLM_DSV41_ABLATION_TAU_OFFSET"
+  )
+  if [ -n "$VLLM_DSV41_ABLATION_CAST_SHA256" ]; then
+    ABLATION_ARGS+=(-e "VLLM_DSV41_ABLATION_CAST_SHA256=$VLLM_DSV41_ABLATION_CAST_SHA256")
+  fi
+  if [ -n "$VLLM_DSV41_ABLATION_PRESERVE_NORM" ]; then
+    ABLATION_ARGS+=(-e "VLLM_DSV41_ABLATION_PRESERVE_NORM=$VLLM_DSV41_ABLATION_PRESERVE_NORM")
+  fi
+  if [ -n "$VLLM_DSV41_ABLATION_LAYERS" ]; then
+    ABLATION_ARGS+=(-e "VLLM_DSV41_ABLATION_LAYERS=$VLLM_DSV41_ABLATION_LAYERS")
+  fi
+elif [ -n "$VLLM_DSV41_ABLATION_GGUF" ]; then
   ABLATION_HOST_PATH="$(readlink -f "$VLLM_DSV41_ABLATION_GGUF")"
   [ -f "$ABLATION_HOST_PATH" ] || { echo "REFUSED: missing VLLM_DSV41_ABLATION_GGUF=$VLLM_DSV41_ABLATION_GGUF" >&2; exit 2; }
   ABLATION_CTR_PATH="/ablation/$(basename "$ABLATION_HOST_PATH")"
@@ -271,6 +303,26 @@ if [ -n "$VLLM_DSV41_ABLATION_GGUF" ]; then
   if [ -n "$VLLM_DSV41_ABLATION_SHA256" ]; then
     ABLATION_ARGS+=(-e "VLLM_DSV41_ABLATION_SHA256=$VLLM_DSV41_ABLATION_SHA256")
   fi
+  if [ -n "$VLLM_DSV41_ABLATION_LAYERS" ]; then
+    ABLATION_ARGS+=(-e "VLLM_DSV41_ABLATION_LAYERS=$VLLM_DSV41_ABLATION_LAYERS")
+  fi
+fi
+if [ -n "$VLLM_DSV41_ABLATION_CAPTURE_DIR" ]; then
+  mkdir -p "$VLLM_DSV41_ABLATION_CAPTURE_DIR"
+  CAP_HOST_DIR="$(readlink -f "$VLLM_DSV41_ABLATION_CAPTURE_DIR")"
+  ABLATION_ARGS+=(
+    -v "$CAP_HOST_DIR:/cast-cap"
+    -e "VLLM_DSV41_ABLATION_CAPTURE_DIR=/cast-cap"
+    -e "VLLM_DSV41_ABLATION_CAPTURE_STEPS=$VLLM_DSV41_ABLATION_CAPTURE_STEPS"
+  )
+  if [ -n "$VLLM_DSV41_ABLATION_LAYERS" ]; then
+    ABLATION_ARGS+=(-e "VLLM_DSV41_ABLATION_LAYERS=$VLLM_DSV41_ABLATION_LAYERS")
+  fi
+fi
+
+PREFIX_CACHE_ARGS=(--enable-prefix-caching)
+if [ "$ENABLE_PREFIX_CACHING" = "0" ]; then
+  PREFIX_CACHE_ARGS=(--no-enable-prefix-caching)
 fi
 
 RUN_MODE=()
@@ -381,7 +433,7 @@ exec docker run ${RUN_MODE[@]+"${RUN_MODE[@]}"} --rm --pull=never --name "$NAME"
   --kv-cache-dtype "$KV_CACHE_DTYPE" \
   --engram-config '{"disk_offload":true}' \
   --kernel-config '{"enable_flashinfer_autotune":false}' \
-  --enable-prefix-caching --enable-prompt-tokens-details \
+  "${PREFIX_CACHE_ARGS[@]}" --enable-prompt-tokens-details \
   --max-num-batched-tokens "$MAX_BATCHED" --max-num-seqs "$MAX_NUM_SEQS" \
   --gpu-memory-utilization "$GPU_UTIL" \
   --trust-remote-code \
